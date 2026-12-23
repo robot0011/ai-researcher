@@ -4,7 +4,7 @@ export interface Question {
   language: string
   question: string
   answer: string
-  evidence: { page: number; quote: string }[]
+  evidence: { paper?: string; page: number; quote: string }[]
 }
 
 export interface Chunk {
@@ -25,10 +25,12 @@ export interface Row {
 const normalize = (text: string) =>
   text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%@]/gu, '')
 
+export const containsQuote = (text: string, quote: string) => normalize(text).includes(normalize(quote))
+
 export function scoreQuestion(question: Question, chunks: Chunk[], k: number): Row {
   for (const [index, chunk] of chunks.slice(0, k).entries()) {
     if (chunk.paper !== question.paper) continue
-    const found = question.evidence.filter((e) => normalize(chunk.text).includes(normalize(e.quote)))
+    const found = question.evidence.filter((e) => containsQuote(chunk.text, e.quote))
     if (found.length === 0) continue
     const evidencePage = found.find((e) => e.page === chunk.page)?.page ?? found[0]?.page ?? null
     return { id: question.id, rank: index + 1, citedPage: chunk.page, evidencePage }

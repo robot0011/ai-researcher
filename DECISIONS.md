@@ -109,3 +109,14 @@ This document records the key architectural decisions made during the design and
 - **Consequences**:
   * *Pros*: The limits are edges in the graph and are tested with a fake model. Quick mode is the baseline for judging whether the agent is worth its cost.
   * *Cons*: LangChain packages are large for one loop. LangChain does not pass on OpenRouter's price per call, so it is read from the raw response.
+
+---
+
+## ADR-011: Langfuse Tracing Written by Hand, Without Passage Text
+
+- **Status**: Accepted (December 2026)
+- **Context**: A wrong or expensive answer cannot be explained without seeing each search and model call. Langfuse has a LangChain integration, but Quick mode does not use LangChain, the integration does not see OpenRouter's price per call, and it would send whole passages from private papers.
+- **Decision**: Record the steps with the **Langfuse SDK** at the few places that call a model or search. Send the title and page of each source, never its text. Without keys, nothing is sent.
+- **Consequences**:
+  * *Pros*: Both modes have the same kind of trace, with real costs. A failed delivery is printed and does not break an answer.
+  * *Cons*: Debugging a bad answer needs the paper open next to the trace. New model calls have to be recorded by hand. The model's hidden reasoning is not recorded, because it quotes passages.

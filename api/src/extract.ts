@@ -92,7 +92,7 @@ export function parseExtraction(raw: string, passages: Passage[]): Extraction {
 
 async function extractBatch(passages: Passage[]): Promise<Extraction> {
   const prompt = passages.map((p, i) => `[${i + 1}] ${p.text}`).join('\n\n')
-  const attempt = async () => parseExtraction(await generateText(SYSTEM_PROMPT, prompt, { json: true }), passages)
+  const attempt = async () => parseExtraction(await generateText('extract-findings', SYSTEM_PROMPT, prompt, { json: true }), passages)
   // Broken JSON is usually a one-off, so it gets one more try.
   return attempt().catch((error) => {
     if (error instanceof LLMError) return attempt()

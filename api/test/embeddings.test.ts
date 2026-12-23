@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { embed } from '../src/embeddings'
 
 const key = process.env.OPENROUTER_API_KEY
 const fetchSpy = spyOn(globalThis, 'fetch')
+afterAll(() => fetchSpy.mockRestore())
 const vector = (n: number) => Array(768).fill(n)
 const reply = (body: unknown, status = 200) => fetchSpy.mockImplementation((async () => Response.json(body, { status })) as unknown as typeof fetch)
 

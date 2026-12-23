@@ -1,14 +1,28 @@
+import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
 import { type AgentTool, ToolFailure } from './agent'
 import { searchArxiv } from './arxiv'
 import { embed } from './embeddings'
 import { findFindings } from './graph'
 import { type SearchScope, listPaperUids, searchChunks } from './search'
+import { describeSources } from './tracing'
 
 const FINDINGS = 8
+export const FINDINGS_NOTE = 'Findings in these passages:'
 
 // The scope is fixed by the request. The model cannot see or change it, and no tool writes anything.
-export function createTools(scope: SearchScope): AgentTool[] {
+export const createTools = (scope: SearchScope): AgentTool[] => defineTools(scope).map((tool) => ({
+  ...tool,
+  run: (args, signal) => startActiveObservation(tool.name, async (observation) => {
+    observation.update({ input: args })
+    const result = await tool.run(args, signal)
+    // A note next to sources holds findings from the papers. Without sources it only suggests names.
+    observation.update({ output: result.sources.length > 0 ? describeSources(result.sources) : (result.note ?? 'Nothing found.') })
+    return result
+  }, { asType: 'tool' }),
+}))
+
+function defineTools(scope: SearchScope): AgentTool[] {
   return [
     {
       name: 'search_papers',
@@ -42,7 +56,7 @@ export function createTools(scope: SearchScope): AgentTool[] {
         const claims = findings.map((f) => `- ${f.claim}${f.metrics.length > 0 ? ` (${f.metrics.join('; ')})` : ''}`)
         return {
           sources: passages.map(({ uid, ...s }) => ({ id: uid, ...s, via: [topic] })),
-          note: `Findings in these passages:\n${claims.join('\n')}`,
+          note: `${FINDINGS_NOTE}\n${claims.join('\n')}`,
         }
       },
     },

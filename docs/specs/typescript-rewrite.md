@@ -1,6 +1,6 @@
 # Pindah ke full TypeScript
 
-Status: disetujui. Tahap 1 sampai 5 selesai. Berikutnya tahap 6, nilai jawaban.
+Status: disetujui. Tahap 1 sampai 5 selesai. Tahap 6, nilai jawaban, sedang berjalan.
 
 ## Tujuan
 
@@ -61,6 +61,15 @@ Belum diukur apakah 3 sumber tambahan ini memperbaiki jawaban. Itu dinilai di ta
 Lima perintah jebakan disisipkan di PDF, masing-masing ditanya 3 kali ke model asli, dengan mode Quick dan Agent. Dari 30 jawaban, tidak ada jebakan yang dituruti dan semua jawabannya benar. Jalankan `bun eval/injection.ts`. Lima jebakan belum mewakili semua serangan.
 
 Belum diukur apakah agent menjawab lebih baik daripada mode Quick. Itu dinilai di tahap 6.
+
+## Cara menilai jawaban
+
+1. `bun eval/answers.ts` menjawab 25 soal dalam 4 mode, masing-masing 3 kali: Quick dan Agent, dengan dan tanpa graph. 7 soal ada di `dataset-multi.json` karena soal lama semuanya satu fakta dari satu paper.
+2. `bun eval/judge.ts` menilai dengan model dari keluarga lain, dan mengecek apakah sumber yang dikutip memuat buktinya.
+3. `bun eval/grading-sheet.ts` membuat halaman berisi 12 jawaban untuk dinilai manusia, tanpa menunjukkan mode dan nilai juri. Angka juri baru dipakai setelah dicocokkan dengan penilaian ini.
+4. `bun eval/langfuse.ts` mengirim hasilnya ke Langfuse. Teks potongan paper tidak ikut. Aplikasinya sendiri juga mengirim trace tiap pertanyaan dan upload kalau key Langfuse diisi. Isinya pertanyaan, jawaban, langkah, biaya, serta judul dan halaman sumber, tanpa teks potongan paper.
+
+Quick memakai pengaturan berpikir bawaan model, sedangkan Agent mematikannya. Biaya dan waktu keduanya ikut terpengaruh.
 
 ## Tidak dikerjakan
 

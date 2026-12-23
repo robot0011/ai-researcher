@@ -166,7 +166,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     ({ body, request }) => {
       const stop = new AbortController()
       const signal = AbortSignal.any([request.signal, stop.signal])
-      const events = answerWithAgent(body.message, { libraryUid: body.library_uid, paperUid: body.paper_uid }, signal)
+      const events = answerWithAgent(body.message, { libraryUid: body.library_uid, paperUid: body.paper_uid }, { signal })
       const encoder = new TextEncoder()
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {

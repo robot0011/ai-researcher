@@ -1,5 +1,6 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { startActiveObservation } from '@langfuse/tracing'
 import { eq } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
@@ -26,7 +27,19 @@ export async function savePaper(libraryId: number, fileName: string, pdf: Uint8A
 // The same id names a passage in Postgres and in Neo4j.
 export const chunkUid = (paperUid: string, position: number) => `${paperUid}_c${position}`
 
-export async function indexPaper(paper: { id: number; uid: string; title: string }, pdf: Uint8Array, options = { graph: true }) {
+interface NewPaper {
+  id: number
+  uid: string
+  title: string
+}
+
+export const indexPaper = (paper: NewPaper, pdf: Uint8Array, options = { graph: true }) =>
+  startActiveObservation('index-paper', async (chain) => {
+    chain.update({ input: paper.title, metadata: { paper: paper.uid, ...options } })
+    chain.update(await readAndStore(paper, pdf, options))
+  }, { asType: 'chain' })
+
+async function readAndStore(paper: NewPaper, pdf: Uint8Array, options: { graph: boolean }) {
   try {
     const { title, abstract, pages } = await readPaper(pdf)
     const parts = chunkPages(pages)
@@ -53,12 +66,14 @@ export async function indexPaper(paper: { id: number; uid: string; title: string
         .set({ title: title || paper.title, abstract, totalPages: pages.length, totalEntities, status: 'indexed' })
         .where(eq(papers.id, paper.id))
     })
+    return { output: { pages: pages.length, passages: parts.length, entities: totalEntities } }
   } catch (error) {
     console.error(`Indexing paper ${paper.id} failed:`, error)
     const errorMessage = error instanceof Error ? error.message : String(error)
     await db.update(papers).set({ status: 'failed', errorMessage }).where(eq(papers.id, paper.id))
     // Also covers a paper that was deleted while it was being indexed.
     if (options.graph) await deletePaperGraph([paper.uid])
+    return { level: 'ERROR' as const, statusMessage: errorMessage }
   }
 }
 

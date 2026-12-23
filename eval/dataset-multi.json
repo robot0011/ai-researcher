@@ -1,0 +1,79 @@
+[
+  {
+    "id": "multi-01",
+    "paper": null,
+    "language": "id",
+    "question": "Bandingkan ukuran potongan teks yang dipakai RAG untuk Wikipedia dengan yang dipakai GraphRAG untuk membuat indeksnya.",
+    "answer": "RAG memakai potongan 100 kata. GraphRAG memakai potongan 600 token.",
+    "evidence": [
+      { "paper": "2005.11401", "page": 4, "quote": "split into disjoint 100-word chunks" },
+      { "paper": "2404.16130", "page": 8, "quote": "600-token text chunks" },
+      { "paper": "2404.16130", "page": 9, "quote": "Graph indexing with a 600 token window" }
+    ]
+  },
+  {
+    "id": "multi-02",
+    "paper": null,
+    "language": "en",
+    "question": "Do RAG and Reflexion each need to update the weights of a language model?",
+    "answer": "RAG does: its generator (BART) and query encoder are fine-tuned together. Reflexion does not: it improves through verbal feedback kept in memory, without fine-tuning.",
+    "evidence": [
+      { "paper": "2005.11401", "page": 3, "quote": "We jointly train the retriever and generator components" },
+      { "paper": "2303.11366", "page": 1, "quote": "not by updating weights" },
+      { "paper": "2303.11366", "page": 2, "quote": "require finetuning the LLM" }
+    ]
+  },
+  {
+    "id": "multi-03",
+    "paper": null,
+    "language": "id",
+    "question": "Untuk apa Reflexion dan GraphRAG masing-masing memakai dataset HotPotQA?",
+    "answer": "Reflexion memakainya untuk menguji kemampuan agent menjawab pertanyaan (100 soal, naik sekitar 20%). GraphRAG memakainya sebagai contoh untuk melihat pengaruh ukuran potongan teks pada jumlah entitas yang diekstrak, bukan untuk menguji jawabannya.",
+    "evidence": [
+      { "paper": "2303.11366", "page": 5, "quote": "search-based question answering on HotPotQA" },
+      { "paper": "2303.11366", "page": 7, "quote": "capabilities on 100 HotPotQA questions" },
+      { "paper": "2303.11366", "page": 2, "quote": "reasoning questions in HotPotQA" },
+      { "paper": "2404.16130", "page": 18, "quote": "almost twice as many entity references" }
+    ]
+  },
+  {
+    "id": "multi-04",
+    "paper": null,
+    "language": "id",
+    "question": "Siapa yang menilai kualitas jawaban di paper RAG dan di paper GraphRAG, manusia atau LLM?",
+    "answer": "Di paper RAG, manusia menilai pasangan hasil BART dan RAG untuk pembuatan soal Jeopardy (selain metrik otomatis). Di paper GraphRAG, LLM menjadi juri yang membandingkan dua jawaban.",
+    "evidence": [
+      { "paper": "2005.11401", "page": 5, "quote": "We also perform two human evaluations" },
+      { "paper": "2005.11401", "page": 6, "quote": "human evaluation results" },
+      { "paper": "2404.16130", "page": 7, "quote": "using an LLM evaluator" },
+      { "paper": "2404.16130", "page": 2, "quote": "LLM-as-a-judge" }
+    ]
+  },
+  {
+    "id": "multi-05",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Bandingkan pass@1 Reflexion dan GPT-4 pada HumanEval Python dan MBPP Python. Di mana Reflexion kalah?",
+    "answer": "HumanEval Python: Reflexion 91,0 dan GPT-4 80,1. MBPP Python: Reflexion 77,1 dan GPT-4 80,1. Reflexion kalah di MBPP Python.",
+    "evidence": [{ "page": 7, "quote": "80.1 (GPT-4) 77.1" }]
+  },
+  {
+    "id": "multi-06",
+    "paper": null,
+    "language": "en",
+    "question": "What hardware was used to train RAG, and what machine was used for the GraphRAG indexing?",
+    "answer": "RAG was trained on eight NVIDIA V100 GPUs with 32GB each. GraphRAG indexing ran on a virtual machine with 16GB RAM and an Intel Xeon Platinum 8171M CPU, calling gpt-4-turbo through a public endpoint.",
+    "evidence": [
+      { "paper": "2005.11401", "page": 17, "quote": "32GB NVIDIA V100 GPUs" },
+      { "paper": "2404.16130", "page": 9, "quote": "Platinum 8171M CPU" }
+    ]
+  },
+  {
+    "id": "none-04",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa skor Reflexion dan GraphRAG pada dataset FEVER?",
+    "answer": "Tidak ada di paper. Hanya RAG yang diuji pada FEVER.",
+    "evidence": []
+  }
+]

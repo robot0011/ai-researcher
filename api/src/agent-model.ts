@@ -1,10 +1,41 @@
+import type { AIMessage, BaseMessage, ToolMessage } from '@langchain/core/messages'
 import { ChatOpenAI } from '@langchain/openai'
+import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
 import type { CallModel } from './agent'
 import { env } from './env'
-import { LLMError } from './llm'
+import { LLMError, usageDetails } from './llm'
+import { FINDINGS_NOTE } from './tools'
 
-export const callModel: CallModel = async (messages, { tools, mayUseTools, signal }) => {
+const ROLES: Record<string, string> = { human: 'user', ai: 'assistant' }
+
+// Findings can repeat a paper word for word, so they stay here like the passages do.
+function toTrace(message: BaseMessage) {
+  const calls = (message as AIMessage).tool_calls ?? []
+  const [content, findings] = message.text.split(FINDINGS_NOTE)
+  return {
+    role: ROLES[message.type] ?? message.type,
+    content: findings === undefined ? content : `${content}${FINDINGS_NOTE} [not sent]`,
+    ...(message.type === 'tool' && { tool_call_id: (message as ToolMessage).tool_call_id }),
+    ...(calls.length > 0 && {
+      tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })),
+    }),
+  }
+}
+
+export const callModel: CallModel = (messages, options) =>
+  startActiveObservation(options.mayUseTools ? 'search-or-answer' : 'answer-at-limit', async (generation) => {
+    generation.update({ model: env.chatModel, input: messages.map(toTrace), metadata: { tools: options.tools.map((t) => t.name) } })
+    const { message, cost } = await requestMessage(messages, options)
+    const tokens = message.usage_metadata
+    generation.update({
+      output: toTrace(message),
+      ...usageDetails({ prompt_tokens: tokens?.input_tokens, completion_tokens: tokens?.output_tokens, cost }),
+    })
+    return { message, cost }
+  }, { asType: 'generation' })
+
+const requestMessage: CallModel = async (messages, { tools, mayUseTools, signal }) => {
   const model = new ChatOpenAI({
     model: env.chatModel,
     apiKey: env.openRouterKey,
