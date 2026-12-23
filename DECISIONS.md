@@ -98,3 +98,14 @@ This document records the key architectural decisions made during the design and
 - **Consequences**:
   * *Pros*: A maintained graph database with its own browser for exploring the data.
   * *Cons*: One more server using memory, and two databases to keep in step. Papers are deleted from Neo4j first so that a failed delete can be repeated.
+
+---
+
+## ADR-010: LangGraph.js for the Agent, Next to a Quick Mode
+
+- **Status**: Accepted (December 2026)
+- **Context**: Some questions need several searches or a source outside the library. A free-running agent can loop, spend money and follow text hidden in a PDF.
+- **Decision**: Build the loop as an explicit graph in **LangGraph.js** with three read-only tools and limits on rounds, calls and cost. Keep the single-search answer as **Quick** mode.
+- **Consequences**:
+  * *Pros*: The limits are edges in the graph and are tested with a fake model. Quick mode is the baseline for judging whether the agent is worth its cost.
+  * *Cons*: LangChain packages are large for one loop. LangChain does not pass on OpenRouter's price per call, so it is read from the raw response.

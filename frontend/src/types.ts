@@ -48,14 +48,26 @@ export interface SubgraphData {
 }
 
 export interface Citation {
+  number: number
   chunk_uid: string
-  paper_uid: string
-  section_uid?: string
+  paper_uid?: string
   text: string
-  page_number: number
-  score: number
+  page_number?: number
+  score?: number
+  url?: string
   via?: string[]
 }
+
+export interface AgentStep {
+  id: string
+  tool: string
+  input: string
+  found?: number
+  added?: number
+  error?: string
+}
+
+export type ChatMode = 'quick' | 'agent'
 
 export interface ChatMessage {
   id?: number
@@ -63,5 +75,8 @@ export interface ChatMessage {
   content: string
   subgraph?: SubgraphData
   citations?: Citation[]
+  steps?: AgentStep[]
+  cost?: number
+  stopped?: 'rounds' | 'cost' | null
   created_at: string
 }

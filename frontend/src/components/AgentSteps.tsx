@@ -1,0 +1,41 @@
+import React from 'react'
+import { AgentStep } from '../types.ts'
+import { BookOpen, Globe, Loader2, Network, TriangleAlert, Wrench } from 'lucide-react'
+
+const TOOLS: Record<string, { label: string; icon: typeof Wrench }> = {
+  search_papers: { label: 'Searched papers', icon: BookOpen },
+  explore_graph: { label: 'Explored graph', icon: Network },
+  search_arxiv: { label: 'Searched arXiv', icon: Globe },
+}
+
+function describeResult(step: AgentStep): string {
+  if (step.error) return step.error
+  if (step.found === undefined) return 'working...'
+  if (step.found === 0) return 'nothing found'
+  return `${step.found} found${step.added === step.found ? '' : `, ${step.added} new`}`
+}
+
+export const AgentSteps: React.FC<{ steps: AgentStep[] }> = ({ steps }) => (
+  <ol
+    aria-label="Agent steps"
+    style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.75rem' }}
+  >
+    {steps.map((step) => {
+      const tool = TOOLS[step.tool] ?? { label: step.tool, icon: Wrench }
+      const running = step.found === undefined && !step.error
+      const Icon = step.error ? TriangleAlert : running ? Loader2 : tool.icon
+      return (
+        <li key={step.id} style={{ display: 'flex', gap: '8px', color: 'var(--text-muted)' }}>
+          <Icon
+            className={running ? 'spin' : undefined}
+            style={{ width: 13, height: 13, flexShrink: 0, marginTop: 2, color: step.error ? '#fbbf24' : 'var(--accent-cyan)' }}
+          />
+          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            {tool.label}: <span style={{ color: 'var(--text-secondary)' }}>{step.input}</span>{' '}
+            <span style={{ color: 'var(--text-dim)' }}>({describeResult(step)})</span>
+          </span>
+        </li>
+      )
+    })}
+  </ol>
+)

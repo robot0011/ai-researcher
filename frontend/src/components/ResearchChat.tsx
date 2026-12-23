@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { ChatMessage, Citation, Paper } from '../types.ts'
+import { AgentStep, ChatMessage, ChatMode, Citation, Paper } from '../types.ts'
+import { AgentSteps } from './AgentSteps.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
-import { Send, Bot, User, Sparkles, Network, Quote, X, Loader2 } from 'lucide-react'
+import { Send, Bot, User, Sparkles, Network, Quote, X, Loader2, Globe, Square } from 'lucide-react'
 
 interface ResearchChatProps {
   messages: ChatMessage[]
@@ -11,7 +12,16 @@ interface ResearchChatProps {
   onClearPaperFilter: () => void
   onSendMessage: (text: string) => void
   isLoading: boolean
+  mode: ChatMode
+  onModeChange: (mode: ChatMode) => void
+  liveSteps: AgentStep[]
+  onStop: () => void
 }
+
+const MODES: { id: ChatMode; label: string; hint: string }[] = [
+  { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers, the graph and arXiv. Slower.' },
+  { id: 'quick', label: 'Quick', hint: 'One search in your papers, then an answer.' },
+]
 
 export const ResearchChat: React.FC<ResearchChatProps> = ({
   messages,
@@ -21,12 +31,16 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onClearPaperFilter,
   onSendMessage,
   isLoading,
+  mode,
+  onModeChange,
+  liveSteps,
+  onStop,
 }) => {
   const [input, setInput] = useState('')
   const [openCitations, setOpenCitations] = useState<Record<string, Citation | null>>({})
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
-  const scrollKey = `${messages.length}-${isLoading}`
+  const scrollKey = `${messages.length}-${isLoading}-${liveSteps.length}`
   useEffect(() => {
     if (scrollKey) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -222,6 +236,16 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     padding: isUser ? '10px 14px' : '14px 16px',
                   }}
                 >
+                  {m.steps && m.steps.length > 0 && (
+                    <details style={{ marginBottom: '10px' }}>
+                      <summary style={{ cursor: 'pointer', fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '6px' }}>
+                        {m.steps.length} step{m.steps.length > 1 ? 's' : ''}
+                        {m.cost !== undefined && ` · $${m.cost.toFixed(4)}`}
+                        {m.stopped && ` · stopped at the ${m.stopped === 'cost' ? 'cost' : 'search'} limit`}
+                      </summary>
+                      <AgentSteps steps={m.steps} />
+                    </details>
+                  )}
                   {isUser ? (
                     <div style={{ fontSize: '0.875rem', color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
                       {m.content}
@@ -271,13 +295,18 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                               style={{ cursor: 'pointer' }}
                               title={c.via ? `Found through the graph: ${c.via.join(', ')}` : undefined}
                             >
-                              {c.via ? (
+                              <span>[{c.number}]</span>
+                              {c.url ? (
+                                <Globe style={{ width: 10, height: 10 }} />
+                              ) : c.via ? (
                                 <Network style={{ width: 10, height: 10 }} />
                               ) : (
                                 <Quote style={{ width: 10, height: 10 }} />
                               )}
-                              <span>p.{c.page_number}</span>
-                              <span style={{ color: 'var(--text-dim)' }}>{c.score.toFixed(2)}</span>
+                              <span>{c.url ? 'arXiv' : `p.${c.page_number}`}</span>
+                              {c.score !== undefined && (
+                                <span style={{ color: 'var(--text-dim)' }}>{c.score.toFixed(2)}</span>
+                              )}
                             </button>
                           )
                         })}
@@ -297,7 +326,13 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                             <span style={{ fontWeight: 600, color: 'var(--accent-emerald)' }}>
-                              Page {expandedCitation.page_number} Excerpt
+                              {expandedCitation.url ? (
+                                <a href={expandedCitation.url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
+                                  Open on arXiv
+                                </a>
+                              ) : (
+                                `Page ${expandedCitation.page_number} Excerpt`
+                              )}
                             </span>
                             <button
                               type="button"
@@ -307,7 +342,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                               <X style={{ width: 12, height: 12 }} />
                             </button>
                           </div>
-                          <p style={{ lineHeight: 1.55, color: 'var(--text-muted)' }}>
+                          <p style={{ lineHeight: 1.55, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                             "{expandedCitation.text}"
                           </p>
                         </div>
@@ -321,11 +356,12 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         )}
 
         {isLoading && (
-          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '12px', alignItems: liveSteps.length > 0 ? 'flex-start' : 'center' }}>
             <div
               style={{
                 width: 28,
                 height: 28,
+                flexShrink: 0,
                 borderRadius: '8px',
                 background: 'rgba(34, 211, 238, 0.12)',
                 border: '1px solid rgba(34, 211, 238, 0.25)',
@@ -336,13 +372,34 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
             >
               <Loader2 className="spin" style={{ width: 14, height: 14, color: 'var(--accent-cyan)' }} />
             </div>
-            <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-              Searching graph & synthesizing answer...
-            </span>
+            {liveSteps.length > 0 ? (
+              <AgentSteps steps={liveSteps} />
+            ) : (
+              <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
+                {mode === 'agent' ? 'Planning the search...' : 'Searching and writing the answer...'}
+              </span>
+            )}
           </div>
         )}
 
         <div ref={bottomRef} />
+      </div>
+
+      <div role="group" aria-label="Answer mode" style={{ display: 'flex', gap: '6px', padding: '10px 16px 0' }}>
+        {MODES.map(({ id, label, hint }) => (
+          <button
+            type="button"
+            key={id}
+            onClick={() => onModeChange(id)}
+            disabled={isLoading}
+            aria-pressed={mode === id}
+            title={hint}
+            className={`pill ${mode === id ? 'pill-cyan' : ''}`}
+            style={{ cursor: 'pointer' }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <form
@@ -368,15 +425,21 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
           className="input-field"
           style={{ flex: 1 }}
         />
-        <button
-          type="submit"
-          disabled={!input.trim() || isLoading}
-          className="btn-primary"
-          style={{ padding: '9px 14px' }}
-          title="Send question"
-        >
-          <Send style={{ width: 15, height: 15 }} />
-        </button>
+        {isLoading ? (
+          <button type="button" onClick={onStop} className="btn-secondary" style={{ padding: '9px 14px' }} title="Stop">
+            <Square style={{ width: 15, height: 15 }} />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={!input.trim()}
+            className="btn-primary"
+            style={{ padding: '9px 14px' }}
+            title="Send question"
+          >
+            <Send style={{ width: 15, height: 15 }} />
+          </button>
+        )}
       </form>
     </div>
   )

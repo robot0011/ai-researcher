@@ -1,4 +1,5 @@
 import './setup'
+import { makePdf } from './make-pdf'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { readdir } from 'node:fs/promises'
 
@@ -9,33 +10,6 @@ const { env } = await import('../src/env')
 
 process.env.OPENROUTER_API_KEY = 'test'
 
-// A tiny PDF with one line of text per page.
-function makePdf(lines: string[]): Uint8Array<ArrayBuffer> {
-  const kids = lines.map((_, i) => `${4 + i * 2} 0 R`).join(' ')
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    `<< /Type /Pages /Kids [${kids}] /Count ${lines.length} >>`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    ...lines.flatMap((line, i) => {
-      const stream = `BT /F1 12 Tf 20 100 Td (${line}) Tj ET`
-      return [
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 200] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
-        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-      ]
-    }),
-  ]
-  let body = '%PDF-1.4\n'
-  const offsets = objects.map((object, i) => {
-    const offset = body.length
-    body += `${i + 1} 0 obj\n${object}\nendobj\n`
-    return String(offset).padStart(10, '0')
-  })
-  const xref = body.length
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${o} 00000 n \n`).join('')}`
-  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
-  return new TextEncoder().encode(body)
-}
-
 // Stand-in for OpenRouter: text about cats and text about rockets point in different directions.
 let failWith: string | null = null
 let lastPrompt = ''
@@ -45,6 +19,16 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url).endsWith('/embeddings')) {
     const vector = (text: string) => Array.from({ length: 768 }, (_, i) => (i === (/cat/i.test(text) ? 0 : 1) ? 1 : 0))
     return Response.json({ data: body.input.map((text: string, index: number) => ({ index, embedding: vector(text) })) })
+  }
+  if (body.tools) {
+    const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.001 }
+    const last = body.messages.at(-1)
+    lastPrompt = last.content
+    const call = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
+    const message = last.role === 'tool'
+      ? { role: 'assistant', content: 'Cats sleep [1]. Invented [9].' }
+      : { role: 'assistant', content: null, tool_calls: [call('a', 'search_papers', { query: 'cats' }), call('b', 'explore_graph', { topic: 'zoo' })] }
+    return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
   }
   if (body.response_format) {
     const passages: string[] = body.messages[1].content.split('\n\n')
@@ -156,6 +140,38 @@ test('searches only the chosen library, and deleting it removes its papers and f
   expect((await call('GET', '/api/papers')).body).toHaveLength(1)
 })
 
+const askAgent = async (message: string, library = 'lib_default') => {
+  const response = await app.handle(new Request('http://localhost/api/chat/agent', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library }),
+  }))
+  return (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
+}
+
+test('the agent streams its steps and cites only sources it found in the library', async () => {
+  const other = (await call('POST', '/api/libraries', { name: 'Private' })).body.library_uid
+  const hidden = await upload(makePdf(['Secret cats']), other)
+  await settled(hidden.body.paper_uid)
+
+  const [calls, results, answer] = await askAgent('What do cats do?')
+  expect(calls.calls.map((c: any) => [c.tool, c.input])).toEqual([['search_papers', 'cats'], ['explore_graph', 'zoo']])
+  expect(results.results.map((r: any) => [r.found, r.added, r.error])).toEqual([[2, 2, undefined], [2, 0, undefined]])
+  expect(answer).toMatchObject({ type: 'answer', content: 'Cats sleep [1]. Invented.', cost: 0.002, stopped: null })
+  expect(answer.citations).toHaveLength(1)
+  expect(answer.citations[0]).toMatchObject({ number: 1, page_number: 2, text: 'Cats sleep all day' })
+  expect(answer.subgraph.nodes.some((n: any) => n.label === 'Finding')).toBe(true)
+  expect(lastPrompt).toContain('Claim: ')
+  expect(JSON.stringify([results, answer])).not.toContain('Secret')
+  await call('DELETE', `/api/libraries/${other}`)
+})
+
+test('the agent does not run on an empty library', async () => {
+  const empty = (await call('POST', '/api/libraries', { name: 'Empty' })).body.library_uid
+  const events = await askAgent('cats?', empty)
+  expect(events).toHaveLength(1)
+  expect(events[0]).toMatchObject({ type: 'answer', cost: 0, citations: [] })
+  await call('DELETE', `/api/libraries/${empty}`)
+})
+
 test('shows why indexing or answering failed', async () => {
   failWith = 'no credits'
   try {
@@ -167,6 +183,9 @@ test('shows why indexing or answering failed', async () => {
     const answer = await call('POST', '/api/chat/message', { message: 'cats?' })
     expect(answer.status).toBe(502)
     expect(answer.body.detail).toContain('no credits')
+    const failed = (await askAgent('cats?')).at(-1)
+    expect(failed.type).toBe('error')
+    expect(failed.detail).toContain('no credits')
   } finally {
     failWith = null
   }

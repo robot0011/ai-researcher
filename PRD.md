@@ -17,7 +17,7 @@ People who read research papers to compare methods and results: researchers, stu
 | 3 | Say so when the papers do not contain the answer | Done |
 | 4 | Show the findings, concepts and datasets behind an answer as a graph | Done |
 | 5 | Show the reason when indexing or answering fails | Done |
-| 6 | Agent that searches papers, the graph and arXiv, within step and cost limits | Planned |
+| 6 | Agent that searches papers, the graph and arXiv, within step and cost limits | Done |
 | 7 | Measured answer quality, cost and time, with and without the graph and agent | Planned |
 
 ## Out of scope

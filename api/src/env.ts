@@ -1,5 +1,12 @@
 import { fileURLToPath } from 'node:url'
 
+// A typo must not switch a limit off: comparing with NaN is always false.
+export function positiveNumber(name: string, fallback: number): number {
+  const value = Number(process.env[name] || fallback)
+  if (!(value > 0 && Number.isFinite(value))) throw new Error(`${name} must be a number above 0.`)
+  return value
+}
+
 export const env = {
   port: Number(process.env.API_PORT || 8001),
   databaseUrl: process.env.API_DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5433/ai_researcher',
@@ -11,6 +18,8 @@ export const env = {
   chatModel: process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash',
   embeddingModel: process.env.EMBEDDING_MODEL || 'qwen/qwen3-embedding-8b',
   embeddingDimension: 768,
+  agentMaxRounds: positiveNumber('AGENT_MAX_ROUNDS', 5),
+  agentMaxCostUsd: positiveNumber('AGENT_MAX_COST_USD', 0.01),
   get openRouterKey() {
     const key = process.env.OPENROUTER_API_KEY
     if (!key) throw new Error('OPENROUTER_API_KEY is empty. Set it in .env.')

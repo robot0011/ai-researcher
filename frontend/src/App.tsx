@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { Library, Paper, SubgraphData, ChatMessage } from './types.ts'
+import { AgentStep, ChatMessage, ChatMode, Library, Paper, SubgraphData } from './types.ts'
+import { askAgent, askQuick } from './api.ts'
 import { PaperList } from './components/PaperList.tsx'
 import { ResearchChat } from './components/ResearchChat.tsx'
 import { GraphCanvas } from './components/GraphCanvas.tsx'
@@ -16,7 +17,9 @@ export default function App() {
   const [showGraph, setShowGraph] = useState<boolean>(true)
   const [activeLibraryUid, setActiveLibraryUid] = useState<string>('lib_default')
   const [selectedPaperUid, setSelectedPaperUid] = useState<string | null>(null)
-  const [sessionUid, setSessionUid] = useState<string>('default_session')
+  const [chatMode, setChatMode] = useState<ChatMode>('agent')
+  const [liveSteps, setLiveSteps] = useState<AgentStep[]>([])
+  const requestRef = useRef<AbortController | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [activeSubgraph, setActiveSubgraph] = useState<SubgraphData>({ nodes: [], edges: [] })
 
@@ -59,50 +62,37 @@ export default function App() {
   }, [globalGraph])
 
   const chatMutation = useMutation({
-    mutationFn: async (messageText: string) => {
-      const res = await fetch('/api/chat/message', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          session_uid: sessionUid,
-          message: messageText,
-          paper_uid: selectedPaperUid,
-          library_uid: activeLibraryUid,
-        }),
-      })
-      if (!res.ok) {
-        const detail = (await res.json().catch(() => null))?.detail
-        throw new Error(typeof detail === 'string' ? detail : 'Failed to query GraphRAG.')
-      }
-      return res.json()
+    mutationFn: async ({ text, signal }: { text: string; signal: AbortSignal }) => {
+      const body = { message: text, paper_uid: selectedPaperUid, library_uid: activeLibraryUid }
+      return chatMode === 'agent' ? askAgent(body, signal, setLiveSteps) : askQuick(body, signal)
     },
-    onSuccess: (data) => {
+    onSuccess: (answer, { signal }) => {
+      if (signal.aborted) return
+      setMessages((prev) => [...prev, answer])
+      if (answer.subgraph && answer.subgraph.nodes.length > 0) setActiveSubgraph(answer.subgraph)
+    },
+    onError: (err: unknown, { signal }) => {
+      if (signal.aborted) return
+      const message = err instanceof Error ? err.message : 'The question could not be answered.'
       setMessages((prev) => [
         ...prev,
-        {
-          role: 'assistant',
-          content: data.content,
-          subgraph: data.subgraph,
-          citations: data.citations,
-          created_at: data.created_at,
-        },
-      ])
-      if (data.subgraph && data.subgraph.nodes && data.subgraph.nodes.length > 0) {
-        setActiveSubgraph(data.subgraph)
-      }
-    },
-    onError: (err: unknown) => {
-      const message = err instanceof Error ? err.message : 'Failed to query GraphRAG.'
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: `Error: ${message} Please verify the backend is running and documents are indexed.`,
-          created_at: new Date().toISOString(),
-        },
+        { role: 'assistant', content: `Error: ${message}`, steps: liveSteps, created_at: new Date().toISOString() },
       ])
     },
   })
+
+  const cancelRequest = () => {
+    requestRef.current?.abort()
+    setLiveSteps([])
+  }
+
+  const handleStop = () => {
+    setMessages((prev) => [
+      ...prev,
+      { role: 'assistant', content: 'Stopped.', steps: liveSteps, created_at: new Date().toISOString() },
+    ])
+    cancelRequest()
+  }
 
   const handleSendMessage = (text: string) => {
     setMessages((prev) => [
@@ -113,12 +103,13 @@ export default function App() {
         created_at: new Date().toISOString(),
       },
     ])
-    chatMutation.mutate(text)
+    setLiveSteps([])
+    requestRef.current = new AbortController()
+    chatMutation.mutate({ text, signal: requestRef.current.signal })
   }
 
   const handleStartNewSession = () => {
-    const newUid = `session_${Date.now().toString(36)}`
-    setSessionUid(newUid)
+    cancelRequest()
     setMessages([])
     if (globalGraph) {
       setActiveSubgraph(globalGraph)
@@ -128,7 +119,7 @@ export default function App() {
   const handleSelectLibrary = (libraryUid: string) => {
     setActiveLibraryUid(libraryUid)
     setSelectedPaperUid(null)
-    setSessionUid(`session_${Date.now().toString(36)}`)
+    cancelRequest()
     setMessages([])
   }
 
@@ -285,6 +276,10 @@ export default function App() {
               onClearPaperFilter={() => setSelectedPaperUid(null)}
               onSendMessage={handleSendMessage}
               isLoading={chatMutation.isPending}
+              mode={chatMode}
+              onModeChange={setChatMode}
+              liveSteps={liveSteps}
+              onStop={handleStop}
             />
           </section>
 

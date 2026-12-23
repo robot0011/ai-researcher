@@ -23,6 +23,8 @@ export const MarkdownText: React.FC<MarkdownTextProps> = ({ content }) => {
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
+        // An image address can carry data out as soon as it is shown, and answers never need one.
+        disallowedElements={['img']}
       >
         {normalized}
       </ReactMarkdown>

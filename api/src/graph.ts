@@ -1,6 +1,6 @@
 import neo4j, { type Node, type Path } from 'neo4j-driver'
 import { env } from './env'
-import type { Extraction } from './extract'
+import { type Extraction, toKey } from './extract'
 
 // (Paper)-[:PROPOSES]->(Concept)       (Paper)-[:EVALUATES_ON]->(Dataset)
 // (Paper)-[:FINDS]->(Finding)          (Finding)-[:EVIDENCED_BY]->(Chunk)
@@ -150,4 +150,35 @@ export async function findRelatedChunks(chunkUids: string[], paperUids: string[]
     { routing: neo4j.routing.READ },
   )
   return records.map((r) => ({ uid: r.get('uid') as string, via: r.get('via') as string[] }))
+}
+
+// Findings about a concept or dataset, an exact name first. Without a match, the names worth trying.
+export async function findFindings(topic: string, paperUids: string[], limit: number) {
+  const params = { key: toKey(topic), papers: paperUids, limit }
+  const read = { routing: neo4j.routing.READ }
+  const { records } = await driver.executeQuery(
+    `MATCH (n:Concept|Dataset)<-[:ABOUT|TESTED_ON]-(f:Finding)-[:EVIDENCED_BY]->(e:Chunk)
+     WHERE n.key CONTAINS $key AND f.paper_uid IN $papers
+     WITH f, e, min(size(n.key)) AS closeness ORDER BY closeness, f.uid LIMIT toInteger($limit)
+     OPTIONAL MATCH (f)-[:REPORTS_METRIC]->(m:Metric)
+     RETURN f.claim AS claim, e.uid AS chunkUid, closeness, f.uid AS uid, collect(m.name + ' = ' + m.value) AS metrics
+     ORDER BY closeness, uid`,
+    params,
+    read,
+  )
+  if (records.length > 0) {
+    const findings = records.map((r) => ({
+      claim: r.get('claim') as string,
+      chunkUid: r.get('chunkUid') as string,
+      metrics: r.get('metrics') as string[],
+    }))
+    return { findings, suggestions: [] }
+  }
+  const names = await driver.executeQuery(
+    `MATCH (n:Concept|Dataset)<-[:ABOUT|TESTED_ON]-(f:Finding) WHERE f.paper_uid IN $papers
+     RETURN n.name AS name, count(f) AS mentions ORDER BY mentions DESC, name LIMIT 25`,
+    params,
+    read,
+  )
+  return { findings: [], suggestions: names.records.map((r) => r.get('name') as string) }
 }

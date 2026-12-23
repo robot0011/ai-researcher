@@ -18,6 +18,7 @@ export async function searchChunks(queryVector: number[], filter: Filter, limit 
     .select({
       position: chunks.position,
       paperUid: papers.uid,
+      title: papers.title,
       page: chunks.page,
       text: chunks.text,
       score: sql<number>`1 - (${distance})`.mapWith(Number),
@@ -37,9 +38,9 @@ export async function searchChunks(queryVector: number[], filter: Filter, limit 
   return rows.map(({ position, ...row }) => ({ uid: chunkUid(row.paperUid, position), ...row }))
 }
 
-export async function listPaperUids(scope: SearchScope): Promise<string[]> {
-  const rows = await db
-    .select({ uid: papers.uid })
+export async function listPapers(scope: SearchScope) {
+  return db
+    .select({ uid: papers.uid, title: papers.title, status: papers.status })
     .from(papers)
     .innerJoin(libraries, eq(papers.libraryId, libraries.id))
     .where(
@@ -48,8 +49,10 @@ export async function listPaperUids(scope: SearchScope): Promise<string[]> {
         scope.paperUid ? eq(papers.uid, scope.paperUid) : undefined,
       ),
     )
-  return rows.map((r) => r.uid)
+    .orderBy(papers.id)
 }
+
+export const listPaperUids = async (scope: SearchScope) => (await listPapers(scope)).map((p) => p.uid)
 
 export type Source = Awaited<ReturnType<typeof searchChunks>>[number] & {
   /** Concepts or datasets that led here through the graph. Missing when the text itself matched. */

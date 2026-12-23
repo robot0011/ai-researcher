@@ -8,12 +8,14 @@ Research assistant for PDF papers. It finds passages with vector search (Postgre
 - `bun run check`: typechecks and tests of `api` and `frontend`. Run it after changing code. It needs no network or database.
 - `bun run --cwd api test:db`: tests the API against its own Postgres database and its own Neo4j server, and empties both. Run it after changing `api/src`. Start the databases first, see section 3.
 - `bun eval/retrieve.ts && bun eval/score.ts eval/results/typescript.json`: measures retrieval. Run it after changing chunking, embeddings or search. It calls OpenRouter and needs the test databases.
+- `bun eval/injection.ts`: hides instructions in test papers and checks that the real model ignores them. Run it after changing a prompt or an agent tool. It calls OpenRouter and needs the test databases.
 - `bun run --cwd api db:generate`: writes a migration after changing `api/src/schema.ts`. The API applies migrations when it starts.
 
 ## 2. Rules
 
 - **Failures must be visible.** LLM and embedding failures raise `LLMError` or `EmbeddingError`. Never replace a failure with canned or default text.
 - Text from PDFs and output from the model are untrusted. Prompts treat passages as data, and `parseExtraction` drops anything malformed.
+- Agent tools only read. The request sets the library, never the model. Every limit in `api/src/agent.ts` has a test.
 - When API behaviour changes, write the test first and see it fail. Tests in `api/test/` must not use the network or a database. Tests in `api/test-db/` use real databases and a fake OpenRouter.
 - Keep code self-explanatory, with few comments. In React, give every `<button>` an explicit `type` and avoid bare array indices as keys.
 - API responses are typed twice by hand: in `api/src/app.ts` and `frontend/src/types.ts`. Change both.

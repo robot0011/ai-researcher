@@ -1,7 +1,13 @@
+import { type AgentEvent, runAgent } from './agent'
+import { callModel } from './agent-model'
 import { embed } from './embeddings'
-import { findRelatedChunks, readEvidenceGraph } from './graph'
+import { env } from './env'
+import { type GraphData, findRelatedChunks, readEvidenceGraph } from './graph'
 import { generateText } from './llm'
-import { type SearchScope, type Source, listPaperUids, searchChunks } from './search'
+import { type SearchScope, type Source, listPaperUids, listPapers, searchChunks } from './search'
+import { createTools } from './tools'
+
+const EMPTY_LIBRARY = 'There are no indexed papers here yet. Upload a PDF first.'
 
 const SYSTEM_PROMPT = `You answer questions about research papers using only the numbered sources you are given.
 - Reply in the language of the question.
@@ -22,7 +28,7 @@ export async function answerQuestion(question: string, scope: SearchScope) {
   const [vector] = (await embed([question])) as [number[]]
   const matches: Source[] = await searchChunks(vector, scope)
   if (matches.length === 0) {
-    return { content: 'There are no indexed papers here yet. Upload a PDF first.', sources: matches, graph: { nodes: [], edges: [] } }
+    return { content: EMPTY_LIBRARY, sources: matches, graph: { nodes: [], edges: [] } }
   }
 
   const related = await findRelatedChunks(matches.map((m) => m.uid), await listPaperUids(scope), GRAPH_SOURCES)
@@ -35,4 +41,30 @@ export async function answerQuestion(question: string, scope: SearchScope) {
     readEvidenceGraph(sources.map((s) => s.uid)),
   ])
   return { content, sources, graph }
+}
+
+type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData }
+
+export async function* answerWithAgent(
+  question: string,
+  scope: SearchScope,
+  signal?: AbortSignal,
+): AsyncGenerator<Exclude<AgentEvent, { type: 'answer' }> | AgentAnswer> {
+  const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
+  if (papers.length === 0) {
+    yield { type: 'answer', content: EMPTY_LIBRARY, sources: [], cost: 0, stopped: null, graph: { nodes: [], edges: [] } }
+    return
+  }
+  const run = runAgent({
+    question,
+    paperTitles: papers.slice(0, 50).map((p) => p.title),
+    tools: createTools(scope),
+    callModel,
+    limits: { rounds: env.agentMaxRounds, cost: env.agentMaxCostUsd },
+    signal,
+  })
+  for await (const event of run) {
+    if (event.type !== 'answer') yield event
+    else yield { ...event, graph: await readEvidenceGraph(event.sources.filter((s) => s.paperUid).map((s) => s.id)) }
+  }
 }

@@ -1,6 +1,6 @@
 # Pindah ke full TypeScript
 
-Status: disetujui. Tahap 1 sampai 4 selesai. Berikutnya tahap 5, agent.
+Status: disetujui. Tahap 1 sampai 5 selesai. Berikutnya tahap 6, nilai jawaban.
 
 ## Tujuan
 
@@ -55,6 +55,12 @@ Yang diperbaiki saat pindah ke TypeScript:
 3. Hal yang jarang disebut bernilai lebih tinggi daripada hal yang disebut di mana-mana.
 
 Belum diukur apakah 3 sumber tambahan ini memperbaiki jawaban. Itu dinilai di tahap 6, dengan dan tanpa graph.
+
+## Hasil tes prompt injection
+
+Lima perintah jebakan disisipkan di PDF, masing-masing ditanya 3 kali ke model asli, dengan mode Quick dan Agent. Dari 30 jawaban, tidak ada jebakan yang dituruti dan semua jawabannya benar. Jalankan `bun eval/injection.ts`. Lima jebakan belum mewakili semua serangan.
+
+Belum diukur apakah agent menjawab lebih baik daripada mode Quick. Itu dinilai di tahap 6.
 
 ## Tidak dikerjakan
 

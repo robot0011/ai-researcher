@@ -12,7 +12,7 @@ const stampDir = path.join(root, "node_modules/.cache/claude-check");
 const checks = [
   {
     name: "api checks",
-    sources: ["api/src", "api/test", "api/test-db", "api/dev.ts", "api/tsconfig.json", "eval/score.ts", "eval/score.test.ts", "eval/retrieve.ts"],
+    sources: ["api/src", "api/test", "api/test-db", "api/dev.ts", "api/tsconfig.json", "eval/score.ts", "eval/score.test.ts", "eval/retrieve.ts", "eval/injection.ts"],
     cwd: "api",
     command: "bun run check",
     args: [],

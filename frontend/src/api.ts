@@ -1,0 +1,64 @@
+import { AgentStep, ChatMessage } from './types.ts'
+
+export interface ChatRequest {
+  message: string
+  library_uid: string
+  paper_uid: string | null
+}
+
+type AgentEvent =
+  | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
+  | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
+  | { type: 'error'; detail: string }
+
+async function post(path: string, body: ChatRequest, signal: AbortSignal): Promise<Response> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail
+    throw new Error(typeof detail === 'string' ? detail : `The server answered with status ${res.status}.`)
+  }
+  return res
+}
+
+export async function askQuick(body: ChatRequest, signal: AbortSignal): Promise<ChatMessage> {
+  return (await post('/api/chat/message', body, signal)).json()
+}
+
+export async function askAgent(
+  body: ChatRequest,
+  signal: AbortSignal,
+  onSteps: (steps: AgentStep[]) => void,
+): Promise<ChatMessage> {
+  const res = await post('/api/chat/agent', body, signal)
+  if (!res.body) throw new Error('The agent sent no response.')
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let steps: AgentStep[] = []
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += value
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines.filter(Boolean)) {
+      const event: AgentEvent = JSON.parse(line)
+      if (event.type === 'error') throw new Error(event.detail)
+      if (event.type === 'answer') return { ...event, role: 'assistant', steps }
+      if (event.type === 'calls') {
+        steps = [...steps, ...event.calls]
+      } else {
+        const results = new Map(event.results.map((r) => [r.id, r]))
+        steps = steps.map((s) => ({ ...s, ...results.get(s.id) }))
+      }
+      onSteps(steps)
+    }
+  }
+  throw new Error('The connection closed before the agent finished.')
+}

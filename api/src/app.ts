@@ -2,7 +2,8 @@ import { openapi } from '@elysiajs/openapi'
 import { Neo4jError } from 'neo4j-driver'
 import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
-import { answerQuestion } from './answer'
+import type { NumberedSource } from './agent'
+import { answerQuestion, answerWithAgent } from './answer'
 import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
 import { deletePaperGraph, readPaperGraph } from './graph'
@@ -119,36 +120,86 @@ const graphRoutes = new Elysia({ prefix: '/api/graph', tags: ['Graph'] }).get(
   { query: t.Object({ library_uid: t.Optional(t.String()), paper_uid: t.Optional(t.String()) }) },
 )
 
-const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] }).post(
-  '/message',
-  async ({ body }) => {
-    const { content, sources, graph } = await answerQuestion(body.message, {
-      libraryUid: body.library_uid,
-      paperUid: body.paper_uid,
-    })
-    return {
-      role: 'assistant',
-      content,
-      citations: sources.map((s) => ({
-        chunk_uid: s.uid,
-        paper_uid: s.paperUid,
-        text: s.text,
-        page_number: s.page,
-        score: s.score,
-        via: s.via,
-      })),
-      subgraph: graph,
-      created_at: new Date().toISOString(),
-    }
-  },
-  {
-    body: t.Object({
-      message: t.String({ minLength: 1, maxLength: 4000 }),
-      library_uid: t.Optional(t.Nullable(t.String())),
-      paper_uid: t.Optional(t.Nullable(t.String())),
-    }),
-  },
-)
+const chatBody = t.Object({
+  message: t.String({ minLength: 1, maxLength: 4000 }),
+  library_uid: t.Optional(t.Nullable(t.String())),
+  paper_uid: t.Optional(t.Nullable(t.String())),
+})
+
+const citationJson = (source: Omit<NumberedSource, 'title'>) => ({
+  number: source.number,
+  chunk_uid: source.id,
+  paper_uid: source.paperUid,
+  text: source.text,
+  page_number: source.page,
+  score: source.score,
+  via: source.via,
+  url: source.url,
+})
+
+function describeError(error: unknown): { status: number; detail: string } {
+  if (error instanceof LLMError || error instanceof EmbeddingError) return { status: 502, detail: error.message }
+  if (error instanceof Neo4jError) return { status: 503, detail: 'The graph database (Neo4j) is not available' }
+  return { status: 500, detail: 'Internal server error' }
+}
+
+const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
+  .post(
+    '/message',
+    async ({ body }) => {
+      const { content, sources, graph } = await answerQuestion(body.message, {
+        libraryUid: body.library_uid,
+        paperUid: body.paper_uid,
+      })
+      return {
+        role: 'assistant',
+        content,
+        citations: sources.map(({ uid, ...s }, i) => citationJson({ ...s, id: uid, number: i + 1 })),
+        subgraph: graph,
+        created_at: new Date().toISOString(),
+      }
+    },
+    { body: chatBody },
+  )
+  .post(
+    '/agent',
+    ({ body, request }) => {
+      const stop = new AbortController()
+      const signal = AbortSignal.any([request.signal, stop.signal])
+      const events = answerWithAgent(body.message, { libraryUid: body.library_uid, paperUid: body.paper_uid }, signal)
+      const encoder = new TextEncoder()
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const send = (event: object) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+          try {
+            for await (const event of events) {
+              if (event.type !== 'answer') send(event)
+              else {
+                const { sources, graph, ...answer } = event
+                send({ ...answer, citations: sources.map(citationJson), subgraph: graph, created_at: new Date().toISOString() })
+              }
+            }
+          } catch (error) {
+            // The reader is gone, so there is nobody to tell.
+            if (signal.aborted) return
+            console.error(error)
+            // The status line is already sent, so the failure travels as an event.
+            send({ type: 'error', detail: describeError(error).detail })
+          }
+          controller.close()
+        },
+        // Closing the page stops the agent, and with it the spending.
+        cancel: () => stop.abort(),
+      })
+      return new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
+    },
+    {
+      body: chatBody,
+      detail: {
+        description: 'Streams one JSON object per line: `calls` and `results` for each round of tools, then `answer` or `error`.',
+      },
+    },
+  )
 
 export const app = new Elysia()
   .use(openapi({ documentation: { info: { title: 'AI Researcher API', version: '0.1.0' } } }))
@@ -160,16 +211,9 @@ export const app = new Elysia()
     if (code === 'NOT_FOUND') return { detail: 'Not found' }
     if (code === 'PARSE') return { detail: 'The request body could not be read' }
     console.error(error)
-    if (error instanceof LLMError || error instanceof EmbeddingError) {
-      set.status = 502
-      return { detail: error.message }
-    }
-    if (error instanceof Neo4jError) {
-      set.status = 503
-      return { detail: 'The graph database (Neo4j) is not available' }
-    }
-    set.status = 500
-    return { detail: 'Internal server error' }
+    const { status, detail } = describeError(error)
+    set.status = status
+    return { detail }
   })
   .use(libraryRoutes)
   .use(paperRoutes)
