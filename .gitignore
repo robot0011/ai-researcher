@@ -65,3 +65,6 @@ web-app-rendered.html
 
 # Personal Claude settings
 .claude/settings.local.json
+
+# Evaluation output (contains paper text)
+eval/results/

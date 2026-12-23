@@ -1,0 +1,233 @@
+[
+  {
+    "id": "rag-01",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Berapa jumlah dokumen dalam indeks Wikipedia yang dipakai RAG, dan seberapa panjang tiap potongannya?",
+    "answer": "21 juta dokumen, masing-masing potongan 100 kata.",
+    "evidence": [
+      {
+        "page": 4,
+        "quote": "split into disjoint 100-word chunks"
+      }
+    ]
+  },
+  {
+    "id": "rag-02",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Model generator apa yang dipakai RAG dan berapa jumlah parameternya?",
+    "answer": "BART-large, sekitar 400 juta parameter.",
+    "evidence": [
+      {
+        "page": 3,
+        "quote": "We use BART-large"
+      },
+      {
+        "page": 18,
+        "quote": "trainable parameters from BART-large"
+      }
+    ]
+  },
+  {
+    "id": "rag-03",
+    "paper": "2005.11401",
+    "language": "en",
+    "question": "What hardware was used to train the RAG models?",
+    "answer": "Eight NVIDIA V100 GPUs with 32GB each.",
+    "evidence": [
+      {
+        "page": 17,
+        "quote": "32GB NVIDIA V100 GPUs"
+      }
+    ]
+  },
+  {
+    "id": "rag-04",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Seberapa akurat RAG menjawab tentang pemimpin dunia saat indeksnya diganti sesuai tahun?",
+    "answer": "70% dengan indeks 2016 untuk pemimpin 2016, dan 68% dengan indeks 2018 untuk pemimpin 2018.",
+    "evidence": [
+      {
+        "page": 8,
+        "quote": "RAG answers 70% correctly using the 2016 index"
+      }
+    ]
+  },
+  {
+    "id": "rag-05",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Menurut penilai manusia, seberapa sering RAG lebih faktual daripada BART?",
+    "answer": "RAG lebih faktual pada 42,7% kasus, BART pada 7,1% kasus.",
+    "evidence": [
+      {
+        "page": 6,
+        "quote": "RAG was more factual in 42.7% of cases"
+      }
+    ]
+  },
+  {
+    "id": "ref-01",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Berapa akurasi Reflexion di HumanEval dibandingkan GPT-4?",
+    "answer": "91% pass@1, sedangkan GPT-4 80%.",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "achieves a 91% pass@1 accuracy"
+      }
+    ]
+  },
+  {
+    "id": "ref-02",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Berapa tugas AlfWorld yang berhasil diselesaikan ReAct ditambah Reflexion?",
+    "answer": "130 dari 134 tugas.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "completing 130 out of 134 tasks"
+      }
+    ]
+  },
+  {
+    "id": "ref-03",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "How many past experiences does Reflexion usually keep in memory, and why?",
+    "answer": "Usually 1 to 3, to stay within the LLM's context limit.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "usually set to 1-3"
+      }
+    ]
+  },
+  {
+    "id": "ref-04",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Kenapa hasil Reflexion di MBPP Python lebih buruk daripada GPT-4?",
+    "answer": "Tes buatannya lebih sering salah meloloskan kode: tingkat false positive 16,3%, dibanding 1,4% di HumanEval Python.",
+    "evidence": [
+      {
+        "page": 8,
+        "quote": "MBPP Python is 16.3%"
+      }
+    ]
+  },
+  {
+    "id": "ref-05",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Apa kelemahan Reflexion yang terlihat di WebShop?",
+    "answer": "Sulit keluar dari local minima yang butuh perilaku sangat kreatif.",
+    "evidence": [
+      {
+        "page": 14,
+        "quote": "struggles to overcome local minima"
+      }
+    ]
+  },
+  {
+    "id": "grg-01",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Algoritma apa yang dipakai GraphRAG untuk mendeteksi komunitas?",
+    "answer": "Leiden, secara hierarkis.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "we use Leiden community detection"
+      },
+      {
+        "page": 4,
+        "quote": "Community detection (e.g., Leiden"
+      },
+      {
+        "page": 9,
+        "quote": "We implemented Leiden community detection"
+      }
+    ]
+  },
+  {
+    "id": "grg-02",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "How long did it take to index the podcast dataset?",
+    "answer": "281 minutes.",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "took 281 minutes for the Podcast dataset"
+      }
+    ]
+  },
+  {
+    "id": "grg-03",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Apa pengaruh ukuran potongan teks terhadap jumlah entitas yang diekstrak GPT-4?",
+    "answer": "Potongan 600 token menghasilkan hampir dua kali lebih banyak entitas daripada 2400 token.",
+    "evidence": [
+      {
+        "page": 18,
+        "quote": "almost twice as many entity references"
+      }
+    ]
+  },
+  {
+    "id": "grg-04",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Ukuran context window berapa yang dipakai untuk membuat ringkasan komunitas?",
+    "answer": "8 ribu token.",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "fixed context window size of 8k tokens"
+      }
+    ]
+  },
+  {
+    "id": "grg-05",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Seberapa hemat token ringkasan komunitas level C3 dibanding merangkum teks sumber langsung?",
+    "answer": "Butuh 26-33% lebih sedikit token konteks.",
+    "evidence": [
+      {
+        "page": 10,
+        "quote": "33% fewer context tokens"
+      }
+    ]
+  },
+  {
+    "id": "none-01",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa biaya langganan bulanan layanan GraphRAG?",
+    "answer": "Tidak ada di paper.",
+    "evidence": []
+  },
+  {
+    "id": "none-02",
+    "paper": null,
+    "language": "id",
+    "question": "Bagaimana performa Reflexion pada robot industri di pabrik?",
+    "answer": "Tidak ada di paper.",
+    "evidence": []
+  },
+  {
+    "id": "none-03",
+    "paper": null,
+    "language": "en",
+    "question": "What accuracy does RAG reach on medical diagnosis from X-ray images?",
+    "answer": "Not in the papers.",
+    "evidence": []
+  }
+]
