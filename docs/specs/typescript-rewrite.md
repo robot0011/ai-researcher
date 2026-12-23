@@ -1,6 +1,6 @@
 # Pindah ke full TypeScript
 
-Status: disetujui. Tahap 1 sampai 3 selesai. Berikutnya tahap 4, hapus Python.
+Status: disetujui. Tahap 1 sampai 4 selesai. Berikutnya tahap 5, agent.
 
 ## Tujuan
 
@@ -30,7 +30,7 @@ Satu aplikasi TypeScript yang menunjukkan RAG, AI agent, dan evaluasi, untuk mel
 
 ## Angka pembanding
 
-Backend Python, 23 Desember 2026, 15 soal yang ada jawabannya, 5 potongan teratas. Ulangi dengan `backend/venv/Scripts/python.exe eval/python_baseline.py`, lalu `bun eval/score.ts eval/results/python.json`.
+Backend Python, 23 Desember 2026, 15 soal yang ada jawabannya, 5 potongan teratas. Kode dan skrip ukurnya ada di riwayat git, commit `375cf34`.
 
 | | Sumber ditemukan | Di urutan pertama | Halaman tepat | MRR |
 |---|---|---|---|---|

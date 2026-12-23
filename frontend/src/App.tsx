@@ -4,21 +4,15 @@ import { Library, Paper, SubgraphData, ChatMessage } from './types.ts'
 import { PaperList } from './components/PaperList.tsx'
 import { ResearchChat } from './components/ResearchChat.tsx'
 import { GraphCanvas } from './components/GraphCanvas.tsx'
-import { AutonomousStudio } from './components/AutonomousStudio.tsx'
 import {
   BrainCircuit,
   RefreshCw,
-  MessageSquare,
-  Sparkles,
   PanelRightClose,
   PanelRightOpen,
   Plus,
 } from 'lucide-react'
 
-const SHOW_ARXIV_STUDIO = false
-
 export default function App() {
-  const [activeView, setActiveView] = useState<'chat' | 'studio'>('chat')
   const [showGraph, setShowGraph] = useState<boolean>(true)
   const [activeLibraryUid, setActiveLibraryUid] = useState<string>('lib_default')
   const [selectedPaperUid, setSelectedPaperUid] = useState<string | null>(null)
@@ -210,52 +204,17 @@ export default function App() {
           </span>
         </div>
 
-        <nav
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            background: 'rgba(255, 255, 255, 0.03)',
-            padding: '4px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
             type="button"
-            onClick={() => setActiveView('chat')}
-            className={`btn-ghost ${activeView === 'chat' ? 'active' : ''}`}
-            style={{ padding: '5px 12px', fontSize: '0.8rem' }}
+            onClick={handleStartNewSession}
+            className="btn-secondary"
+            style={{ padding: '6px 11px', fontSize: '0.78rem' }}
+            title="Start a fresh chat"
           >
-            <MessageSquare style={{ width: 14, height: 14 }} />
-            <span>Research Chat</span>
+            <Plus style={{ width: 14, height: 14 }} />
+            <span>New Chat</span>
           </button>
-          {SHOW_ARXIV_STUDIO && (
-            <button
-              type="button"
-              onClick={() => setActiveView('studio')}
-              className={`btn-ghost ${activeView === 'studio' ? 'active' : ''}`}
-              style={{ padding: '5px 12px', fontSize: '0.8rem' }}
-            >
-              <Sparkles style={{ width: 14, height: 14 }} />
-              <span>ArXiv Studio</span>
-            </button>
-          )}
-        </nav>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {activeView === 'chat' && (
-            <button
-              type="button"
-              onClick={handleStartNewSession}
-              className="btn-secondary"
-              style={{ padding: '6px 11px', fontSize: '0.78rem' }}
-              title="Start a fresh chat"
-            >
-              <Plus style={{ width: 14, height: 14 }} />
-              <span>New Chat</span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -290,86 +249,55 @@ export default function App() {
       </header>
 
       <main style={{ flex: 1, padding: '14px', overflow: 'hidden' }}>
-        {SHOW_ARXIV_STUDIO && activeView === 'studio' ? (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: showGraph ? '1fr 380px' : '1fr',
-              gap: '14px',
-              height: '100%',
-            }}
-          >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: showGraph ? '290px 1fr 380px' : '290px 1fr',
+            gap: '14px',
+            height: '100%',
+          }}
+        >
+          <section style={{ height: '100%', overflow: 'hidden' }}>
+            <PaperList
+              libraries={libraries}
+              activeLibraryUid={activeLibraryUid}
+              onSelectLibrary={handleSelectLibrary}
+              onCreateLibrary={handleCreateLibrary}
+              onDeleteLibrary={handleDeleteLibrary}
+              papers={papers}
+              selectedPaperUid={selectedPaperUid}
+              onSelectPaper={setSelectedPaperUid}
+              onUploadSuccess={() => {
+                refetchLibraries()
+                refetchPapers()
+                refetchGraph()
+              }}
+              onDeletePaper={handleDeletePaper}
+            />
+          </section>
+
+          <section style={{ height: '100%', overflow: 'hidden' }}>
+            <ResearchChat
+              messages={messages}
+              activeLibraryName={activeLibraryName}
+              selectedPaper={selectedPaper}
+              indexedCount={indexedCount}
+              onClearPaperFilter={() => setSelectedPaperUid(null)}
+              onSendMessage={handleSendMessage}
+              isLoading={chatMutation.isPending}
+            />
+          </section>
+
+          {showGraph && (
             <section style={{ height: '100%', overflow: 'hidden' }}>
-              <AutonomousStudio
-                activeLibraryUid={activeLibraryUid}
-                onPaperDiscovered={() => {
-                  refetchLibraries()
-                  refetchPapers()
-                  refetchGraph()
-                }}
-              />
-            </section>
-            {showGraph && (
-              <section style={{ height: '100%', overflow: 'hidden' }}>
-                <GraphCanvas
-                  data={activeSubgraph}
-                  selectedPaperUid={selectedPaperUid}
-                  onRemovePaperFromGraph={handleDeletePaper}
-                />
-              </section>
-            )}
-          </div>
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: showGraph ? '290px 1fr 380px' : '290px 1fr',
-              gap: '14px',
-              height: '100%',
-            }}
-          >
-            <section style={{ height: '100%', overflow: 'hidden' }}>
-              <PaperList
-                libraries={libraries}
-                activeLibraryUid={activeLibraryUid}
-                onSelectLibrary={handleSelectLibrary}
-                onCreateLibrary={handleCreateLibrary}
-                onDeleteLibrary={handleDeleteLibrary}
-                papers={papers}
+              <GraphCanvas
+                data={activeSubgraph}
                 selectedPaperUid={selectedPaperUid}
-                onSelectPaper={setSelectedPaperUid}
-                onUploadSuccess={() => {
-                  refetchLibraries()
-                  refetchPapers()
-                  refetchGraph()
-                }}
-                onDeletePaper={handleDeletePaper}
+                onRemovePaperFromGraph={handleDeletePaper}
               />
             </section>
-
-            <section style={{ height: '100%', overflow: 'hidden' }}>
-              <ResearchChat
-                messages={messages}
-                activeLibraryName={activeLibraryName}
-                selectedPaper={selectedPaper}
-                indexedCount={indexedCount}
-                onClearPaperFilter={() => setSelectedPaperUid(null)}
-                onSendMessage={handleSendMessage}
-                isLoading={chatMutation.isPending}
-              />
-            </section>
-
-            {showGraph && (
-              <section style={{ height: '100%', overflow: 'hidden' }}>
-                <GraphCanvas
-                  data={activeSubgraph}
-                  selectedPaperUid={selectedPaperUid}
-                  onRemovePaperFromGraph={handleDeletePaper}
-                />
-              </section>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </main>
     </div>
   )

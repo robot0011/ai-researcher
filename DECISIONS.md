@@ -6,7 +6,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-001: KùzuDB as Primary Graph Database Instead of Neo4j
 
-- **Status**: Accepted
+- **Status**: Superseded by ADR-009
 - **Context**: GraphRAG requires high-performance multi-hop graph traversal across papers, concepts, findings, and chunks. Neo4j is the industry standard but requires a running Docker container or Neo4j Desktop instance, consuming 2–4 GB of RAM and introducing setup friction.
 - **Decision**: Adopt **KùzuDB** as the embedded property graph database.
 - **Consequences**:
@@ -17,7 +17,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-002: Qdrant with Local Disk Fallback for Vector Storage
 
-- **Status**: Accepted
+- **Status**: Superseded by ADR-008
 - **Context**: Dense vector similarity search is needed for text chunks and entity descriptions.
 - **Decision**: Use **Qdrant** configured with dual-mode connectivity: attempts connection to `QDRANT_HOST:6333` (Docker target), and falls back seamlessly to embedded disk storage (`QDRANT_PATH=./data/qdrant`) if Docker is offline.
 - **Consequences**:
@@ -27,7 +27,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-003: Bun + Turborepo Monorepo Architecture
 
-- **Status**: Accepted
+- **Status**: Superseded by ADR-007. Bun stays, Turborepo is gone.
 - **Context**: The application contains a Python FastAPI backend and a React Vite frontend. Running multiple terminal windows manually degrades developer experience.
 - **Decision**: Use **Turborepo** managed by **Bun** in the root directory.
 - **Consequences**:
@@ -38,7 +38,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-004: Native openCypher for GraphRAG + LangGraph for Agentic Orchestration
 
-- **Status**: Accepted
+- **Status**: Superseded by ADR-007. Queries are still written by hand, now in TypeScript.
 - **Context**: Need to decide whether to use LangChain/LangGraph for the entire stack or write custom retrieval logic.
 - **Decision**:
   1. Use **Native Python + openCypher** for GraphRAG retrieval (`graph_rag.py`) to maintain 100% control over Cypher queries, chunk hierarchy, and avoid LangChain's rigid abstractions.
@@ -50,7 +50,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-005: Official `google-genai` SDK over Deprecated `google-generativeai`
 
-- **Status**: Accepted
+- **Status**: Superseded by ADR-007. OpenRouter is the only model provider.
 - **Context**: Google officially deprecated the `google-generativeai` package in favor of the unified `google-genai` SDK.
 - **Decision**: Migrate all Gemini generation and embedding calls to `from google import genai` (`google-genai>=2.0.0`).
 - **Consequences**:
@@ -60,8 +60,41 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-006: Hybrid Development Mode (Docker for Databases, Local for Code)
 
-- **Status**: Accepted
+- **Status**: Accepted. The databases are now Postgres and Neo4j.
 - **Context**: Full Docker containerization during active coding can introduce file-watching latency on Windows (WSL2/Hyper-V).
 - **Decision**: Support and recommend the **Hybrid Workflow**: run database containers (`docker compose up -d postgres qdrant`) in Docker, while running FastAPI and Vite directly on the host OS via `bun run dev`. Full containerization (`docker compose up --build`) remains available for deployment.
 - **Consequences**:
   * *Pros*: Instant sub-second HMR and code reloading, direct IDE debugger attachment, and simple logging.
+
+---
+
+## ADR-007: TypeScript for the Whole Application
+
+- **Status**: Accepted (December 2026)
+- **Context**: The backend was Python and the frontend TypeScript. Types were written twice, and the project needed two toolchains.
+- **Decision**: Rewrite the backend with **Elysia on Bun**. A set of 15 questions was measured on the Python version first, and Python was removed only after the new version did at least as well.
+- **Consequences**:
+  * *Pros*: One language and one install. Found sources went from 12 to 15 of 15, and exact pages from 8 of 12 to 15 of 15. Measuring also showed that the old re-ranker made results worse, so it was dropped.
+  * *Cons*: Python has more PDF and machine learning libraries. The LaTeX paper writer was not carried over.
+
+---
+
+## ADR-008: pgvector Instead of Qdrant
+
+- **Status**: Accepted (December 2026)
+- **Context**: Qdrant's embedded mode is not available from JavaScript, so it would need its own server next to Postgres.
+- **Decision**: Keep vectors in **Postgres with pgvector**, without a vector index for now.
+- **Consequences**:
+  * *Pros*: A paper and its vectors are saved and deleted in one transaction. Exact search never misses a match.
+  * *Cons*: Exact search slows down as passages grow. An HNSW index is the next step when that happens.
+
+---
+
+## ADR-009: Neo4j Instead of KùzuDB
+
+- **Status**: Accepted (December 2026)
+- **Context**: The KùzuDB package for JavaScript is no longer supported. Plain Postgres tables were considered, since most queries are one or two steps.
+- **Decision**: Use **Neo4j Community**. Finding related passages walks four relationships, which Cypher expresses directly.
+- **Consequences**:
+  * *Pros*: A maintained graph database with its own browser for exploring the data.
+  * *Cons*: One more server using memory, and two databases to keep in step. Papers are deleted from Neo4j first so that a failed delete can be repeated.

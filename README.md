@@ -1,100 +1,34 @@
-# AI Researcher - Multi-Layer GraphRAG
+# AI Researcher
 
-An advanced AI Research Assistant and Literature Review engine powered by Multi-Layer GraphRAG, designed specifically for academic paper exploration, concept synthesis, and evidence-grounded question answering.
+Ask questions about your own research papers and get answers that point to the exact page.
 
----
+- **Vector search** finds the passages closest to the question (Postgres + pgvector).
+- **A knowledge graph** links findings, concepts, datasets and metrics, and leads to related passages (Neo4j).
+- **Honest answers**: every claim cites a source, and the assistant says so when the papers do not contain the answer.
 
-## Architecture Overview
+Built with TypeScript, Bun, Elysia, Drizzle, Neo4j and React.
 
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                   Frontend: Vite + React 18                            │
-│     (TanStack React Query, Multi-Layer Canvas, Lucide Icons)           │
-│       - Interactive Multi-Layer Graph Canvas (Zoom, Pan, Layer Filter) │
-│       - Research Chat with Citation Cards & Subgraph Provenance        │
-│       - Paper Repository & Upload Center                               │
-└───────────────────────────────────▲────────────────────────────────────┘
-                                    │ REST API
-┌───────────────────────────────────▼────────────────────────────────────┐
-│                    Backend: Python FastAPI                             │
-│                                                                        │
-│  [1. Ingestion Pipeline]                                               │
-│     - Section-Aware PDF Parser (PyMuPDF / fitz)                        │
-│     - Hierarchical Chunker (Paper -> Section -> Chunk)                 │
-│     - Multi-Layer Entity & Relation Extractor (Concepts, Claims, etc.) │
-│                                                                        │
-│  [2. Multi-Layer Storage Engine]                                       │
-│     - Relational DB: PostgreSQL / SQLite (Paper metadata, Jobs, Chat) │
-│     - Vector DB:     Qdrant (Dense embeddings of text chunks)          │
-│     - Graph DB:      KùzuDB (Property Graph with openCypher)           │
-│                                                                        │
-│  [3. Hybrid Retrieval & Reasoner]                                      │
-│     - Vector search on text chunks                                     │
-│     - 1-2 hop Subgraph expansion on concepts, findings, and datasets   │
-│     - Citation-grounded LLM synthesis (Gemini 2.0 Flash / OpenAI)      │
-└────────────────────────────────────────────────────────────────────────┘
-```
+## Run it
 
----
+You need [Bun](https://bun.sh), Docker (on Windows, inside WSL) and an [OpenRouter](https://openrouter.ai) key.
 
-## Multi-Layer Graph Schema
-
-1. **Layer 1: Corpus & Citation Graph (Macro)**
-   - Nodes: `PaperNode`, `AuthorNode`, `TopicNode`
-   - Edges: `AUTHORED_BY`, `CITES`
-2. **Layer 2: Discourse & Argumentation Graph (Meso)**
-   - Nodes: `SectionNode`, `FindingNode`, `DatasetNode`, `MetricNode`
-   - Edges: `HAS_SECTION`, `EXTRACTED_FINDING`, `EVALUATES_ON`, `REPORTS_METRIC`
-3. **Layer 3: Concept & Entity Knowledge Graph (Micro)**
-   - Nodes: `ConceptNode`
-   - Edges: `PROPOSES_CONCEPT`, `RELATES_TO`
-4. **Layer 4: Grounding & Provenance Layer**
-   - Nodes: `ChunkNode`
-   - Edges: `CONTAINS_CHUNK`, `EVIDENCED_BY`, `MENTIONS_CONCEPT`
-
----
-
-## Getting Started
-
-### Option 1: Run with Docker Compose (Recommended)
-
-1. Copy `.env.example` to `.env` and fill in your LLM API Key (e.g. `GEMINI_API_KEY`):
-   ```bash
-   cp .env.example .env
-   ```
-
-2. Start the entire stack:
-   ```bash
-   docker compose up --build
-   ```
-
-3. Open your browser:
-   - Frontend UI: `http://localhost:5173`
-   - FastAPI Backend Docs: `http://localhost:8000/docs`
-   - Qdrant Vector Dashboard: `http://localhost:6333/dashboard`
-
----
-
-### Option 2: Run Locally (Development)
-
-#### Backend:
 ```bash
-cd backend
-python -m venv venv
-# On Windows:
-venv\Scripts\activate
-# On Linux/macOS:
-source venv/bin/activate
-
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+bun install
+cp .env.example .env   # then fill in OPENROUTER_API_KEY
+bun run dev
 ```
 
-#### Frontend:
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Open http://localhost:5173. The API docs are on http://127.0.0.1:8001/openapi.
 
-Open `http://localhost:5173`.
+## Retrieval quality
+
+15 questions over three papers, top 5 passages:
+
+| | Source found | Source ranked first | Exact page |
+|---|---|---|---|
+| First version (Python, own re-ranker) | 12 of 15 | 5 of 15 | 8 of 12 |
+| Current version | 15 of 15 | 8 of 15 | 15 of 15 |
+
+The set is small, and the passage size was chosen with the same questions, so read this as a direction and not a precise score. Answer quality is not measured yet.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how it works and [DECISIONS.md](DECISIONS.md) for why.

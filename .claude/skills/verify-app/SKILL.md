@@ -1,20 +1,20 @@
 ---
 name: verify-app
-description: Run the AI Researcher app on a throwaway copy of its data and confirm a change works in the real UI or API. Use when a change affects behaviour that types and unit tests cannot show, or when asked to try the app.
+description: Run the AI Researcher app on throwaway data and confirm a change works in the real UI or API. Use when a change affects behaviour that types and tests cannot show, or when asked to try the app.
 ---
 
-The default settings write to the user's real papers, so run the backend against a copy.
+`bun run dev` uses the user's own papers, so run the API against the test databases. Database tests and evaluation empty them, so do not run those at the same time.
 
-1. If `curl -s -m 2 http://127.0.0.1:8000/health` answers, the user's own backend is running. Do not stop it. Use it for read-only requests, or ask before going further.
-2. Otherwise start an isolated backend as a background command, from the repo root in Git Bash. `<dir>` is a new folder in the scratchpad, written as `C:/...`:
+1. If `curl -s -m 2 http://127.0.0.1:5173/api/libraries` answers, the user is running the app. Do not stop it. Use it for read-only requests, or ask before going further.
+2. Start these as separate background commands from the repo root in Git Bash:
 
    ```bash
-   mkdir -p "<dir>/up" && cp -r backend/data/qdrant "<dir>/q" && cp backend/data/graph.kuzu "<dir>/g.kuzu" && cd backend && \
-   DATABASE_URL="sqlite:///<dir>/t.db" QDRANT_PORT=1 QDRANT_PATH="<dir>/q" KUZU_DATABASE_PATH="<dir>/g.kuzu" UPLOAD_DIR="<dir>/up" \
-   ./venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   wsl docker compose --profile test up db graph-test
+   API_PORT=8002 API_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/ai_researcher_test API_NEO4J_URL=bolt://127.0.0.1:7688 API_UPLOAD_DIR="<scratchpad>/uploads" bun api/src/index.ts
+   cd frontend && API_TARGET=http://127.0.0.1:8002 bun run dev --port 5174
    ```
 
-   `QDRANT_PORT=1` keeps it off a Docker Qdrant. The copied SQL database starts empty, so the paper list is empty until something is uploaded. Papers for testing are in `sample_papers/`.
-3. For UI changes, start `bun run dev` in `frontend` and open `http://localhost:5173` in the browser pane. Vite proxies `/api` to port 8000.
+   Wait for both databases to be healthy before starting the API. The database `ai_researcher_test` exists after `bun run --cwd api test:db` has run once.
+3. Open `http://localhost:5174` in the browser pane. Papers for testing are in `sample_papers/`.
 4. Exercise the changed behaviour and one failure case. Uploads and chat call OpenRouter and cost a little, so use one paper.
 5. Stop only the processes you started. Report what you did and what you saw, including anything not tested.

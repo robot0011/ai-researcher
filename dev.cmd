@@ -1,9 +1,9 @@
 @echo off
-title AI Researcher - Dev Server (Bun + Turborepo)
+title AI Researcher - Dev Server
 cd /d "%~dp0"
 echo ========================================================
-echo   Starting AI Researcher (Backend + Frontend)
-echo   Backend:  http://127.0.0.1:8000
+echo   Starting AI Researcher (databases, API and frontend)
+echo   API docs: http://127.0.0.1:8001/openapi
 echo   Frontend: http://localhost:5173
 echo ========================================================
 echo.

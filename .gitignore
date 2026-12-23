@@ -1,32 +1,8 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-.venv/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
+# Left over from the old Python backend
+backend/
 
 # Data & Storage
 data/
-*.db
-*.sqlite3
 
 # Node / Frontend
 node_modules/
@@ -53,7 +29,6 @@ Thumbs.db
 
 # Papers, generated output & local tools
 sample_papers/
-.turbo/
 .tools/
 .codegraph/
 .archify/

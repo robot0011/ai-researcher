@@ -8,10 +8,6 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const all = process.argv.includes("--all");
 const stampDir = path.join(root, "node_modules/.cache/claude-check");
-const python = path.join(
-  root,
-  process.platform === "win32" ? "backend/venv/Scripts/python.exe" : "backend/venv/bin/python",
-);
 
 const checks = [
   {
@@ -29,13 +25,6 @@ const checks = [
     command: process.execPath,
     args: ["node_modules/typescript/bin/tsc", "--noEmit"],
   },
-  {
-    name: "backend tests",
-    sources: ["backend/app", "backend/tests"],
-    cwd: "backend",
-    command: python,
-    args: ["-W", "ignore", "-m", "unittest", "discover", "-s", "tests", "-b"],
-  },
 ];
 
 function newestChange(target) {
@@ -44,7 +33,6 @@ function newestChange(target) {
   if (!stat.isDirectory()) return stat.mtimeMs;
   return fs
     .readdirSync(target)
-    .filter((name) => name !== "__pycache__")
     .reduce((newest, name) => Math.max(newest, newestChange(path.join(target, name))), stat.mtimeMs);
 }
 
