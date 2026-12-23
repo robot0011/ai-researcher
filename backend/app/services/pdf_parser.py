@@ -11,6 +11,7 @@ class ParsedSection:
     content: str
     page_start: int
     page_end: int
+    word_pages: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -108,6 +109,7 @@ class PDFParser:
         current_title = "Preamble / Header"
         current_type = "header"
         current_lines: list[str] = []
+        current_word_pages: list[int] = []
         start_page = 1
         current_page = 1
 
@@ -134,14 +136,17 @@ class PDFParser:
                                 content="\n".join(current_lines),
                                 page_start=start_page,
                                 page_end=current_page,
+                                word_pages=current_word_pages,
                             )
                         )
                     current_title = stripped
                     current_type = stype
                     current_lines = []
+                    current_word_pages = []
                     start_page = current_page
                 else:
                     current_lines.append(stripped)
+                    current_word_pages.extend([pno] * len(stripped.split()))
 
         if current_lines:
             sec_idx += 1
@@ -154,6 +159,7 @@ class PDFParser:
                     content="\n".join(current_lines),
                     page_start=start_page,
                     page_end=current_page,
+                    word_pages=current_word_pages,
                 )
             )
 
@@ -187,7 +193,7 @@ class PDFParser:
                         section_type=sec.section_type,
                         chunk_index=chunk_idx,
                         text=text,
-                        page_number=sec.page_start,
+                        page_number=sec.word_pages[i],
                     )
                 )
 
