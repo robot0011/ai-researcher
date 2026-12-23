@@ -1,0 +1,24 @@
+{
+  "name": "ai-researcher-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && bun test ./test ../eval",
+    "test:db": "bun test ./test-db",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@elysiajs/openapi": "^1.4.17",
+    "drizzle-orm": "^0.45.4",
+    "elysia": "^1.4.34",
+    "neo4j-driver": "^6.3.2",
+    "postgres": "^4.3.0",
+    "unpdf": "^3.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "5.9.3"
+  }
+}

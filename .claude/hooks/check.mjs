@@ -15,6 +15,14 @@ const python = path.join(
 
 const checks = [
   {
+    name: "api checks",
+    sources: ["api/src", "api/test", "api/test-db", "api/dev.ts", "api/tsconfig.json", "eval/score.ts", "eval/score.test.ts", "eval/retrieve.ts"],
+    cwd: "api",
+    command: "bun run check",
+    args: [],
+    shell: true, // bun is a .cmd shim on Windows
+  },
+  {
     name: "frontend types",
     sources: ["frontend/src", "frontend/tsconfig.json"],
     cwd: "frontend",
@@ -48,7 +56,7 @@ function run(check) {
 
   return new Promise((resolve) => {
     let output = "";
-    const child = spawn(check.command, check.args, { cwd: path.join(root, check.cwd) });
+    const child = spawn(check.command, check.args, { cwd: path.join(root, check.cwd), shell: check.shell ?? false });
     child.stdout.on("data", (d) => (output += d));
     child.stderr.on("data", (d) => (output += d));
     child.on("error", (e) => resolve({ ...check, ok: false, output: String(e) }));

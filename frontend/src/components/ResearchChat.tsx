@@ -269,12 +269,15 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                               onClick={() => toggleCitation(msgKey, c)}
                               className={`pill ${isOpen ? 'pill-emerald' : ''}`}
                               style={{ cursor: 'pointer' }}
+                              title={c.via ? `Found through the graph: ${c.via.join(', ')}` : undefined}
                             >
-                              <Quote style={{ width: 10, height: 10 }} />
+                              {c.via ? (
+                                <Network style={{ width: 10, height: 10 }} />
+                              ) : (
+                                <Quote style={{ width: 10, height: 10 }} />
+                              )}
                               <span>p.{c.page_number}</span>
-                              <span style={{ color: 'var(--text-dim)' }}>
-                                {c.score ? c.score.toFixed(2) : '0.85'}
-                              </span>
+                              <span style={{ color: 'var(--text-dim)' }}>{c.score.toFixed(2)}</span>
                             </button>
                           )
                         })}

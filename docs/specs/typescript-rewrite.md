@@ -1,6 +1,6 @@
 # Pindah ke full TypeScript
 
-Status: disetujui. Tahap 1 selesai.
+Status: disetujui. Tahap 1 sampai 3 selesai. Berikutnya tahap 4, hapus Python.
 
 ## Tujuan
 
@@ -13,8 +13,8 @@ Satu aplikasi TypeScript yang menunjukkan RAG, AI agent, dan evaluasi, untuk mel
 | API | Elysia di Bun | Tipe data aman, OpenAPI otomatis, satu bahasa dengan frontend |
 | Agent | LangGraph.js | Alur, state, dan batas langkah terlihat jelas |
 | Baca PDF | unpdf | Jumlah kata selisih di bawah 1% dari pembaca lama pada 3 paper contoh |
-| Database | Postgres + pgvector, lewat Drizzle | Menggantikan Postgres, Qdrant, dan KùzuDB sekaligus |
-| Graph | Tabel node dan edge di Postgres | Paket KùzuDB untuk JavaScript sudah tidak didukung |
+| Database | Postgres + pgvector, lewat Drizzle | Paper dan pencarian vektor di satu tempat, menggantikan Qdrant |
+| Graph | Neo4j Community | Database graph sungguhan. Paket KùzuDB untuk JavaScript sudah tidak didukung |
 | Model | OpenRouter, termasuk `qwen/qwen3-embedding-8b` | Sudah terbukti untuk pertanyaan Indonesia ke teks Inggris |
 | Evaluasi | Dataset dan metrik di repo, dicatat ke Langfuse Cloud | Tetap bisa jalan tanpa Langfuse |
 
@@ -36,12 +36,25 @@ Backend Python, 23 Desember 2026, 15 soal yang ada jawabannya, 5 potongan terata
 |---|---|---|---|---|
 | Pencarian vektor saja | 12/15 | 10/15 | 9/12 | 0,70 |
 | Ditambah rerank (dipakai aplikasi) | 12/15 | 5/15 | 8/12 | 0,50 |
+| **TypeScript, 150 kata** | 15/15 | 8/15 | 15/15 | 0,76 |
+| TypeScript, 250 kata | 14/15 | 8/15 | 14/14 | 0,73 |
+| TypeScript, 400 kata | 13/15 | 8/15 | 13/13 | 0,68 |
+
+Tiga baris TypeScript ini dihitung di memori saat memilih ukuran potongan, memakai soal yang sama. Lewat pgvector dengan 150 kata, hasilnya 15/15, 9/15, 15/15, MRR 0,78. Jalankan `bun eval/retrieve.ts`, lalu `bun eval/score.ts eval/results/typescript.json`.
 
 Yang diperbaiki saat pindah ke TypeScript:
 
 - Rerank buatan sendiri tidak dipindah, karena memperburuk urutan.
 - Lampiran setelah daftar pustaka ikut diindeks. Pembaca lama membuangnya: sekitar 5.500 dari 13.700 kata pada paper GraphRAG, termasuk daftar pustakanya. Soal `grg-03` gagal karena ini.
 - Kutipan menunjuk halaman tempat teks buktinya, bukan halaman awal potongan.
+
+## Cara graph dipakai saat menjawab
+
+1. pgvector mencari 5 potongan yang paling mirip dengan pertanyaan.
+2. Neo4j menelusuri potongan → temuan → konsep atau dataset yang sama → temuan lain → potongannya, dan menambah paling banyak 3 sumber.
+3. Hal yang jarang disebut bernilai lebih tinggi daripada hal yang disebut di mana-mana.
+
+Belum diukur apakah 3 sumber tambahan ini memperbaiki jawaban. Itu dinilai di tahap 6, dengan dan tanpa graph.
 
 ## Tidak dikerjakan
 
@@ -55,5 +68,4 @@ Penulisan paper LaTeX otomatis, login pengguna, dan demo dokumen industri.
 
 ## Perlu dari pemilik proyek
 
-- Docker dijalankan di WSL, bukan Docker Desktop. Postgres lokal yang ada belum punya pgvector.
 - Memeriksa soal evaluasi, menilai sekitar 10 jawaban, dan membuat akun Langfuse.

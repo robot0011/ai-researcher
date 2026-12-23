@@ -54,6 +54,7 @@ export interface Citation {
   text: string
   page_number: number
   score: number
+  via?: string[]
 }
 
 export interface ChatMessage {

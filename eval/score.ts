@@ -30,8 +30,8 @@ export function scoreQuestion(question: Question, chunks: Chunk[], k: number): R
     if (chunk.paper !== question.paper) continue
     const found = question.evidence.filter((e) => normalize(chunk.text).includes(normalize(e.quote)))
     if (found.length === 0) continue
-    const match = found.find((e) => e.page === chunk.page) ?? found[0]
-    return { id: question.id, rank: index + 1, citedPage: chunk.page, evidencePage: match.page }
+    const evidencePage = found.find((e) => e.page === chunk.page)?.page ?? found[0]?.page ?? null
+    return { id: question.id, rank: index + 1, citedPage: chunk.page, evidencePage }
   }
   return { id: question.id, rank: null, citedPage: null, evidencePage: null }
 }
@@ -41,7 +41,7 @@ export function summarize(questions: Question[], results: Results, k = 5) {
   const missing = answerable.filter((q) => !results[q.id]).map((q) => q.id)
   if (missing.length > 0) throw new Error(`No results for: ${missing.join(', ')}`)
 
-  const rows = answerable.map((q) => scoreQuestion(q, results[q.id], k))
+  const rows = answerable.map((q) => scoreQuestion(q, results[q.id] ?? [], k))
   const hits = rows.filter((r) => r.rank !== null)
   return {
     questions: rows.length,

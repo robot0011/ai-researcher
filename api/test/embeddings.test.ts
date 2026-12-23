@@ -1,0 +1,31 @@
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import { embed } from '../src/embeddings'
+
+const key = process.env.OPENROUTER_API_KEY
+const fetchSpy = spyOn(globalThis, 'fetch')
+const vector = (n: number) => Array(768).fill(n)
+const reply = (body: unknown, status = 200) => fetchSpy.mockImplementation((async () => Response.json(body, { status })) as unknown as typeof fetch)
+
+beforeEach(() => { process.env.OPENROUTER_API_KEY = 'test' })
+afterEach(() => { process.env.OPENROUTER_API_KEY = key ?? ''; fetchSpy.mockReset() })
+
+test('returns vectors in input order', async () => {
+  reply({ data: [{ index: 1, embedding: vector(2) }, { index: 0, embedding: vector(1) }] })
+  expect((await embed(['a', 'b'])).map((v) => v[0])).toEqual([1, 2])
+})
+
+test('reports provider errors, including ones sent with status 200', async () => {
+  reply({ error: { message: 'no credits' } }, 402)
+  expect(embed(['a'])).rejects.toThrow('no credits')
+  reply({ error: { message: 'overloaded' } })
+  expect(embed(['a'])).rejects.toThrow('overloaded')
+})
+
+test('rejects missing vectors, wrong dimensions and a missing key', async () => {
+  reply({ data: [] })
+  expect(embed(['a'])).rejects.toThrow('Expected 1')
+  reply({ data: [{ index: 0, embedding: [1] }] })
+  expect(embed(['a'])).rejects.toThrow('768')
+  process.env.OPENROUTER_API_KEY = ''
+  expect(embed(['a'])).rejects.toThrow('OPENROUTER_API_KEY')
+})

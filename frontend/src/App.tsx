@@ -76,7 +76,10 @@ export default function App() {
           library_uid: activeLibraryUid,
         }),
       })
-      if (!res.ok) throw new Error('Failed to query GraphRAG')
+      if (!res.ok) {
+        const detail = (await res.json().catch(() => null))?.detail
+        throw new Error(typeof detail === 'string' ? detail : 'Failed to query GraphRAG.')
+      }
       return res.json()
     },
     onSuccess: (data) => {
@@ -162,19 +165,6 @@ export default function App() {
     })
     if (!res.ok) {
       throw new Error('Failed to remove paper')
-    }
-    if (selectedPaperUid === paperUid) {
-      setSelectedPaperUid(null)
-    }
-    await Promise.all([refetchLibraries(), refetchPapers(), refetchGraph()])
-  }
-
-  const handleDeletePaperFromGraph = async (paperUid: string) => {
-    const res = await fetch(`/api/graph/paper/${encodeURIComponent(paperUid)}`, {
-      method: 'DELETE',
-    })
-    if (!res.ok) {
-      throw new Error('Failed to remove paper from Knowledge Graph')
     }
     if (selectedPaperUid === paperUid) {
       setSelectedPaperUid(null)
@@ -324,7 +314,7 @@ export default function App() {
                 <GraphCanvas
                   data={activeSubgraph}
                   selectedPaperUid={selectedPaperUid}
-                  onRemovePaperFromGraph={handleDeletePaperFromGraph}
+                  onRemovePaperFromGraph={handleDeletePaper}
                 />
               </section>
             )}
@@ -374,7 +364,7 @@ export default function App() {
                 <GraphCanvas
                   data={activeSubgraph}
                   selectedPaperUid={selectedPaperUid}
-                  onRemovePaperFromGraph={handleDeletePaperFromGraph}
+                  onRemovePaperFromGraph={handleDeletePaper}
                 />
               </section>
             )}

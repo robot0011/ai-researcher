@@ -73,7 +73,7 @@ Runs both the FastAPI backend (`http://127.0.0.1:8000`) and the React Vite front
 
 ## 4. Checks
 
-- `node .claude/hooks/check.mjs --all` runs the frontend typecheck and backend tests. Run it after changing code.
+- `node .claude/hooks/check.mjs --all` runs the typechecks and tests of `api`, `frontend` and `backend`. Run it after changing code.
 - One backend test file, from `backend`: `./venv/Scripts/python.exe -m unittest tests.test_failures`
 - Add backend tests to `backend/tests/` using `unittest`. They must not call the network or open the databases.
 - When backend behaviour changes, write the test first and see it fail before changing the code.
@@ -81,6 +81,14 @@ Runs both the FastAPI backend (`http://127.0.0.1:8000`) and the React Vite front
 ---
 
 ## 5. Things the Code Does Not Make Obvious
+
+- The project is moving to TypeScript: `api/` replaces `backend/`. Plan and status are in `docs/specs/typescript-rewrite.md`. Add new features to `api/` only.
+- `bun eval/retrieve.ts && bun eval/score.ts eval/results/typescript.json` measures retrieval. Run it after changing chunking, embeddings or search. It calls OpenRouter.
+- `bun run dev:ts` starts the new stack: Postgres (port 5433) and Neo4j (ports 7687 and 7474) in Docker on WSL, `api` (port 8001) and the frontend. `bun run dev` still starts the Python backend.
+- WSL stops when nothing is attached to it, and the databases stop with it. Keep `wsl docker compose --profile test up db graph graph-test` running in the foreground during database tests and evaluation.
+- `bun run --cwd api test:db` tests the API against a separate database, `ai_researcher_test`, and a separate Neo4j, `graph-test`. It empties both. Run it after changing `api/src`. It needs them running, so `check.mjs` does not include it.
+- After changing `api/src/schema.ts`, run `bun run --cwd api db:generate`. The API applies migrations when it starts.
+- A passage has the same id in Postgres and Neo4j (`chunkUid` in `api/src/papers.ts`). Delete from Neo4j first, so a failed delete can be repeated.
 
 - API shapes are written twice by hand: `backend/app/models/schemas.py` and `frontend/src/types.ts`. Research endpoints define theirs in `api/research.py`, mirrored in `AutonomousStudio.tsx`.
 - `api/research.py` calls the reasoner and LaTeX nodes directly. No endpoint uses `agent/graph.py`.

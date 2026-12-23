@@ -1,0 +1,1 @@
+ALTER TABLE "papers" ADD COLUMN "total_entities" integer DEFAULT 0 NOT NULL;
