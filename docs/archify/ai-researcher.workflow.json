@@ -1,0 +1,207 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "AI Researcher - Autonomous Research & LaTeX Drafting Workflow",
+    "output": "ai-researcher-workflow.html",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "user_lane",
+      "label": "Researcher & UI"
+    },
+    {
+      "id": "agent_lane",
+      "label": "LangGraph Multi-Agent Orchestrator"
+    },
+    {
+      "id": "ingestion_lane",
+      "label": "Document Ingestion & Multi-Layer Graph"
+    },
+    {
+      "id": "external_lane",
+      "label": "External Services (ArXiv & LLM)"
+    }
+  ],
+  "phases": [
+    {
+      "id": "phase_discovery",
+      "label": "Literature Discovery",
+      "fromCol": 0,
+      "toCol": 1,
+      "variant": "emphasis"
+    },
+    {
+      "id": "phase_ingestion",
+      "label": "Graph Extraction",
+      "fromCol": 2,
+      "toCol": 3
+    },
+    {
+      "id": "phase_reasoning",
+      "label": "Gap Analysis & Reasoning",
+      "fromCol": 4,
+      "toCol": 4,
+      "variant": "emphasis"
+    },
+    {
+      "id": "phase_drafting",
+      "label": "LaTeX Generation",
+      "fromCol": 5,
+      "toCol": 5
+    }
+  ],
+  "nodes": [
+    {
+      "id": "input_topic",
+      "lane": "user_lane",
+      "col": 0,
+      "type": "external",
+      "label": "User Topic",
+      "sublabel": "User submits inquiry",
+      "width": 120
+    },
+    {
+      "id": "discovery_node",
+      "lane": "agent_lane",
+      "col": 1,
+      "type": "backend",
+      "label": "ArXiv Search",
+      "sublabel": "Keyword search & query plan",
+      "width": 120
+    },
+    {
+      "id": "arxiv_service",
+      "lane": "external_lane",
+      "col": 1,
+      "type": "external",
+      "label": "ArXiv API",
+      "sublabel": "Preprints & PDF downloads",
+      "width": 120
+    },
+    {
+      "id": "pdf_parser",
+      "lane": "ingestion_lane",
+      "col": 2,
+      "type": "backend",
+      "label": "PDF Parser",
+      "sublabel": "Layout-aware segmentation",
+      "width": 120
+    },
+    {
+      "id": "extractor_node",
+      "lane": "ingestion_lane",
+      "col": 3,
+      "type": "backend",
+      "label": "Graph Indexer",
+      "sublabel": "KùzuDB openCypher + Qdrant",
+      "width": 120
+    },
+    {
+      "id": "llm_extractor",
+      "lane": "external_lane",
+      "col": 3,
+      "type": "cloud",
+      "label": "DeepSeek Flash",
+      "sublabel": "Fast JSON entity extraction",
+      "width": 120
+    },
+    {
+      "id": "reasoner_node",
+      "lane": "agent_lane",
+      "col": 4,
+      "type": "backend",
+      "label": "Gap Reasoner",
+      "sublabel": "Multi-hop gap analysis",
+      "width": 120
+    },
+    {
+      "id": "llm_reasoner",
+      "lane": "external_lane",
+      "col": 4,
+      "type": "cloud",
+      "label": "DeepSeek Pro (R1)",
+      "sublabel": "Deep scientific reasoning",
+      "width": 120
+    },
+    {
+      "id": "latex_writer",
+      "lane": "agent_lane",
+      "col": 5,
+      "type": "backend",
+      "label": "LaTeX Writer",
+      "sublabel": "IEEE conference template",
+      "width": 120
+    },
+    {
+      "id": "studio_preview",
+      "lane": "user_lane",
+      "col": 5,
+      "type": "frontend",
+      "label": "Paper Studio",
+      "sublabel": "Preview & Download .tex/.bib",
+      "width": 120
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "input_topic",
+      "to": "discovery_node",
+      "label": "Start Research",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "discovery_node",
+      "to": "arxiv_service",
+      "label": "Query API"
+    },
+    {
+      "id": "e3",
+      "from": "arxiv_service",
+      "to": "pdf_parser",
+      "label": "Stream PDF"
+    },
+    {
+      "id": "e4",
+      "from": "pdf_parser",
+      "to": "extractor_node",
+      "label": "Parsed Sections"
+    },
+    {
+      "id": "e5",
+      "from": "extractor_node",
+      "to": "llm_extractor",
+      "label": "Extract Graph"
+    },
+    {
+      "id": "e6",
+      "from": "extractor_node",
+      "to": "reasoner_node",
+      "label": "Graph Populated",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e7",
+      "from": "reasoner_node",
+      "to": "llm_reasoner",
+      "label": "Synthesize Gaps"
+    },
+    {
+      "id": "e8",
+      "from": "reasoner_node",
+      "to": "latex_writer",
+      "label": "Evidence & Gaps",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e9",
+      "from": "latex_writer",
+      "to": "studio_preview",
+      "label": "Draft Ready",
+      "variant": "emphasis"
+    }
+  ]
+}

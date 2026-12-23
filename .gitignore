@@ -1,0 +1,67 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Data & Storage
+data/
+*.db
+*.sqlite3
+
+# Node / Frontend
+node_modules/
+.pnp
+.pnp.js
+coverage/
+build/
+.next/
+out/
+dist/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Papers, generated output & local tools
+sample_papers/
+.turbo/
+.tools/
+.codegraph/
+.archify/
+.archify-*
+.omo/
+docs/archify/*.html
+web-app-rendered.html
+/nul
+
+# Personal Claude settings
+.claude/settings.local.json

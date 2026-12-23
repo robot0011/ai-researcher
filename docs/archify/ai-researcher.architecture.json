@@ -1,0 +1,260 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AI Researcher - Multi-Layer GraphRAG & LangGraph Architecture",
+    "output": "ai-researcher-architecture.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "Researcher",
+      "sublabel": "Browser Client",
+      "pos": [
+        40,
+        260
+      ],
+      "size": [
+        120,
+        60
+      ]
+    },
+    {
+      "id": "frontend",
+      "type": "frontend",
+      "label": "Vite + React UI",
+      "sublabel": "Port 5173",
+      "pos": [
+        220,
+        260
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "Studio & Chat"
+    },
+    {
+      "id": "backend",
+      "type": "backend",
+      "label": "FastAPI Backend",
+      "sublabel": "Port 8000 (Uvicorn)",
+      "pos": [
+        430,
+        260
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "REST Endpoints"
+    },
+    {
+      "id": "langgraph",
+      "type": "backend",
+      "label": "LangGraph Agent",
+      "sublabel": "Autonomous StateGraph",
+      "pos": [
+        430,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "Discovery -> LaTeX"
+    },
+    {
+      "id": "parser",
+      "type": "backend",
+      "label": "PyMuPDF Parser",
+      "sublabel": "Section Chunker",
+      "pos": [
+        430,
+        420
+      ],
+      "size": [
+        140,
+        60
+      ],
+      "tag": "PDF Ingestion"
+    },
+    {
+      "id": "kuzudb",
+      "type": "database",
+      "label": "KùzuDB Graph",
+      "sublabel": "Embedded openCypher",
+      "pos": [
+        660,
+        260
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "4-Layer KG"
+    },
+    {
+      "id": "qdrant",
+      "type": "database",
+      "label": "Qdrant Vector DB",
+      "sublabel": "Cosine Similarity",
+      "pos": [
+        660,
+        420
+      ],
+      "size": [
+        140,
+        60
+      ],
+      "tag": "Text Embeddings"
+    },
+    {
+      "id": "relational",
+      "type": "database",
+      "label": "SQLite / Postgres",
+      "sublabel": "SQLModel Engine",
+      "pos": [
+        660,
+        110
+      ],
+      "size": [
+        140,
+        60
+      ],
+      "tag": "App Metadata"
+    },
+    {
+      "id": "arxiv",
+      "type": "external",
+      "label": "ArXiv API",
+      "sublabel": "Paper Discovery",
+      "pos": [
+        40,
+        110
+      ],
+      "size": [
+        120,
+        60
+      ]
+    },
+    {
+      "id": "llm",
+      "type": "cloud",
+      "label": "OpenRouter / DeepSeek",
+      "sublabel": "Flash + Pro Models",
+      "pos": [
+        870,
+        260
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "tag": "Extraction & Synthesis"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Local Development & Docker Environment",
+      "wraps": [
+        "frontend",
+        "backend",
+        "langgraph",
+        "parser",
+        "kuzudb",
+        "qdrant",
+        "relational"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Multi-Layer Storage Tier",
+      "wraps": [
+        "kuzudb",
+        "qdrant",
+        "relational"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-to-frontend",
+      "from": "user",
+      "to": "frontend",
+      "label": "HTTP :5173",
+      "variant": "emphasis"
+    },
+    {
+      "id": "frontend-to-backend",
+      "from": "frontend",
+      "to": "backend",
+      "label": "REST Proxy",
+      "variant": "emphasis"
+    },
+    {
+      "id": "backend-to-langgraph",
+      "from": "backend",
+      "to": "langgraph",
+      "label": "Run Research",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "langgraph-to-arxiv",
+      "from": "langgraph",
+      "to": "arxiv",
+      "label": "Query & Download",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "backend-to-parser",
+      "from": "backend",
+      "to": "parser",
+      "label": "Parse PDF",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "parser-to-kuzudb",
+      "from": "parser",
+      "to": "kuzudb",
+      "label": "Nodes & Edges"
+    },
+    {
+      "id": "parser-to-qdrant",
+      "from": "parser",
+      "to": "qdrant",
+      "label": "Upsert Vectors"
+    },
+    {
+      "id": "backend-to-kuzudb",
+      "from": "backend",
+      "to": "kuzudb",
+      "label": "openCypher"
+    },
+    {
+      "id": "backend-to-qdrant",
+      "from": "backend",
+      "to": "qdrant",
+      "label": "Vector Search"
+    },
+    {
+      "id": "backend-to-relational",
+      "from": "backend",
+      "to": "relational",
+      "label": "SQL"
+    },
+    {
+      "id": "kuzudb-to-llm",
+      "from": "kuzudb",
+      "to": "llm",
+      "label": "Synthesis",
+      "variant": "emphasis"
+    }
+  ]
+}
