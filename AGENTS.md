@@ -76,6 +76,7 @@ Runs both the FastAPI backend (`http://127.0.0.1:8000`) and the React Vite front
 - `node .claude/hooks/check.mjs --all` runs the frontend typecheck and backend tests. Run it after changing code.
 - One backend test file, from `backend`: `./venv/Scripts/python.exe -m unittest tests.test_failures`
 - Add backend tests to `backend/tests/` using `unittest`. They must not call the network or open the databases.
+- When backend behaviour changes, write the test first and see it fail before changing the code.
 
 ---
 
