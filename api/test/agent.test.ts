@@ -122,3 +122,10 @@ test('reads the mark for an answer that is not in the library, and never shows i
   expect(await run('Yes [1].')).toMatchObject({ content: 'Yes [1].', missing: false })
   await expect(run('NOT_IN_LIBRARY')).rejects.toThrow('empty')
 })
+
+test('a step shows only the names that the model filled in', async () => {
+  const call = new AIMessage({ content: '', tool_calls: [{ id: '1', name: 'search', args: { query: 'PopQA', metric: null } }] })
+  const { callModel } = script(call, new AIMessage('Done.'))
+  const { events } = await collect({ callModel, tools: [search(async () => ({ sources: [] }))] })
+  expect(events[0]).toMatchObject({ calls: [{ input: 'PopQA' }] })
+})

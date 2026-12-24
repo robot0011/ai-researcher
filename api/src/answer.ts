@@ -3,12 +3,12 @@ import { type AgentEvent, MISSING_RULE, readMissing, runAgent } from './agent'
 import { callModel } from './agent-model'
 import { embed } from './embeddings'
 import { env } from './env'
-import { type GraphData, findRelatedChunks, readEvidenceGraph } from './graph'
+import { type GraphData, readEvidenceGraph } from './graph'
 import { generate } from './llm'
 import { type PaperTask, TASKS, type TaskPaper, runPaperTask } from './paper-tasks'
 import { chunkUid } from './papers'
 import { chooseRoute, isPaperTask, papersForTask } from './route'
-import { type SearchScope, type Source, findPassages, listPaperUids, listPapers, searchChunks } from './search'
+import { type SearchScope, type Source, findPassages, listPapers, searchChunks } from './search'
 import { MAX_QUERY, createTools } from './tools'
 import { describeSources, observeAgent } from './tracing'
 
@@ -28,34 +28,30 @@ export function buildPrompt(question: string, sources: Source[], language?: stri
   return `${blocks.join('\n\n')}\n\nQuestion: ${question}${language ? `\n\nWrite in ${language}.` : ''}`
 }
 
-const GRAPH_SOURCES = 3
-
-interface AnswerOptions {
+interface QuickOptions {
   signal?: AbortSignal
-  graph?: boolean
+  language?: string
 }
 
-export const answerQuestion = (question: string, scope: SearchScope, { signal, graph = true, language }: AnswerOptions & { language?: string } = {}) =>
+/** Plain RAG: one search and one model call. The graph only shows what the cited passages say. */
+export const answerQuestion = (question: string, scope: SearchScope, options: QuickOptions = {}) =>
   startActiveObservation('answer-question', async (chain) => {
-    chain.update({ input: question, metadata: { ...scope, graph } })
-    const answer = await answerFromSearch(question, scope, graph, { signal, language })
+    chain.update({ input: question, metadata: { ...scope } })
+    const answer = await answerFromSearch(question, scope, options)
     chain.update({ output: answer.content })
     return answer
   }, { asType: 'chain' })
 
-async function answerFromSearch(question: string, scope: SearchScope, useGraph: boolean, { signal, language }: { signal?: AbortSignal; language?: string }) {
-  const { vector, matches } = await startActiveObservation('retrieve-passages', async (retriever) => {
+async function answerFromSearch(question: string, scope: SearchScope, { signal, language }: QuickOptions) {
+  const { matches: sources } = await startActiveObservation('retrieve-passages', async (retriever) => {
     retriever.update({ input: question })
-    const found: { vector: number[]; matches: Source[] } = await findPassages(question, scope)
+    const found = await findPassages(question, scope)
     retriever.update({ output: describeSources(found.matches) })
     return found
   }, { asType: 'retriever' })
-  if (matches.length === 0) {
-    return { content: EMPTY_LIBRARY, sources: matches, graph: { nodes: [], edges: [] }, cost: 0, missing: true }
+  if (sources.length === 0) {
+    return { content: EMPTY_LIBRARY, sources, graph: { nodes: [], edges: [] }, cost: 0, missing: true }
   }
-
-  const linked = useGraph ? await followGraph(vector, matches, scope) : []
-  const sources = [...matches, ...linked]
 
   const { text, cost } = await generate('generate-answer', SYSTEM_PROMPT, buildPrompt(question, sources, language), { signal })
   const { content, missing } = readMissing(text)
@@ -68,17 +64,6 @@ async function answerFromSearch(question: string, scope: SearchScope, useGraph: 
 const citedNumbers = (content: string) =>
   new Set([...content.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap((match) => (match[1] ?? '').split(',').map(Number)))
 
-const followGraph = (vector: number[], matches: Source[], scope: SearchScope): Promise<Source[]> =>
-  startActiveObservation('follow-graph', async (retriever) => {
-    retriever.update({ input: describeSources(matches) })
-    const related = await findRelatedChunks(matches.map((m) => m.uid), await listPaperUids(scope), GRAPH_SOURCES)
-    const via = new Map(related.map((r) => [r.uid, r.via]))
-    const found = related.length > 0 ? await searchChunks(vector, { chunkUids: [...via.keys()] }) : []
-    const linked = found.map((s) => ({ ...s, via: via.get(s.uid) }))
-    retriever.update({ output: describeSources(linked).map((s, i) => ({ ...s, via: linked[i]?.via })) })
-    return linked
-  }, { asType: 'retriever' })
-
 type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData }
 
 type AnswerEvent = Exclude<AgentEvent, { type: 'answer' }> | AgentAnswer
@@ -88,7 +73,7 @@ export type AutoEvent = AnswerEvent | NeedsPapers
 export const answerWithAgent = (
   question: string,
   scope: SearchScope,
-  { signal, graph = true }: AnswerOptions = {},
+  { signal, graph = true }: { signal?: AbortSignal; graph?: boolean } = {},
 ): AnswerEvents =>
   observeAgent('run-research-agent', { input: question, metadata: { ...scope, graph } }, signal, async function* (agent) {
     for await (const event of streamAgent(question, scope, graph, signal)) {
@@ -185,7 +170,7 @@ async function* streamAgent(question: string, scope: SearchScope, useGraph: bool
   const run = runAgent({
     question,
     paperTitles: papers.slice(0, 50).map((p) => p.title),
-    tools: createTools(scope).filter((tool) => useGraph || tool.name !== 'explore_graph'),
+    tools: createTools(scope, { graph: useGraph }),
     callModel,
     // The model tends to search for its own keywords, which can miss what the question itself finds.
     firstCall: { name: 'search_papers', args: { query: question.slice(0, MAX_QUERY) } },

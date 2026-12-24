@@ -16,8 +16,8 @@ This is the development setup. In the Docker image there is no Vite: the API als
 ## Adding a paper
 
 1. `pdf.ts` reads the pages and cuts them into passages at headings and sentence ends. A passage never crosses a page or a section. The bibliography is skipped.
-2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for concepts and findings. Each finding names the passage that states it.
-3. The graph is saved in Neo4j. Then one Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
+2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for entities, relations and findings. A second call checks the findings: one that cannot be quoted from its passage is dropped.
+3. One paper at a time, a model call names the family and task of each method, using the names the library already has. The graph is then saved in Neo4j. Then one Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
 4. If any step fails, the paper is marked `failed` with the reason and its graph is removed.
 
 ## The agents
@@ -34,12 +34,12 @@ flowchart TD
 
     subgraph quick [Quick]
         direction TB
-        search["Search once<br/>Qdrant, reranker,<br/>Neo4j"]:::data --> writer["<b>Answer writer</b>"]:::model
+        search["Search once<br/>Qdrant, reranker"]:::data --> writer["<b>Answer writer</b>"]:::model
     end
 
     subgraph research [Agent]
         direction TB
-        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>explore_graph"]:::data
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph"]:::data
     end
 
     subgraph team [Compare and Gaps]
@@ -95,18 +95,8 @@ flowchart TD
     question([Question]):::person --> vector["<b>Qdrant</b><br/>50 closest passages"]:::data
     vector --> rerank["<b>Reranker</b><br/>keeps the best 5"]:::data
     rerank -->|"5 passages"| numbered["Number the passages"]:::code
-    rerank -->|"start from these 5"| walk
-
-    subgraph walk [Neo4j looks for related passages]
-        direction LR
-        p1["Passage"]:::data --> f1["Finding"]:::data --> shared(["Shared concept<br/>or dataset"]):::data --> f2["Other<br/>finding"]:::data --> p2["Its passage"]:::data
-    end
-
-    walk -->|"up to 3 more"| numbered
     numbered --> writer["<b>Answer writer</b><br/>uses only these passages"]:::model
     writer --> answer([Answer, sources with pages,<br/>and the graph behind them]):::person
-
-    style walk fill:none,stroke:#94a3b8
 
     classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
     classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
@@ -115,9 +105,8 @@ flowchart TD
 ```
 
 1. Qdrant finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
-2. Neo4j walks passage → finding → shared concept or dataset → other finding → its passage, and adds up to 3 passages. Sharing something rare counts more than sharing something common.
-3. The model answers from those numbered passages only, or says they do not contain the answer.
-4. The response holds the answer, its sources with page numbers, and the part of the graph behind them.
+2. The model answers from those numbered passages only, or says they do not contain the answer.
+3. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The graph is only shown: it does not add passages. Quick is the RAG without a graph that the agent is compared with.
 
 ## Answering a question: Agent
 
@@ -144,8 +133,9 @@ flowchart LR
 
 | Tool | What it does |
 |---|---|
-| `search_papers` | The same search as Quick, for facts and methods |
-| `explore_graph` | Findings about one concept or dataset across papers, with their metrics |
+| `search_papers` | The same search as Quick, plus up to 3 passages that the graph links to the ones it found |
+| `query_facts` | Results by method, comparison, dataset or metric, across papers |
+| `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 
@@ -240,10 +230,13 @@ Every answered question is saved in Postgres with its sources (`chats.ts`). The 
 ## Graph
 
 ```text
-(Paper)-[:PROPOSES]->(Concept)          (Paper)-[:EVALUATES_ON]->(Dataset)
-(Paper)-[:FINDS]->(Finding)             (Finding)-[:EVIDENCED_BY]->(Chunk)
-(Finding)-[:ABOUT]->(Concept)           (Finding)-[:TESTED_ON]->(Dataset)
-(Finding)-[:REPORTS_METRIC]->(Metric)   (Concept)-[:RELATES_TO]->(Concept)
+(Paper)-[:HAS_SECTION]->(Section)-[:HAS_PASSAGE]->(Chunk)
+(Paper)-[:FINDS]->(Finding)-[:EVIDENCED_BY]->(Chunk)
+(Paper)-[:MENTIONS]->(Entity)
+(Finding)-[:ABOUT|COMPARED_TO|TESTED_ON]->(Entity)      (Finding)-[:REPORTS_METRIC]->(Metric)
+(Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON]->(Entity)
 ```
 
-Concepts and datasets are shared between papers. Everything else belongs to one paper.
+`ontology.ts` holds the semantic model: an entity is a method, model, task, dataset or concept, and each relation is allowed only between certain kinds. Different names for one thing get one entity. Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper.
+
+From a passage, the graph reaches another through an entity both findings share, or through two methods of one family. Sharing something rare counts more than sharing something common.

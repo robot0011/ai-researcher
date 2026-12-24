@@ -24,9 +24,9 @@ Click a source number and the PDF opens with the passage marked. If the papers d
 
 ```text
 question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers with source numbers
-                                                  |
-                                                  `-> related passages through the graph (Neo4j)
 ```
+
+In Agent mode, the graph (Neo4j) adds related passages to this and answers questions such as "which methods were tested on PopQA?" across papers.
 
 The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are a fixed pipeline instead, because every chosen paper has to be read. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
 
@@ -48,7 +48,7 @@ What these numbers do not show:
 
 - Claude wrote most of the questions and graded the answers. No person has checked the grades.
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
-- The graph has not clearly improved the answers. In an earlier test on three papers, Quick was right 138 times with it and 140 times without it, out of 177.
+- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. So searching several times helped, and the graph has not been shown to help.
 - The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
 
 ## Prompt injection

@@ -11,21 +11,30 @@ interface GraphCanvasProps {
 const LAYERS = [
   { title: 'Papers', labels: ['Paper'], pill: 'pill-indigo' },
   { title: 'Findings', labels: ['Finding'], pill: 'pill-emerald' },
-  { title: 'Concepts, datasets & metrics', labels: ['Concept', 'Dataset', 'Metric'], pill: 'pill-cyan' },
+  // Saved chats can hold the older labels Concept and Dataset.
+  { title: 'Methods, datasets & metrics', labels: ['Entity', 'Concept', 'Dataset', 'Metric'], pill: 'pill-cyan' },
   { title: 'Evidence', labels: ['Evidence'], pill: 'pill-rose' },
 ]
 
 const COLORS: Record<string, string> = {
   Paper: '#818cf8',
   Finding: '#34d399',
+  Entity: '#22d3ee',
+  method: '#22d3ee',
+  model: '#60a5fa',
+  task: '#a78bfa',
+  dataset: '#fbbf24',
+  concept: '#94a3b8',
   Concept: '#22d3ee',
   Dataset: '#fbbf24',
   Metric: '#f59e0b',
   Evidence: '#fb7185',
 }
 
-// These join a paper to a concept that a finding already joins it to.
-const SHORTCUTS = ['PROPOSES', 'EVALUATES_ON']
+// These join a paper to something that a finding already joins it to.
+const SHORTCUTS = ['MENTIONS', 'PROPOSES', 'EVALUATES_ON']
+
+const colorOf = (node: GraphNode | undefined) => COLORS[node?.properties?.kind ?? ''] ?? COLORS[node?.label ?? ''] ?? '#94a3b8'
 
 function getNodeTitle(node: GraphNode): string {
   if (node.label === 'Metric') {
@@ -107,7 +116,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ data = EMPTY, question
             <svg aria-hidden="true" style={{ position: 'absolute', left: -14, top: -14, width: 1, height: 1, overflow: 'visible', pointerEvents: 'none' }}>
               {lines.map((line) => {
                 const active = line.source === selectedId || line.target === selectedId
-                const color = COLORS[data.nodes.find((n) => n.id === line.target)?.label ?? ''] ?? '#94a3b8'
+                const color = colorOf(data.nodes.find((n) => n.id === line.target))
                 return <path key={line.id} d={line.d} fill="none" stroke={color} strokeWidth={active ? 1.8 : 1.1} strokeOpacity={active ? 0.8 : selectedNode ? 0.08 : 0.28} />
               })}
             </svg>
@@ -140,7 +149,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ data = EMPTY, question
                           padding: '6px 10px',
                           borderRadius: '8px',
                           background: 'var(--bg-surface)',
-                          border: `1px solid ${node.id === selectedId ? COLORS[node.label] : 'var(--border-subtle)'}`,
+                          border: `1px solid ${node.id === selectedId ? colorOf(node) : 'var(--border-subtle)'}`,
                           color: 'var(--text-secondary)',
                           fontSize: '0.75rem',
                           textAlign: 'left',
@@ -148,7 +157,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ data = EMPTY, question
                           opacity: isNear(node.id) ? 1 : 0.4,
                         }}
                       >
-                        <span className="status-dot" style={{ background: COLORS[node.label] }} />
+                        <span className="status-dot" style={{ background: colorOf(node) }} />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{getNodeTitle(node)}</span>
                       </button>
                     ))}
@@ -173,7 +182,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ data = EMPTY, question
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-            <span className="pill pill-cyan">{selectedNode.label}</span>
+            <span className="pill pill-cyan">{selectedNode.properties?.kind ?? selectedNode.label}</span>
             <button
               type="button"
               onClick={() => setSelectedId(null)}

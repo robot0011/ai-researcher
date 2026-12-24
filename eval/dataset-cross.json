@@ -1,0 +1,402 @@
+[
+  {
+    "id": "cross-01",
+    "paper": null,
+    "language": "en",
+    "question": "Which papers in the library test open-domain question answering on CuratedTrec?",
+    "answer": "Three papers: REALM, Dense Passage Retrieval (DPR) and Retrieval-Augmented Generation (RAG).",
+    "evidence": [
+      {
+        "paper": "2002.08909",
+        "page": 6,
+        "quote": "The CuratedTrec dataset is a collection"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "CuratedTREC (TREC)"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 4,
+        "quote": "CuratedTrec (CT) [2]"
+      }
+    ]
+  },
+  {
+    "id": "cross-02",
+    "paper": null,
+    "language": "id",
+    "question": "Paper mana saja di library yang menguji metodenya di PopQA?",
+    "answer": "Dua paper: Self-RAG dan Corrective RAG (CRAG).",
+    "evidence": [
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "include two open-domain question answering (QA) datasets, PopQA"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "For PopQA, we use the long-tail subset"
+      },
+      {
+        "paper": "2401.15884",
+        "page": 6,
+        "quote": "CRAG was evaluated on four datasets, including PopQA"
+      }
+    ]
+  },
+  {
+    "id": "cross-03",
+    "paper": null,
+    "language": "en",
+    "question": "How much do ReAct and Reflexion each improve on ALFWorld, and compared with what?",
+    "answer": "ReAct improves the absolute success rate by 34% over imitation and reinforcement learning methods. Reflexion improves by an absolute 22% over strong baseline approaches (in 12 learning steps).",
+    "evidence": [
+      {
+        "paper": "2210.03629",
+        "page": 1,
+        "quote": "by an absolute success rate of 34% and 10% respectively"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 3,
+        "quote": "with an absolute improvement of 34% and 10% in success rates"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "by an absolute 22% in 12 iterative learning steps"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "by 22% in AlfWorld"
+      }
+    ]
+  },
+  {
+    "id": "cross-04",
+    "paper": null,
+    "language": "id",
+    "question": "Apakah ReAct dan Reflexion sama-sama berhasil menaikkan hasil di WebShop?",
+    "answer": "Tidak. ReAct menaikkan tingkat keberhasilan 10% di atas metode imitation dan reinforcement learning. Reflexion tidak membantu di WebShop, karena kesulitan keluar dari local minima yang butuh banyak eksplorasi.",
+    "evidence": [
+      {
+        "paper": "2210.03629",
+        "page": 1,
+        "quote": "by an absolute success rate of 34% and 10% respectively"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 3,
+        "quote": "with an absolute improvement of 34% and 10% in success rates"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 14,
+        "quote": "We observe this shortcoming in an experiment on WebShop"
+      }
+    ]
+  },
+  {
+    "id": "cross-05",
+    "paper": null,
+    "language": "en",
+    "question": "What accuracy do chain-of-thought prompting with PaLM 540B and Tree of Thoughts with GPT-4 reach on StrategyQA?",
+    "answer": "Chain-of-thought prompting with PaLM 540B reaches 75.6%. Zero-shot Tree of Thoughts with GPT-4 reaches 83%.",
+    "evidence": [
+      {
+        "paper": "2201.11903",
+        "page": 7,
+        "quote": "outperforming the prior state of the art on StrategyQA (75.6% vs 69.4%)"
+      },
+      {
+        "paper": "2305.10601",
+        "page": 13,
+        "quote": "CoT 86 82 ToT 90 83"
+      }
+    ]
+  },
+  {
+    "id": "cross-06",
+    "paper": null,
+    "language": "en",
+    "question": "On HotpotQA, do ReAct and Reflexion each beat the approach they are compared with?",
+    "answer": "ReAct does not: it is slightly behind chain-of-thought (27.4 against 29.4 exact match). Reflexion does: it improves over its baselines by 20%.",
+    "evidence": [
+      {
+        "paper": "2210.03629",
+        "page": 6,
+        "quote": "slightly lags behind CoT on HotpotQA (27.4"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "on reasoning questions in HotPotQA [28] by 20%"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "20% in HotPotQA"
+      }
+    ]
+  },
+  {
+    "id": "cross-07",
+    "paper": null,
+    "language": "id",
+    "question": "Seberapa bagus hasil RAG dan ReAct di FEVER, dan masing-masing dibandingkan dengan apa?",
+    "answer": "RAG berada dalam jarak 4,3% dari model pipeline state-of-the-art yang memakai supervisi retrieval yang kuat. ReAct mencapai 60,9 dan mengalahkan chain-of-thought (56,3).",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 2,
+        "quote": "within 4.3% of state-of-the-art pipeline models"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 6,
+        "quote": "ReAct outperforms CoT on Fever (60.9"
+      }
+    ]
+  },
+  {
+    "id": "cross-08",
+    "paper": null,
+    "language": "en",
+    "question": "Is dense retrieval always better than BM25? Name the datasets where the DPR, RAG and HyDE papers find BM25 ahead.",
+    "answer": "No. BM25 is ahead on SQuAD in the DPR paper, on FEVER in the RAG paper, and on TREC-Covid in the HyDE paper.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 5,
+        "quote": "which gives BM25 a clear advantage"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 7,
+        "quote": "For FEVER, BM25 performs best"
+      },
+      {
+        "paper": "2212.10496",
+        "page": 5,
+        "quote": "HyDE is only outperformed by BM25 on one dataset, TREC-Covid"
+      }
+    ]
+  },
+  {
+    "id": "cross-09",
+    "paper": null,
+    "language": "id",
+    "question": "Retriever apa yang dipakai Toolformer, Adaptive-RAG, dan Self-RAG?",
+    "answer": "Toolformer dan Adaptive-RAG memakai BM25. Self-RAG memakai Contriever (Contriever-MS MARCO).",
+    "evidence": [
+      {
+        "paper": "2302.04761",
+        "page": 4,
+        "quote": "As our search engine, we use a BM25 retriever"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "a term-based sparse retrieval model known as BM25"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "we use off-the-shelf Contriever-MS MARCO"
+      }
+    ]
+  },
+  {
+    "id": "cross-10",
+    "paper": null,
+    "language": "en",
+    "question": "Which methods proposed in the library use Contriever as their retriever?",
+    "answer": "HyDE, Self-RAG and Corrective RAG (CRAG). Lost in the Middle also retrieves with Contriever, but it is an analysis and not a method, so it may be named or left out.",
+    "evidence": [
+      {
+        "paper": "2212.10496",
+        "page": 2,
+        "quote": "without changing the underlying GPT-3 and Contriever/mContriever models"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "we use off-the-shelf Contriever-MS MARCO"
+      },
+      {
+        "paper": "2401.15884",
+        "page": 4,
+        "quote": "the same retrieval results through Contriever"
+      }
+    ]
+  },
+  {
+    "id": "cross-11",
+    "paper": null,
+    "language": "en",
+    "question": "What exact match do DPR, RAG-Sequence and Fusion-in-Decoder (large) report on Natural Questions, and which is highest?",
+    "answer": "DPR 41.5, RAG-Sequence 44.5 and Fusion-in-Decoder (large) 51.4, which is the highest.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 2,
+        "quote": "compared to ORQA (41.5% vs. 33.3%)"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 8,
+        "quote": "DPR 41.5 56.8 34.6"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 6,
+        "quote": "RAG-Seq. 44.5"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 19,
+        "quote": "below the 44.5 that RAG-Sequence achieves"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 3,
+        "quote": "Fusion-in-Decoder (large) 51.4"
+      }
+    ]
+  },
+  {
+    "id": "cross-12",
+    "paper": null,
+    "language": "id",
+    "question": "Paper mana saja di library yang membandingkan metodenya dengan Self-RAG?",
+    "answer": "Dua paper: Corrective RAG (CRAG) dan Adaptive-RAG.",
+    "evidence": [
+      {
+        "paper": "2401.15884",
+        "page": 8,
+        "quote": "Compared with the current state-of-the-art Self-RAG"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "4) Self-RAG (Asai et al., 2024), and our 5) Adaptive-RAG"
+      }
+    ]
+  },
+  {
+    "id": "cross-13",
+    "paper": null,
+    "language": "en",
+    "question": "Which systems do GraphRAG and LightRAG each claim to beat?",
+    "answer": "GraphRAG claims to beat conventional (vector) RAG on comprehensiveness and diversity. LightRAG claims to beat its baselines, which include NaiveRAG and GraphRAG.",
+    "evidence": [
+      {
+        "paper": "2404.16130",
+        "page": 1,
+        "quote": "substantial improvements over a conventional RAG baseline"
+      },
+      {
+        "paper": "2410.05779",
+        "page": 7,
+        "quote": "GraphRAG LightRAG Comprehensiveness 45.6% 54.4%"
+      }
+    ]
+  },
+  {
+    "id": "cross-14",
+    "paper": null,
+    "language": "id",
+    "question": "Siapa yang menilai jawaban di paper GraphRAG, LightRAG, dan Self-Refine: manusia atau LLM?",
+    "answer": "GraphRAG dan LightRAG memakai LLM sebagai penilai. Self-Refine memakai keduanya: evaluasi A/B oleh manusia dan GPT-4 sebagai pengganti preferensi manusia.",
+    "evidence": [
+      {
+        "paper": "2404.16130",
+        "page": 7,
+        "quote": "head-to-head measures computed using an LLM evaluator"
+      },
+      {
+        "paper": "2410.05779",
+        "page": 6,
+        "quote": "The evaluation prompt we used is detailed"
+      },
+      {
+        "paper": "2303.17651",
+        "page": 5,
+        "quote": "we use GPT-4 as a proxy for human preference"
+      }
+    ]
+  },
+  {
+    "id": "cross-15",
+    "paper": null,
+    "language": "en",
+    "question": "What exact match do REALM and DPR reach on Natural Questions, compared with ORQA?",
+    "answer": "ORQA has 33.3. REALM reaches 39.2 with Wikipedia and 40.4 with CC-News as its pre-training text, and DPR reaches 41.5.",
+    "evidence": [
+      {
+        "paper": "2002.08909",
+        "page": 7,
+        "quote": "REALM 40.4 40.7 42.9"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 2,
+        "quote": "compared to ORQA (41.5% vs. 33.3%)"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 8,
+        "quote": "DPR 41.5 56.8 34.6"
+      }
+    ]
+  },
+  {
+    "id": "cross-16",
+    "paper": null,
+    "language": "id",
+    "question": "Paper mana saja di library yang melaporkan hasil di WebQuestions?",
+    "answer": "Empat paper: REALM, Dense Passage Retrieval (DPR), Retrieval-Augmented Generation (RAG), dan Toolformer.",
+    "evidence": [
+      {
+        "paper": "2002.08909",
+        "page": 6,
+        "quote": "The WebQuestions dataset (Berant et al., 2013) was collected"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "WebQuestions (WQ) (Berant et al., 2013)"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 4,
+        "quote": "WebQuestions (WQ) [3]"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 6,
+        "quote": "We look at Web Questions"
+      }
+    ]
+  },
+  {
+    "id": "none-61",
+    "paper": null,
+    "language": "en",
+    "question": "Which paper in the library tests its method on both PopQA and WebShop?",
+    "answer": "The papers do not contain this: no paper tests on both.",
+    "evidence": []
+  },
+  {
+    "id": "none-62",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa skor HyDE di HotpotQA menurut paper-paper di library?",
+    "answer": "Tidak ada di paper-paper ini.",
+    "evidence": []
+  }
+]
