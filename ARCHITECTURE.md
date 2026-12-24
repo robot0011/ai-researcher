@@ -34,8 +34,10 @@ flowchart TD
 
     subgraph quick [Quick]
         direction TB
-        search["Search once<br/>Qdrant, reranker"]:::data --> writer["<b>Answer writer</b>"]:::model
+        search["Search once<br/>Qdrant, reranker"]:::data
     end
+
+    writer["<b>Answer writer</b><br/>uses only the<br/>passages it gets"]:::model
 
     subgraph research [Agent]
         direction TB
@@ -57,7 +59,7 @@ flowchart TD
         scout["<b>Literature agent</b><br/>suggests papers,<br/>never answers"]:::model <-->|"up to 3 searches"| arxiv["arXiv<br/>titles and abstracts"]:::data
     end
 
-    quick --> answer([Answer with sources]):::person
+    quick -->|"5 passages"| writer --> answer([Answer with sources]):::person
     research --> answer
     team --> answer
     answer -->|"not in the library,<br/>user clicks the button"| literature
@@ -79,7 +81,7 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Role | What the model decides | What code decides | File |
 |---|---|---|---|
 | Orchestrator | The mode, which papers the question names, and the language Quick writes in | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
-| Answer writer | The words of the answer | Which passages it sees | `answer.ts` |
+| Answer writer | The words of the answer | Which passages it sees. It has no tools and cannot search | `answer-writer.ts` |
 | Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
 | Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
 | Paper reader | Notes about one paper | A note without a real passage is dropped. Five readers run at a time | `paper-tasks.ts` |
@@ -105,7 +107,7 @@ flowchart TD
 ```
 
 1. Qdrant finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
-2. The model answers from those numbered passages only, or says they do not contain the answer.
+2. Quick hands the numbered passages to the answer writer (`answer-writer.ts`). It answers from those only, or says they do not contain the answer.
 3. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The graph is only shown: it does not add passages. Quick is the RAG without a graph that the agent is compared with.
 
 ## Answering a question: Agent
