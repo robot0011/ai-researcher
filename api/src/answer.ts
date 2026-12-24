@@ -119,7 +119,7 @@ export interface NeedsPapers {
 const ROUTE_STEP = 'route'
 
 /** Lets a model choose the mode, then answers exactly as that mode does. The choice and the answer are separate traces. */
-export async function* answerAutomatically(question: string, scope: SearchScope, { signal }: { signal?: AbortSignal } = {}): AsyncGenerator<AutoEvent> {
+export async function* answerAutomatically(question: string, scope: SearchScope, { signal, mayUseWeb = true }: { signal?: AbortSignal; mayUseWeb?: boolean } = {}): AsyncGenerator<AutoEvent> {
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   const { mode, named, language, cost } = await startActiveObservation('choose-mode', async (chain) => {
     chain.update({ input: question, metadata: { ...scope } })
@@ -144,7 +144,7 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
     return answerWithAgent(question, scope, { signal })
   }
   // A question about a certain paper has no answer on the web. Compare, Gaps and the others never set `missing`.
-  const mayExplain = named.length === 0 && !scope.paperUid
+  const mayExplain = mayUseWeb && named.length === 0 && !scope.paperUid
   for await (const event of run()) {
     if (event.type !== 'answer') yield event
     else {

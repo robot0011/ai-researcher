@@ -247,6 +247,20 @@ This document records the key architectural decisions made during the design and
 - **Consequences**:
   * *Pros*: The explanation can be checked, because code keeps only links that the search returned. Answers from the library do not change, and the evaluation of Quick and Agent does not use the web.
   * *Cons*: It costs $0.0075, about ten times an answer from the library, and takes 4 to 14 seconds more. The question goes to a search company. A web page is a weaker source than a paper, and its text can try to instruct the model.
-  * *Limits*: The user goes on with a button. Typing "yes" does not work, because the app does not remember the message before.
+  * *Limits*: The user goes on with a button.
   * *Measured*: Four of four trial topics were explained with links, and two of two questions about the library were left alone. This is a check that it works, not a measure of quality.
 - **Alternatives**: Google closed its search API to new customers and ends it on 1 January 2027. DuckDuckGo has no official API for search results. Explaining from the model's memory is free, but nobody could check it.
+
+---
+
+## ADR-022: A Short Memory That Completes the Question, Not the Answer
+
+- **Status**: Accepted (December 2026)
+- **Context**: Every message was read on its own. After "what is ROS 2?", the message "and the newest version?" could not be understood, and the user was asked to type the full question.
+- **Decision**: Before a message is answered, one model call completes it from the last three turns of the chat (`api/src/follow-up.ts`). The completed question then takes the normal way. A completed question is kept with its answer, so the topic survives several short messages in a row.
+- **Consequences**:
+  * *Pros*: Every mode gets the memory without a change to its prompt. The user sees how the message was understood. An old answer cannot become a source, so a mistake in it is not repeated as a fact.
+  * *Cons*: One more model call for each message after the first, about $0.00004. A wrong completion gives an answer to another question.
+  * *Privacy*: The web search gets no word that only an answer about the papers holds. This check is strict and can also stop a harmless question.
+  * *Measured*: 16 of 16 trial messages were right in two runs, after one mistake was fixed in the prompt. The trial set was used for that fix, so this shows that it works and not how often it fails.
+- **Alternatives**: Giving the whole chat to the model that answers is simpler, but it could then answer from its own earlier words, without a page. A long memory over several chats is not needed for questions about papers.
