@@ -45,7 +45,8 @@ export async function indexSamplePapers({ graph, only = '' }: { graph: boolean; 
   const fetch: Send = (input, init) => (String(input).startsWith(env.openRouterUrl) ? cache.fetch(input, init) : realFetch(input, init))
   globalThis.fetch = Object.assign(fetch, { preconnect: realFetch.preconnect })
   try {
-    await Promise.all(Array.from({ length: PAPERS_AT_ONCE }, async () => {
+    // The graph depends on the order of the papers, so they come one by one and every run gets the same graph.
+    await Promise.all(Array.from({ length: graph ? 1 : PAPERS_AT_ONCE }, async () => {
       for (let name = names.shift(); name; name = names.shift()) {
         const pdf = await Bun.file(`${folder}/${name}`).bytes()
         const paper = await savePaper(library.id, name, pdf)

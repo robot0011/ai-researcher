@@ -1,5 +1,6 @@
 // Answers every question and records the cited passages, price and time. Calls OpenRouter.
 //   bun eval/answers.ts [mode...]   asks only these modes, and keeps the recorded answers of the others
+// MAX_COST=0.05 changes how many dollars one run may spend. Answers that are already being written are finished.
 import '../api/test-db/setup'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Answer, Mode, Step } from './judge'
@@ -17,6 +18,7 @@ const { chunks, papers } = await import('../api/src/schema')
 const AT_ONCE = 12 // OpenRouter holds back money for each open request, and refuses more than the balance covers.
 // The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
 const REPEATS = questionSet === 'library' ? 1 : 3
+const MAX_COST = Number(process.env.MAX_COST ?? 0.15)
 const questions = await loadQuestions()
 // Quick is plain RAG. The agent without the graph shows what the graph itself adds.
 const ALL_MODES: Mode[] = ['quick', 'agent', 'agent without graph']
@@ -118,12 +120,15 @@ const jobs = Array.from({ length: REPEATS }, (_, i) => i + 1).flatMap((run) =>
 )
 const answers: Answer[] = []
 let next = 0
+let spent = 0
 await Promise.all(
   Array.from({ length: AT_ONCE }, async () => {
-    while (next < jobs.length) {
+    while (next < jobs.length && spent < MAX_COST) {
       const index = next++
       const job = jobs[index]!
-      answers[index] = await record(job.q, job.mode, job.run)
+      const answer = await record(job.q, job.mode, job.run)
+      spent += answer.cost
+      answers[index] = answer
     }
   }),
 )
@@ -132,5 +137,6 @@ const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).f
 await Bun.write(recorded, JSON.stringify([...kept, ...answers], null, 1))
 const failed = answers.filter((a) => a.error)
 console.log(`${answers.length} answers, ${failed.length} failed, $${answers.reduce((sum, a) => sum + a.cost, 0).toFixed(3)}`)
+if (next < jobs.length) console.log(`STOPPED after $${MAX_COST}: ${jobs.length - next} questions were not asked.`)
 for (const a of failed) console.log(`  ${a.key}: ${a.error}`)
 await Promise.all([closeDatabase(), closeGraph()])

@@ -1,6 +1,6 @@
 # Knowledge graph berlapis dengan semantic model
 
-Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 belum dimulai.
+Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 berjalan: 50 soal `library` sudah diukur, soal lintas paper sudah ditulis tapi belum dijawab.
 
 ## Tujuan
 
@@ -229,6 +229,27 @@ Diuji di 20 paper dengan tiga urutan, biaya total sekitar $0,044. Di ketiganya `
 - Pasangan terhubung turun karena `question answering` dan `transformer language model` muncul di 11 paper, satu lebih dari batas "terlalu umum". Kalau keduanya dihitung, jumlahnya 117. Aturannya tidak diubah.
 - Relasi dinilai sekali oleh Claude dari pengetahuan umum, di urutan abjad. Di urutan lain masih ada yang keliru: kalau paper Reflexion masuk pertama, chain-of-thought masuk "language agent prompting" dan Self-Refine masuk "verbal reinforcement learning". Jadi urutan paper masih berpengaruh, hanya lebih kecil.
 - Nama keluarga berbeda di tiap urutan, dan `Podcast dataset` dan `Podcast transcripts` masih dua node.
+
+### Hasil tahap 3: 50 soal `library` (24 Desember 2026)
+
+Tiap soal dijawab sekali oleh tiap peserta, dinilai agent `grader` yang tidak tahu pesertanya. Biaya $0,074, ditambah $0,005 untuk mengindeks.
+
+| | RAG | Agent tanpa graph | Graph agent |
+|---|---|---|---|
+| Benar, semua soal | 43/50 | 47/50 | 48/50 |
+| Satu fakta | 29/30 | 29/30 | 29/30 |
+| Beberapa fakta | 8/14 | 13/14 | 13/14 |
+| Tidak ada di paper | 6/6 | 5/6 | 6/6 |
+| Mengutip semua bukti | 35/44 | 38/44 | 40/44 |
+| Biaya per jawaban | $0,00052 | $0,00046 | $0,00050 |
+| Waktu tengah | 4,0 detik | 3,7 detik | 3,7 detik |
+
+- **Graph belum terbukti membantu.** Selisih 48 dan 47 hanya satu soal, dan graph agent yang lama juga 48. Dari 50 soal, tool graph hanya dipanggil 5 kali (`explore_graph` 3, `query_facts` 2), padahal `search_papers` 67 kali. Yang bekerja di sini terutama passage tambahan di `search_papers`.
+- **Agent mengalahkan RAG** di soal beberapa fakta, dengan atau tanpa graph. Jadi penyebabnya boleh mencari berkali-kali, bukan graph.
+- Graph agent mengutip semua bukti di 40 soal, dibanding 38. Itu searah dengan dugaan, tapi terlalu kecil untuk disimpulkan dari satu kali tanya.
+- Soal `library` hampir semuanya menanyakan satu atau dua paper yang disebut namanya, jadi bukan soal yang dirancang untuk butuh graph.
+
+**Soal lintas paper.** `eval/dataset-cross.json` berisi 16 soal yang jawabannya tersebar di 2 sampai 4 paper, dan 2 soal yang jawabannya tidak ada. Claude menulisnya dari teks paper, bukan dari graph, setelah melihat hasil 50 soal di atas tapi sebelum ada jawaban untuk soal ini. Jawab dengan `EVAL_SET=cross bun eval/answers.ts`. Sebelum menyimpulkan, RAG juga perlu diuji dengan 20 passage, dan pilihan itu belum ada di `eval/answers.ts`.
 
 ## File yang berubah
 

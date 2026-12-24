@@ -5,12 +5,18 @@ import { chunkBlocks, readPaper } from '../api/src/pdf'
 import { loadQuestions } from './questions'
 import { holds } from './score'
 
-const questions = [...(await loadQuestions('library')), ...(await loadQuestions('dev')), ...(await loadQuestions('final'))]
+const questions = [...(await loadQuestions('library')), ...(await loadQuestions('cross')), ...(await loadQuestions('dev')), ...(await loadQuestions('final'))]
 
 test('the library set asks 50 questions about all 20 papers', async () => {
   const library = await loadQuestions('library')
   expect(library).toHaveLength(50)
   expect(new Set(library.flatMap((q) => q.evidence.map((e) => e.paper ?? q.paper))).size).toBe(20)
+})
+
+test('every cross question needs at least two papers, or has no answer in them', async () => {
+  const cross = await loadQuestions('cross')
+  expect(cross).toHaveLength(18)
+  expect(cross.filter((q) => (q.id.startsWith('none-') ? q.evidence.length > 0 : new Set(q.evidence.map((e) => e.paper)).size < 2))).toEqual([])
 })
 
 test('no question is asked twice, so the final set stays unseen', () => {
