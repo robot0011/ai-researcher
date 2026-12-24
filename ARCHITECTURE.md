@@ -41,7 +41,7 @@ flowchart TD
 
     subgraph research [Agent]
         direction TB
-        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph"]:::data
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph<br/>follow_links"]:::data
     end
 
     subgraph team [Compare and Gaps]
@@ -138,6 +138,7 @@ flowchart LR
 | `search_papers` | The same search as Quick, plus up to 3 passages that the graph links to the ones it found |
 | `query_facts` | Results by method, comparison, dataset or metric, across papers |
 | `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
+| `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 

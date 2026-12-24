@@ -247,6 +247,17 @@ async function matchEntities(name: string, paperUids: string[]): Promise<string[
 
 const MOST_FACTS = 200
 
+/** Every paper gets a turn, so one long paper cannot hide what the others report. */
+function takeTurns<T extends { paperUid: string }>(items: T[], limit: number): T[] {
+  const turn = new Map<string, number>()
+  const ranked = items.map((item) => {
+    const place = turn.get(item.paperUid) ?? 0
+    turn.set(item.paperUid, place + 1)
+    return { item, place }
+  })
+  return ranked.sort((a, b) => a.place - b.place).slice(0, limit).map(({ item }) => item)
+}
+
 async function readFacts(where: string, params: Record<string, unknown>, limit: number): Promise<Fact[]> {
   const { records } = await driver.executeQuery(
     `MATCH (p:Paper)-[:FINDS]->(f:Finding)-[:EVIDENCED_BY]->(e:Chunk) WHERE p.uid IN $papers AND ${where}
@@ -257,15 +268,7 @@ async function readFacts(where: string, params: Record<string, unknown>, limit: 
     params,
     { routing: neo4j.routing.READ },
   )
-  const facts = records.map((r) => r.toObject() as Fact)
-  // Every paper gets a turn, so one long paper cannot hide what the others report.
-  const turn = new Map<string, number>()
-  const ranked = facts.map((fact) => {
-    const place = turn.get(fact.paperUid) ?? 0
-    turn.set(fact.paperUid, place + 1)
-    return { fact, place }
-  })
-  return ranked.sort((a, b) => a.place - b.place).slice(0, limit).map(({ fact }) => fact)
+  return takeTurns(records.map((r) => r.toObject() as Fact), limit)
 }
 
 const linksTo = (types: string, keys: string) => `EXISTS { (f)-[:${types}]->(n:Entity) WHERE n.key IN $${keys} }`
@@ -298,6 +301,33 @@ export async function findFindings(topic: string, paperUids: string[], limit: nu
   if (topics.length === 0) return []
   return readFacts(`(${linksTo('ABOUT|COMPARED_TO|TESTED_ON', 'topics')} OR EXISTS { (f)-[:ABOUT]->(:Entity)-[r:SOLVES]->(n:Entity) WHERE n.key IN $topics AND r.paper_uid IN $papers })`,
     { topics, papers: paperUids }, limit)
+}
+
+interface LinkEnd {
+  key: string
+  name: string
+  aliases: string[]
+}
+
+export interface Link {
+  source: LinkEnd
+  type: RelationType
+  target: LinkEnd
+  paperUid: string
+  paper: string
+}
+
+/** What the papers connect to a name, in either direction. What a method uses and is tested on comes first, because families, tasks and comparisons are many. */
+export async function findLinks(name: string, type: RelationType | null, paperUids: string[], limit: number): Promise<Link[]> {
+  const { records } = await driver.executeQuery(
+    `MATCH (a:Entity)-[r]->(b:Entity) WHERE r.paper_uid IN $papers AND (a.key IN $keys OR b.key IN $keys) AND ($type IS NULL OR type(r) = $type)
+     MATCH (p:Paper {uid: r.paper_uid})
+     RETURN a {.key, .name, .aliases} AS source, type(r) AS type, b {.key, .name, .aliases} AS target, p.uid AS paperUid, p.title AS paper
+     ORDER BY NOT type IN ['USES', 'EXTENDS', 'EVALUATED_ON'], type, source.key, target.key, paperUid`,
+    { keys: await matchEntities(name, paperUids), papers: paperUids, type },
+    { routing: neo4j.routing.READ },
+  )
+  return takeTurns(records.map((r) => r.toObject() as Link), limit)
 }
 
 /** The names that most findings are about. */

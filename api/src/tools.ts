@@ -2,14 +2,17 @@ import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
 import type { AgentTool } from './agent'
 import { embed } from './embeddings'
-import { type Fact, commonNames, findFindings, findRelatedChunks, queryFacts } from './graph'
-import { type SearchScope, type Source, findPassages, listPaperUids, searchChunks } from './search'
+import { type Fact, type Link, commonNames, findFindings, findLinks, findRelatedChunks, queryFacts } from './graph'
+import { RELATIONS, type RelationType } from './ontology'
+import { type SearchScope, type Source, findNaming, findPassages, listPaperUids, searchChunks } from './search'
 import { describeSources } from './tracing'
 
 export const MAX_QUERY = 300
 const FINDINGS = 8
 const FACTS = 15
+const LINKS = 12
 const LINKED_PASSAGES = 3
+/** Everything after this line stays out of the traces, so every note with something from a paper starts with it. */
 export const FINDINGS_NOTE = 'Findings in these passages:'
 
 // The scope is fixed by the request. The model cannot see or change it, and no tool writes anything.
@@ -44,6 +47,20 @@ const name = (what: string) => z.string().trim().min(2).max(80).nullish().descri
 function describeFact({ claim, subject, comparedWith, datasets, metrics, paper, page }: Fact): string {
   const about = [subject, comparedWith.length > 0 && `compared with ${comparedWith.join(', ')}`, datasets.length > 0 && `on ${datasets.join(', ')}`].filter(Boolean).join(' ')
   return `- ${claim} [${[about, ...metrics].filter(Boolean).join('; ')}] (${paper}, page ${page})`
+}
+
+const describeLink = ({ source, type, target }: Link) => `${source.name} ${type.toLowerCase().replaceAll('_', ' ')} ${target.name}`
+
+/** A link does not store where it was read, so the closest passage that names its ends stands for it. A link without one is not shown. */
+async function proveLinks(links: Link[]) {
+  if (links.length === 0) return []
+  const vectors = await embed(links.map(describeLink))
+  const proven = await Promise.all(links.map(async (link, i) => {
+    const chunkUids = await findNaming(link.paperUid, link.source.aliases, link.target.aliases)
+    const [passage] = await searchChunks(vectors[i] as number[], { chunkUids }, 1)
+    return passage ? [{ link, passage }] : []
+  }))
+  return proven.flat()
 }
 
 function defineTools(scope: SearchScope, graph: boolean): AgentTool[] {
@@ -89,6 +106,24 @@ function defineTools(scope: SearchScope, graph: boolean): AgentTool[] {
       async run({ topic }) {
         const findings = await findFindings(topic, await listPaperUids(scope), FINDINGS)
         return findings.length > 0 ? showFacts(findings, topic) : suggestNames(`Nothing about "${topic}".`)
+      },
+    },
+    {
+      name: 'follow_links',
+      description:
+        'List what is directly connected to one name, in both directions and across all papers: what it uses, extends, is a kind of, was tested on or was compared with, and what uses, extends or was tested on it. Best for "which papers use X", and for a question that describes a thing through another one, such as "the retriever that A uses": follow the link first, then look up what you found. Links can be missing, so also search for a complete list.',
+      schema: z.object({
+        name: z.string().trim().min(2).max(80).describe('One name, such as BM25 or HotpotQA'),
+        relation: z.enum(Object.keys(RELATIONS) as [RelationType, ...RelationType[]]).nullish().describe('Only links of this type. Leave it out for all'),
+      }),
+      async run({ name, relation }) {
+        const proven = await proveLinks(await findLinks(name, relation ?? null, await listPaperUids(scope), LINKS))
+        if (proven.length === 0) return suggestNames(`No such links for "${name}".`)
+        const passages = new Map(proven.map(({ passage }) => [passage.uid, passage]))
+        return {
+          sources: [...passages.values()].map(({ uid, ...s }) => ({ id: uid, ...s, via: [name] })),
+          note: `${FINDINGS_NOTE}\n${proven.map(({ link, passage }) => `- ${describeLink(link)} (${passage.title}, page ${passage.page})`).join('\n')}`,
+        }
       },
     },
   ]

@@ -263,6 +263,21 @@ Tiap soal dijawab sekali oleh tiap peserta, dinilai agent `grader` yang tidak ta
 - Graph hanya boleh diperbaiki dengan soal latihan. Soal ujian dijalankan sekali di akhir, dan hasilnya dicatat apa pun angkanya.
 - Kelemahan: Claude menulis kedua kelompok soal dan juga akan memperbaiki graph-nya, jadi soal ujian tidak sepenuhnya asing. Beberapa fakta, seperti pemakai DPR dan TriviaQA, muncul di keduanya. Jumlahnya juga kecil, jadi selisih satu atau dua soal bukan bukti.
 
+### Tool `follow_links` (24 Desember 2026)
+
+Graph dicek dengan 10 soal latihan yang punya jawaban, tanpa OpenRouter:
+
+| Kondisi | Jumlah |
+|---|---|
+| Faktanya ada dan terbaca agent | 3 |
+| Garisnya ada, tapi tidak ada tool yang membacanya | 3 (`chain-01`, `chain-02`, `chain-04`) |
+| Belum lengkap di graph | 4 (`wide-01`, `wide-02`, `wide-04`, `chain-05`) |
+
+- `query_facts` dan `explore_graph` hanya membaca temuan. Garis seperti `USES` dan `EXTENDS` tersimpan tapi tidak pernah terbaca. `follow_links` membacanya, dari dua arah dan lintas paper.
+- Garis tidak menyimpan halaman buktinya. Jadi tiap garis dipasangkan dengan passage di paper itu yang menyebut kedua namanya, atau nama tujuannya kalau tidak ada. Garis tanpa passage tidak ditampilkan. Kelemahannya: passage itu menyebut namanya, tapi belum tentu membuktikan hubungannya.
+- Yang sudah dicek: garis untuk ketiga soal itu terbaca dan punya passage. Apakah model memakai tool ini dan jawabannya membaik **belum diukur**.
+- Berikutnya: `EVALUATED_ON` hanya dibuat dari kalimat hasil, sehingga dataset yang cuma didaftar di bagian eksperimen hilang. Penguji TriviaQA baru 3 dari 6 paper.
+
 ## File yang berubah
 
 | File | Perubahan |

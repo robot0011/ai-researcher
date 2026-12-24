@@ -148,7 +148,7 @@ function isInitials(short: string, long: string): boolean {
 }
 
 /** Says whether a passage names something. Short names must be a word of their own, so that "RAG" is not found in "Self-RAG". */
-function mentions(passage: string, key: string): boolean {
+export function mentions(passage: string, key: string): boolean {
   if (key.length > 5) return toKey(passage.replace(/[()]/g, ' ')).includes(key)
   return passage.split(/[^\p{L}\p{N}+#-]+/u).some((word) => word && entityKey(word) === key)
 }
