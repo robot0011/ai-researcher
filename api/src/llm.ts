@@ -20,7 +20,21 @@ export const usageDetails = (usage: Usage | undefined) => ({
 export const generateText = async (name: string, system: string, user: string, options: GenerateOptions = {}): Promise<string> =>
   (await generate(name, system, user, options)).text
 
+export interface WebPage {
+  url: string
+  title: string
+  text: string
+}
+
+// One search costs $0.007, about ten times as much as an answer.
+const WEB_SEARCH = {
+  tools: [{ type: 'openrouter:web_search', parameters: { engine: 'exa', max_results: 5, max_total_results: 5, max_characters: 1500 } }],
+  max_tool_calls: 1,
+}
+
 interface GenerateOptions {
+  /** Lets the model search the web once. OpenRouter runs the search and returns the pages. */
+  web?: boolean
   json?: boolean
   /** Lets the model reason a little before it writes JSON. Without a cap it once reasoned for two minutes and wrote nothing. */
   think?: boolean
@@ -28,17 +42,17 @@ interface GenerateOptions {
 }
 
 /** With `json`, the prompt is raw paper text and the reply is taken from it, so the trace records only their size. */
-export function generate(name: string, system: string, user: string, options: GenerateOptions = {}): Promise<{ text: string; cost: number }> {
+export function generate(name: string, system: string, user: string, options: GenerateOptions = {}): Promise<{ text: string; pages: WebPage[]; cost: number }> {
   return startActiveObservation(name, async (generation) => {
     const userText = options.json ? `[${user.length} characters of paper text, not sent]` : user
     generation.update({
       model: env.chatModel,
       input: [{ role: 'system', content: system }, { role: 'user', content: userText }],
     })
-    const { text, usage } = await requestText(system, user, options)
+    const { text, pages, usage } = await requestText(system, user, options)
     const content = options.json ? `[${text.length} characters of findings, not sent]` : text
     generation.update({ output: { role: 'assistant', content }, ...usageDetails(usage) })
-    return { text, cost: usage?.cost ?? 0 }
+    return { text, pages, cost: usage?.cost ?? 0 }
   }, { asType: 'generation' })
 }
 
@@ -51,20 +65,23 @@ async function requestText(system: string, user: string, options: GenerateOption
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
       ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
+      ...(options.web && WEB_SEARCH),
     }),
     signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(options.signal ? [options.signal] : [])]),
   })
   const body = (await response.json().catch(() => null)) as {
-    choices?: { message?: { content?: string | null } }[]
+    choices?: { message?: { content?: string | null; annotations?: { url_citation?: { url?: string; title?: string; content?: string } }[] } }[]
     error?: { message?: string }
     usage?: Usage
   } | null
   if (!response.ok || body?.error) {
     throw new LLMError(`Language model request failed (${response.status}): ${body?.error?.message ?? 'no details'}`)
   }
-  const text = body?.choices?.[0]?.message?.content?.trim()
+  const message = body?.choices?.[0]?.message
+  const text = message?.content?.trim()
   if (!text) throw new LLMError('The language model returned an empty response.')
-  return { text, usage: body?.usage }
+  const found = (message?.annotations ?? []).flatMap(({ url_citation: page }) => page?.url ? [[page.url, { url: page.url, title: page.title || page.url, text: page.content ?? '' }] as const] : [])
+  return { text, pages: [...new Map(found).values()], usage: body?.usage }
 }
 
 export function parseReply(text: string): Record<string, unknown> {

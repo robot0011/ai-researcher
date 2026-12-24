@@ -1,12 +1,12 @@
 import React, { useRef, useEffect } from 'react'
-import { AgentStep, ChatMessage, ChatMode, Citation, Paper, RunningMode } from '../types.ts'
+import { AgentStep, ChatMessage, ChatMode, Citation, Paper } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
 import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { PaperPicker } from './PaperPicker.tsx'
 import { PaperSuggestions } from './PaperSuggestions.tsx'
 import { SourceList } from './SourceList.tsx'
-import { literatureOffer } from '../literature.ts'
+import { askedBefore, literatureOffer } from '../literature.ts'
 import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../tasks.ts'
 import { Send, Bot, User, Sparkles, Network, X, Loader2, Search, Square } from 'lucide-react'
 
@@ -22,7 +22,7 @@ interface ResearchChatProps {
   onInputChange: (text: string) => void
   onSendMessage: (text: string) => void
   /** The mode of the question that is being answered, or null. */
-  runningMode: RunningMode | null
+  runningMode: ChatMode | null
   mode: ChatMode
   /** Auto chose this mode and waits for the user to pick papers. */
   pickingForAuto: boolean
@@ -42,7 +42,7 @@ interface ResearchChatProps {
   onOpenSource: (source: Citation) => void
 }
 
-const WAITING: Record<RunningMode, string> = {
+const WAITING: Record<ChatMode, string> = {
   auto: 'Choosing how to answer...',
   agent: 'Planning the search...',
   quick: 'Searching and writing the answer...',
@@ -82,6 +82,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   const isLoading = runningMode !== null
   const indexedCount = indexedPapers.length
   const task = isTask(mode) ? mode : null
+  const findsPapers = mode === 'literature'
   const canSend = task ? taskProblem(task, pickedPapers.length) === null : input.trim() !== ''
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
@@ -195,17 +196,19 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
               <Sparkles style={{ width: 20, height: 20, color: '#a5b4fc' }} />
             </div>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
-              {task && indexedCount > 0 ? TASKS[task].title : indexedCount > 0 ? 'Ask anything about your papers' : 'Start by uploading a paper'}
+              {findsPapers ? 'Find papers on arXiv' : task && indexedCount > 0 ? TASKS[task].title : indexedCount > 0 ? 'Ask anything about your papers' : 'Start by adding a paper'}
             </h3>
             <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', maxWidth: '420px', marginBottom: '20px' }}>
-              {task && indexedCount > 0
+              {findsPapers
+                ? 'Name a topic or ask a question. You get up to five papers with a reason, and choose which ones to add.'
+                : task && indexedCount > 0
                 ? TASKS[task].intro
                 : indexedCount > 0
                 ? 'Answers come from your papers, with page citations you can check.'
-                : 'Drop a research PDF in the Papers panel on the left. Once indexed, you can ask questions here.'}
+                : 'Drop a research PDF in the panel on the left, or ask here for papers on a topic.'}
             </p>
 
-            {indexedCount > 0 && !task && (
+            {indexedCount > 0 && !task && !findsPapers && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '440px' }}>
                 {samplePrompts.map((prompt) => (
                   <button
@@ -286,6 +289,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                       <AgentSteps steps={m.steps} />
                     </details>
                   )}
+                  {m.kind === 'web' && <p className="web-note">Your library does not cover this. The explanation below is from the web, not from your papers.</p>}
                   {isUser ? (
                     <div style={{ fontSize: '1rem', color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
                       {m.content}
@@ -303,7 +307,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                       added={addedPapers}
                       libraryName={activeLibraryName}
                       onAdd={onAddPaper}
-                      onAskAgain={() => onAskAgain(question)}
+                      onAskAgain={askedBefore(messages, idx) ? () => onAskAgain(question) : undefined}
                       disabled={isLoading}
                     />
                   )}
@@ -328,7 +332,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
 
                   {offer && (
                     <div className="arxiv-offer">
-                      {offer === 'suggested' && <span>Your library does not seem to cover this.</span>}
+                      {offer === 'suggested' && <span>{m.kind === 'web' ? 'Want to go deeper?' : 'Your library does not seem to cover this.'}</span>}
                       <button type="button" className={offer === 'suggested' ? 'btn-primary' : 'btn-ghost'} disabled={isLoading} onClick={() => onFindPapers(question)}>
                         <Search style={{ width: 13, height: 13 }} /> Find papers on arXiv
                       </button>
@@ -412,9 +416,11 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
           value={input}
           onChange={(e) => onInputChange(e.target.value)}
           placeholder={
-            indexedCount > 0
+            findsPapers
+              ? 'What should the papers be about?'
+              : indexedCount > 0
               ? (task ? TASKS[task].placeholder : 'Ask a question about your papers...')
-              : 'Upload a PDF first to ask questions...'
+              : 'Upload a PDF, or ask for papers on a topic...'
           }
           disabled={isLoading}
           className="input-field"

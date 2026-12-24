@@ -27,6 +27,8 @@ let arxivPdf: Uint8Array<ArrayBuffer> | null = null
 let route: object = { mode: 'quick' }
 let graphCall: [string, object] = ['explore_graph', { topic: 'animals' }]
 let placementFails = false
+let webIsDown = false
+const webSearches: string[] = []
 let placedWith = ''
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
@@ -46,6 +48,12 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url).endsWith('/rerank')) {
     const results = body.documents.map((text: string, index: number) => ({ index, relevance_score: /best/.test(text) ? 1 : 0.5 - index / 100 }))
     return Response.json({ results, usage: { total_tokens: 7, cost: 0.0003 } })
+  }
+  if (body.tools?.[0].type === 'openrouter:web_search') {
+    webSearches.push(body.messages.at(-1).content)
+    if (webIsDown) return Response.json({ error: { message: 'no web' } }, { status: 502 })
+    const annotations = [{ type: 'url_citation', url_citation: { url: 'https://cats.example/', title: 'All about cats', content: 'Web text' } }]
+    return Response.json({ choices: [{ message: { content: 'Kucing itu hewan [cats](https://cats.example/).', annotations } }], usage: { cost: 0.007 } })
   }
   if (body.tools) {
     const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.001 }
@@ -628,8 +636,31 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
     { type: 'results', results: [{ id: 'route', found: 1, added: 1 }] },
   ]
 
-  route = { mode: 'gaps' }
-  expect(await ask()).toMatchObject([{ type: 'answer', cost: 0, citations: [] }])
+  // An empty library still gets a greeting or a list of papers. Anything else needs a PDF first.
+  route = { mode: 'quick' }
+  const explained = await ask()
+  expect(explained.slice(2)).toMatchObject([
+    { type: 'calls', calls: [{ id: 'web', tool: 'search_web', input: 'What do cats do?' }] },
+    { type: 'results', results: [{ id: 'web', found: 1, added: 1 }] },
+    { type: 'answer', kind: 'web', content: 'Kucing itu hewan [1].', missing: true, citations: [{ number: 1, title: 'All about cats', url: 'https://cats.example/' }] },
+  ])
+  expect(explained.at(-1).cost).toBeCloseTo(0.0075)
+  webIsDown = true
+  const offline = await ask()
+  expect(offline.at(-2)).toMatchObject({ results: [{ id: 'web', error: expect.stringContaining('no web') }] })
+  expect(offline.at(-1)).toMatchObject({ type: 'answer', content: expect.stringContaining('Upload a PDF'), citations: [], missing: true })
+  webIsDown = false
+  route = { mode: 'literature' }
+  expect((await ask()).at(-1)).toMatchObject({ kind: 'literature', citations: [{ reason: 'Explains cats.' }] })
+  route = { mode: 'chat' }
+  quickReply = 'Halo!'
+  traces.reset()
+  const greeting = await ask()
+  quickReply = 'Cats sleep [1].'
+  expect(greeting.slice(0, 2)).toEqual(chosen('chat'))
+  expect(greeting[2]).toMatchObject({ type: 'answer', kind: 'chat', content: 'Halo!', citations: [] })
+  expect(greeting[2].cost).toBeCloseTo(0.0025)
+  expect((await traceOf('reply-to-chat')).tree).toHaveLength(2)
 
   await add('Cats sleep long')
   await add('Rockets fly far')
@@ -648,6 +679,19 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   // The answer keeps its own trace, so its name stays the same as without Auto.
   expect((await traceOf('answer-question')).tree).toContainEqual(['answer-question', 'chain', undefined])
 
+  // The web explains a topic that the library does not cover, but not a paper the user asks about.
+  quickReply = 'Not here.\nNOT_IN_LIBRARY'
+  route = { mode: 'quick' }
+  expect((await ask()).at(-1)).toMatchObject({ kind: 'web' })
+  const searches = webSearches.length
+  route = { mode: 'quick', papers: [1] }
+  expect((await ask()).at(-1)).toMatchObject({ content: 'Not here.', missing: true })
+  route = { mode: 'quick' }
+  expect((await ask(uids[0])).at(-1)).toMatchObject({ content: 'Not here.' })
+  expect(webSearches).toHaveLength(searches)
+  expect(webSearches.join()).not.toContain('sleep long')
+  quickReply = 'Cats sleep [1].'
+
   route = { mode: 'agent' }
   const agent = await ask()
   expect(agent.slice(0, 2)).toEqual(chosen('agent'))
@@ -657,6 +701,12 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   const compare = await ask()
   expect(compare.slice(0, 2)).toEqual(chosen('compare'))
   expect(compare[2].calls.map((c: any) => c.id)).toEqual([uids[1], uids[0]])
+
+  route = { mode: 'literature' }
+  const literature = await ask(uids[0])
+  expect(literature.slice(0, 2)).toEqual(chosen('literature'))
+  expect(literature.at(-1)).toMatchObject({ type: 'answer', kind: 'literature', citations: [{ reason: 'Explains cats.' }] })
+  expect(literature.at(-1).cost).toBeCloseTo(0.0025) // Choosing the mode already named the language, so it is not asked again.
 
   const before = (await call('GET', `/api/chats?library_uid=${library}`)).body.length
   route = { mode: 'compare', papers: [1] }

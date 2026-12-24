@@ -14,6 +14,11 @@ export function splitByUse(content: string, sources: Citation[]) {
 /** "3 Methods › 3.1 Workflow" becomes "3.1 Workflow". */
 export const sectionName = (source: Citation) => source.section?.split(' › ').at(-1)
 
-export const pageOf = (source: Citation) => (source.url ? 'arXiv abstract' : `p. ${source.page_number}`)
+function siteOf(url: string): string {
+  const host = new URL(url).hostname.replace(/^www\./, '')
+  return host === 'arxiv.org' ? 'arXiv' : host
+}
+
+export const pageOf = (source: Citation) => (source.url ? siteOf(source.url) : `p. ${source.page_number}`)
 
 export const placeOf = (source: Citation) => [sectionName(source), pageOf(source)].filter(Boolean).join(' · ')

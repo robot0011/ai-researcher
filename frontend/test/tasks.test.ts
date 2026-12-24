@@ -17,7 +17,9 @@ test('says why a task cannot start', () => {
 })
 
 test('has every mode that Auto can choose, and names the choice', () => {
-  expect(MODES.map((m) => m.id).sort()).toEqual([...Object.keys(API_MODES), 'auto'].sort() as never)
+  // Only Auto chooses to chat, so there is no button for it.
+  expect(MODES.map((m) => m.id).sort()).toEqual([...Object.keys(API_MODES).filter((mode) => mode !== 'chat'), 'auto'].sort() as never)
+  expect(autoChoice([{ id: 'route', tool: 'choose_mode', input: 'chat', found: 1, added: 1 }])).toBe('Chat')
   const step = { id: 'route', tool: 'choose_mode', input: 'gaps', found: 1, added: 1 }
   expect(autoChoice([step, { id: 'a', tool: 'read_paper', input: 'A paper' }])).toBe('Gaps')
   expect(autoChoice([{ id: 'a', tool: 'read_paper', input: 'A paper' }])).toBeNull()

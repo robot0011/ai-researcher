@@ -7,7 +7,7 @@ Elysia on Bun (8001)
       |-- Postgres (5433)              libraries, papers, passages, chats, a copy of the vectors
       |-- Qdrant (6333)                vector search over the passages
       |-- Neo4j (7687)                 findings, concepts, datasets, metrics
-      |-- OpenRouter                   embeddings, reranker and language model
+      |-- OpenRouter                   embeddings, reranker, language model and web search
       `-- arXiv API                    papers outside the library, literature agent only
 ```
 
@@ -22,22 +22,22 @@ This is the development setup. In the Docker image there is no Vite: the API als
 
 ## The agents
 
-In Auto mode an orchestrator reads the question and hands it to one of three ways of answering. Choosing a mode by hand skips the orchestrator. When the library has no answer, a separate literature agent can look for papers on arXiv.
+In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. The router, Quick, Compare and Gaps are workflows: code fixes their steps. Only the research agent and the literature agent choose their own.
 
 ```mermaid
 flowchart TD
-    question([Question]):::person --> router["<b>Orchestrator</b><br/>picks the mode<br/>and the papers"]:::model
+    question([Question]):::person --> router["<b>Router</b><br/>picks the mode<br/>and the papers"]:::model
 
     router -->|"one fact"| quick
     router -->|"several parts"| research
     router -->|"compare, or find gaps"| team
+    router -->|"asks for new papers"| literature
+    router -->|"greeting, or about the app"| chat
 
     subgraph quick [Quick]
         direction TB
-        search["Search once<br/>Qdrant, reranker"]:::data
+        search["Search once<br/>Qdrant, reranker"]:::data -->|"5 passages"| writer["<b>Answer writer</b>"]:::model
     end
-
-    writer["<b>Answer writer</b><br/>uses only the<br/>passages it gets"]:::model
 
     subgraph research [Agent]
         direction TB
@@ -54,15 +54,21 @@ flowchart TD
         combiner --> table["Code writes the<br/>table, lists and<br/>source numbers"]:::code
     end
 
-    subgraph literature [Find papers on arXiv]
+    subgraph literature [Find papers]
         direction TB
         scout["<b>Literature agent</b><br/>suggests papers,<br/>never answers"]:::model <-->|"up to 3 searches"| arxiv["arXiv<br/>titles and abstracts"]:::data
     end
 
-    quick -->|"5 passages"| writer --> answer([Answer with sources]):::person
+    subgraph chat [Chat]
+        direction TB
+        talk["<b>Chat reply</b><br/>no search,<br/>states no facts"]:::model
+    end
+
+    quick --> answer([Answer with sources]):::person
     research --> answer
     team --> answer
-    answer -->|"not in the library,<br/>user clicks the button"| literature
+    answer -->|"not in the library"| explain["<b>Web explainer</b><br/>one web search,<br/>a short explanation"]:::model
+    explain --> explained([Explanation with links,<br/>and a button to Find papers]):::person
     literature --> suggestions([Up to 5 papers<br/>with reasons]):::person
     suggestions -->|"user adds one"| library["Paper joins the library,<br/>ready to ask again"]:::code
 
@@ -70,6 +76,7 @@ flowchart TD
     style research fill:none,stroke:#94a3b8
     style team fill:none,stroke:#94a3b8
     style literature fill:none,stroke:#94a3b8
+    style chat fill:none,stroke:#94a3b8
     classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
     classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
     classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
@@ -80,15 +87,17 @@ Purple is a language model, green is search, grey is code and orange is what the
 
 | Role | What the model decides | What code decides | File |
 |---|---|---|---|
-| Orchestrator | The mode, which papers the question names, and the language Quick writes in | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
+| Router | The mode, which papers the question names, and the language of Quick, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
 | Answer writer | The words of the answer | Which passages it sees. It has no tools and cannot search | `answer-writer.ts` |
 | Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
 | Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
 | Paper reader | Notes about one paper | A note without a real passage is dropped. Five readers run at a time | `paper-tasks.ts` |
 | Combiner | Which notes belong together | The table and the source numbers | `paper-tasks.ts` |
 | Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 5 papers. Only the user adds one | `literature.ts` |
+| Web explainer | The words of the explanation | One search. A link that the search did not return is removed | `web.ts` |
+| Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it | `small-talk.ts` |
 
-Only the research agent and the literature agent choose their own steps. The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
+The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
 
 ## Answering a question: Quick
 
@@ -150,18 +159,28 @@ flowchart LR
 - Source text is escaped, so it cannot close its own tag.
 - Citations of sources that do not exist are removed, and answers never show images.
 
+## When the library has no answer
+
+In Auto mode, a topic that the library does not cover is explained in a few sentences from the web (`web.ts`), instead of only saying that nothing was found. The answer is marked as not from the user's papers, and the button below it starts the literature agent.
+
+1. Quick or Agent looks in the library first and marks its answer as not found.
+2. One model call searches the web once, through OpenRouter, and explains the topic with links.
+3. Code turns the links into source numbers and removes every link that the search did not return.
+
+This is skipped when the question names a paper or the user focused on one, because the web cannot say what that paper holds. If the search fails, the step shows the reason and the first answer stays. Only the question is sent, never text from the papers.
+
 ## Finding papers on arXiv
 
-Under every answer is a button to look on arXiv. It stands out when the model marked its answer as not in the library, or cited nothing. `literature.ts` runs the same LangGraph loop as the research agent, with its own prompt and one tool.
+The literature agent starts in three ways: Auto sends it a request such as "find papers about X", the user chooses the mode Find papers, or the user clicks the button under an answer. The button stands out when the model marked its answer as not in the library, or cited nothing. `literature.ts` runs the same LangGraph loop as the research agent, with its own prompt and one tool.
 
 ```mermaid
 flowchart LR
-    question([Question without<br/>an answer]):::person --> agent["<b>Literature agent</b><br/>chooses words,<br/>reads abstracts"]:::model
+    question([Request, or question<br/>without an answer]):::person --> agent["<b>Literature agent</b><br/>chooses words,<br/>reads abstracts"]:::model
     agent <-->|"up to 3 searches"| arxiv["arXiv"]:::data
     agent --> list([Up to 5 papers,<br/>each with a reason]):::person
     list -->|"user adds one"| download["Code downloads<br/>the PDF"]:::code
     download --> library["Added like<br/>an upload"]:::data
-    library -->|"user asks again"| answer([Answer with pages]):::person
+    library -->|"user asks about it"| answer([Answer with pages]):::person
 
     classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
     classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a

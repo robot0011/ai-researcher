@@ -27,7 +27,7 @@ export const SourceList: React.FC<SourceListProps> = ({ content, citations, pape
         <span className="source-number">{source.number}</span>
         <span className="source-title">{paperTitle(source)}</span>
         {source.section && <span className="source-section">{sectionName(source)}</span>}
-        <span className="source-page">{source.url ? 'arXiv' : pageOf(source)}</span>
+        <span className="source-page">{pageOf(source)}</span>
       </>
     )
     return (

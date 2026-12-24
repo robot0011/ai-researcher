@@ -10,6 +10,7 @@ const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string 
   explore_graph: { label: 'Explored graph', icon: Network },
   read_paper: { label: 'Read', icon: FileText, unit: 'notes' },
   combine_notes: { label: 'Combined', icon: Combine, unit: 'points' },
+  search_web: { label: 'Searched the web', icon: Globe },
   search_arxiv: { label: 'Searched arXiv', icon: Globe },
 }
 

@@ -416,6 +416,12 @@ textarea {
   border-top: 1px solid var(--border-subtle);
 }
 
+.web-note {
+  margin-bottom: 10px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
 .arxiv-offer {
   display: flex;
   flex-wrap: wrap;

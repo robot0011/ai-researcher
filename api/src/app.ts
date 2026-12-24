@@ -10,7 +10,7 @@ import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
 import { RerankError } from './rerank'
 import { deletePaperGraph, readPaperGraph } from './graph'
-import { type LiteratureAnswer, arxivName, suggestPapers } from './literature'
+import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
 import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
@@ -198,7 +198,7 @@ function describeError(error: unknown): { status: number; detail: string } {
 }
 
 /** Sends one JSON object per line and saves the answer to the chat. */
-function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<AutoEvent | LiteratureAnswer>): Response {
+function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<AutoEvent>): Response {
   const stop = new AbortController()
   const signal = AbortSignal.any([request.signal, stop.signal])
   const events = answer(signal)
@@ -263,7 +263,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     {
       body: chatBody,
       detail: {
-        description: 'Chooses quick, agent, compare or gaps for the question and streams the events of `/api/chat/agent`. The first call, `choose_mode`, names the choice. Sends only `needs_papers` when the user has to pick the papers first.',
+        description: 'Chooses quick, agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The first call, `choose_mode`, names the choice. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Sends only `needs_papers` when the user has to pick the papers first.',
       },
     },
   )

@@ -24,9 +24,11 @@ export const MODES: { id: ChatMode; label: string; hint: string }[] = [
   { id: 'quick', label: 'Quick', hint: 'One search in your papers, then an answer.' },
   { id: 'compare', label: 'Compare', hint: 'Reads two to five papers and puts them side by side in a table.' },
   { id: 'gaps', label: 'Gaps', hint: 'Collects what the papers admit is missing, and suggests what to study next.' },
+  { id: 'literature', label: 'Find papers', hint: 'Suggests papers on arXiv that you can add to the library.' },
 ]
 
-export const modeLabel = (mode: string) => MODES.find((m) => m.id === mode)?.label ?? mode
+/** Only Auto chooses to chat, so it has no button. */
+export const modeLabel = (mode: string) => mode === 'chat' ? 'Chat' : MODES.find((m) => m.id === mode)?.label ?? mode
 
 /** The name of the mode that Auto chose, or null when the user chose it. */
 export function autoChoice(steps: AgentStep[]): string | null {

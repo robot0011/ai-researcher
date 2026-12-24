@@ -10,7 +10,8 @@ interface PaperSuggestionsProps {
   libraryName: string
   /** Downloads the paper into the open library. */
   onAdd: (suggestion: Citation) => Promise<void>
-  onAskAgain: () => void
+  /** Missing when there is no question to ask again. */
+  onAskAgain?: () => void
   disabled: boolean
 }
 
@@ -61,7 +62,7 @@ export const PaperSuggestions: React.FC<PaperSuggestionsProps> = ({ suggestions,
           )
         })}
       </ul>
-      {copies.some((copy) => copy?.status === 'indexed') && (
+      {onAskAgain && copies.some((copy) => copy?.status === 'indexed') && (
         <button type="button" className="btn-primary" style={{ marginTop: '12px' }} disabled={disabled} onClick={onAskAgain}>
           <RotateCcw style={{ width: 13, height: 13 }} /> Ask the question again
         </button>

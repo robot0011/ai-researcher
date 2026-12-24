@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper, RunningMode } from './types.ts'
+import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper } from './types.ts'
 import { addFromArxiv, askAgent, askAuto, askQuick, deleteChat, findPapers, listChats, readChat, runTask } from './api.ts'
 import { arxivId } from './literature.ts'
 import { isTask } from './tasks.ts'
@@ -70,7 +70,7 @@ export default function App() {
   })
 
   const chatMutation = useMutation({
-    mutationFn: async ({ text, mode, paperUid, signal }: { text: string; mode: RunningMode; paperUid: string | null; signal: AbortSignal }) => {
+    mutationFn: async ({ text, mode, paperUid, signal }: { text: string; mode: ChatMode; paperUid: string | null; signal: AbortSignal }) => {
       const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
       if (mode === 'literature') return findPapers({ ...shared, paper_uid: null }, signal, setLiveSteps)
       if (isTask(mode)) return runTask({ ...shared, task: mode, paper_uids: pickedPapers }, signal, setLiveSteps)
@@ -145,7 +145,7 @@ export default function App() {
     await Promise.all([refetchLibraries(), refetchPapers()])
   }
 
-  const ask = (text: string, mode: RunningMode, paperUid: string | null) => {
+  const ask = (text: string, mode: ChatMode, paperUid: string | null) => {
     openRef.current = null
     setPickedAnswer(null)
     setMessages((prev) => [

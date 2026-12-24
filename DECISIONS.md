@@ -213,12 +213,40 @@ This document records the key architectural decisions made during the design and
 
 - **Status**: Accepted (December 2026), as a prototype
 - **Context**: When the library has no answer, the user had to leave the app to find a paper. The research agent could search arXiv, but it mixed abstracts of unread papers into answers that otherwise cite pages.
-- **Decision**: A second agent (`api/src/literature.ts`) suggests papers and does not answer. The research agent loses its arXiv tool. The two meet only in the library: one suggests what to add, the other reads it. Code downloads a paper after the user clicks. Only arXiv is searched for now.
+- **Decision**: A second agent (`api/src/literature.ts`) suggests papers and does not answer. The research agent loses its arXiv tool. The two meet only in the library: one suggests what to add, the other reads it. Code downloads a paper after the user clicks. Only arXiv is searched for now. Auto sends requests for new papers to it, and it can be chosen by hand or with the button under an answer.
 - **Consequences**:
   * *Pros*: Every library answer rests on text the app has read. No text from arXiv can start a download. Both agents share one loop, so the limits are the same code.
-  * *Cons*: arXiv matches words, so a paper that uses other terms is missed, and most fields are thin there. Auto cannot start this agent; it needs the button. A question about newer work takes one more click than before.
+  * *Cons*: arXiv matches words, so a paper that uses other terms is missed, and most fields are thin there. Auto sometimes sends a question about the user's own papers here: one of 64 in the last two trial runs.
   * *Measured*: In the last run, all 10 trial questions gave a list with a paper on the topic, for about $0.001 and 6 seconds each. The prompt was adjusted on these same questions and the check only looks at titles, so this shows that it works, not how good it is.
 - **Learned from trials with the real model**:
   * Told to use the language of the question, it wrote four of six English lists in Chinese. The language is now named by a separate small call.
+  * Auto first sent "find where my papers discuss reranking" to arXiv. The prompt now says what counts as the library, which made this rare but did not end it.
   * arXiv ranks a word anywhere in a record like one in the title. Asking for both brought back the main survey on graph neural networks and the original LoRA paper.
   * Counting citations does not show that the library has no answer: the agent often cites what it found instead. With a mark in the reply, the button was right for 48 of 48 answers. Before, it was right for 14 of 24 answers of the research agent.
+
+---
+
+## ADR-020: Greetings Get a Reply Without a Search, but No Facts
+
+- **Status**: Accepted (December 2026)
+- **Context**: Auto sent every message to a search. A greeting would be answered with five passages and a note that the library does not cover it.
+- **Decision**: Auto can choose `chat`: one model call without passages or tools (`api/src/small-talk.ts`). It is a path of the router and not an agent, because it has no steps to choose. It may talk about the app but not state facts, so that every fact still comes with a page. An empty library now goes through the router too.
+- **Consequences**:
+  * *Pros*: A greeting costs about $0.0001. A new user with an empty library is told how to start, and can ask for papers right away.
+  * *Cons*: The router can send a real question here. In trials the reply then asked the user to send it as a question. Each message is read on its own, so "explain that more" gets a request for the full question.
+  * *Measured*: The mode was right for 40 of 40 trial questions and for 26 of 28 kept for the end. The two misses were a request to write code, which went to chat, and a question about "my papers", which went to arXiv.
+- **Learned from trials with the real model**: "Halo" was read as English 12 of 12 times. One example in the prompt fixed it.
+
+---
+
+## ADR-021: Explain a Topic From the Web When the Library Lacks It
+
+- **Status**: Accepted (December 2026), as a prototype
+- **Context**: Someone who asks "what is ROS 2?" without a paper about it was told that the library does not cover it and was offered papers. That is too early: they first want to know what it is.
+- **Decision**: In Auto mode, one web search through OpenRouter gives a short explanation with links, after the library was searched and had no answer. It is marked as not from the user's papers, and a button leads to the literature agent. It is a fixed step and not an agent.
+- **Consequences**:
+  * *Pros*: The explanation can be checked, because code keeps only links that the search returned. Answers from the library do not change, and the evaluation of Quick and Agent does not use the web.
+  * *Cons*: It costs $0.0075, about ten times an answer from the library, and takes 4 to 14 seconds more. The question goes to a search company. A web page is a weaker source than a paper, and its text can try to instruct the model.
+  * *Limits*: The user goes on with a button. Typing "yes" does not work, because the app does not remember the message before.
+  * *Measured*: Four of four trial topics were explained with links, and two of two questions about the library were left alone. This is a check that it works, not a measure of quality.
+- **Alternatives**: Google closed its search API to new customers and ends it on 1 January 2027. DuckDuckGo has no official API for search results. Explaining from the model's memory is free, but nobody could check it.
