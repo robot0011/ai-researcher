@@ -233,7 +233,7 @@ This document records the key architectural decisions made during the design and
 - **Decision**: Auto can choose `chat`: one model call without passages or tools (`api/src/small-talk.ts`). It is a path of the router and not an agent, because it has no steps to choose. It may talk about the app but not state facts, so that every fact still comes with a page. An empty library now goes through the router too.
 - **Consequences**:
   * *Pros*: A greeting costs about $0.0001. A new user with an empty library is told how to start, and can ask for papers right away.
-  * *Cons*: Each message is read on its own, so "explain that more" gets a request for the full question.
+  * *Cons*: A message such as "explain that more" that the memory of the chat cannot complete gets a request for the topic.
   * *Measured*: The mode was right for 40 of 40 trial questions and for 26 of 28 kept for the end. The two misses were a request to write code, which went to chat, and a question about "my papers", which went to arXiv.
 - **Learned from trials with the real model**: "Halo" was read as English 12 of 12 times. One example in the prompt fixed it.
 - **Changed after the first real use**: "versi ros2 terakhir apa hayo?" went to chat because of its playful tone, and the reply asked the user to send the question again. The router now has an example of a playful question. Because a router will be wrong again, chat can also hand a question over: it replies `NEEDS_SEARCH`, and the app goes on with Quick and shows both choices. In the same chat, "hi" after five Indonesian messages got an English reply, so the language of an English message of one or two words now comes from the three messages before it. Code decides when, because the same rule in the prompt of the router made it misread whole sentences. Measured after that: the router was right for 43 or 44 of 45 trial questions in each run, and which ones it missed changed. It sent this same question to chat again, but chat handed it over 4 of 4 times. It also handed over the request to write code, and kept replying to greetings.
@@ -248,6 +248,20 @@ This document records the key architectural decisions made during the design and
 - **Consequences**:
   * *Pros*: The explanation can be checked, because code keeps only links that the search returned. Answers from the library do not change, and the evaluation of Quick and Agent does not use the web.
   * *Cons*: It costs $0.0075, about ten times an answer from the library, and takes 4 to 14 seconds more. The question goes to a search company. A web page is a weaker source than a paper, and its text can try to instruct the model.
-  * *Limits*: The user goes on with a button. Typing "yes" does not work, because the app does not remember the message before.
+  * *Limits*: The user goes on with a button.
   * *Measured*: Four of four trial topics were explained with links, and two of two questions about the library were left alone. This is a check that it works, not a measure of quality.
 - **Alternatives**: Google closed its search API to new customers and ends it on 1 January 2027. DuckDuckGo has no official API for search results. Explaining from the model's memory is free, but nobody could check it.
+
+---
+
+## ADR-022: A Short Memory That Completes the Question, Not the Answer
+
+- **Status**: Accepted (December 2026)
+- **Context**: Every message was read on its own. After "what is ROS 2?", the message "and the newest version?" could not be understood, and the user was asked to type the full question.
+- **Decision**: Before a message is answered, one model call completes it from the last three turns of the chat (`api/src/follow-up.ts`). The completed question then takes the normal way. A completed question is kept with its answer, so the topic survives several short messages in a row.
+- **Consequences**:
+  * *Pros*: Every mode gets the memory without a change to its prompt. The user sees how the message was understood. An old answer cannot become a source, so a mistake in it is not repeated as a fact.
+  * *Cons*: One more model call for each message after the first, about $0.00004. A wrong completion gives an answer to another question.
+  * *Privacy*: The web search gets no word that only an answer about the papers holds. This check is strict and can also stop a harmless question.
+  * *Measured*: 16 of 16 trial messages were right in two runs, after one mistake was fixed in the prompt. The trial set was used for that fix, so this shows that it works and not how often it fails.
+- **Alternatives**: Giving the whole chat to the model that answers is simpler, but it could then answer from its own earlier words, without a page. A long memory over several chats is not needed for questions about papers.

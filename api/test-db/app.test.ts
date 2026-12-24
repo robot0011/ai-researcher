@@ -31,6 +31,7 @@ let placementFails = false
 let webIsDown = false
 const webSearches: string[] = []
 let placedWith = ''
+let completed: string | null = null
 let searchPlan: object = { kind: 'text', links: [] }
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
@@ -71,6 +72,10 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
   }
   const system: string = body.messages[0].content
+  if (/the key "question"/.test(system)) {
+    const question = completed ?? body.messages[1].content.split('Last message: ')[1]
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ question }) } }], usage: { cost: 0.0002 } })
+  }
   if (/"mode": /.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
   }
@@ -167,7 +172,9 @@ const traceOf = async (root: string) => {
       const all = spans.filter((s) => s.spanContext().traceId === top.spanContext().traceId)
       const read = (s: (typeof all)[number], key: string) => s.attributes[`langfuse.observation.${key}`] as string | undefined
       const parent = (s: (typeof all)[number]) => all.find((p) => p.spanContext().spanId === s.parentSpanContext?.spanId)?.name
-      return { all, top, read, tree: all.map((s) => [s.name, read(s, 'type'), parent(s)]), sent: JSON.stringify(all.map((s) => [s.name, s.attributes, s.status])) }
+      // Children end first, so a trace without the parent of one of them is still arriving.
+      const complete = all.every((s) => !s.parentSpanContext || parent(s))
+      if (complete) return { all, top, read, tree: all.map((s) => [s.name, read(s, 'type'), parent(s)]), sent: JSON.stringify(all.map((s) => [s.name, s.attributes, s.status])) }
     }
     await Bun.sleep(50)
   }
@@ -646,6 +653,55 @@ test('keeps every chat with its sources, and deletes it with the chat or the lib
   expect((await call('DELETE', `/api/chats/${newer.chat_uid}`)).status).toBe(404)
   await call('DELETE', `/api/libraries/${library}`)
   expect((await call('GET', `/api/chats/${first.chat_uid}`)).status).toBe(404)
+})
+
+test('completes a follow-up from the chat in every mode, shows it, and saves what the user typed', async () => {
+  const library = (await call('POST', '/api/libraries', { name: 'Memory' })).body.library_uid
+  await settled((await upload(makePdf(['Cats like boxes']), library)).body.paper_uid)
+  const post = (path: string, message: string, chat_uid?: string, library_uid = library) =>
+    app.handle(new Request(`http://localhost/api/chat/${path}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid, chat_uid }),
+    }))
+  const ask = async (...args: Parameters<typeof post>) => (await (await post(...args)).text()).trim().split('\n').map((line) => JSON.parse(line))
+  const shown = [
+    { type: 'calls', calls: [{ id: 'chat', tool: 'read_chat', input: 'What do cats like?' }] },
+    { type: 'results', results: [{ id: 'chat', found: 1, added: 1 }] },
+  ]
+
+  completed = 'What do cats like?'
+  route = { mode: 'quick' }
+  const first = await ask('auto', 'Tell me about cats')
+  const chat: string = first.at(-1).chat_uid
+  expect(first[0].calls[0].tool).toBe('choose_mode')
+
+  traces.reset()
+  const auto = await ask('auto', 'and what do they like?', chat)
+  expect(auto.slice(0, 2)).toEqual(shown)
+  expect(auto[2].calls[0].tool).toBe('choose_mode')
+  expect(auto.at(-1).cost - first.at(-1).cost).toBeCloseTo(0.0002)
+  expect(lastPrompt).toContain('What do cats like?')
+  expect((await traceOf('complete-question')).sent).not.toContain('Tell me about cats')
+  expect((await ask('agent', 'and that?', chat)).slice(0, 2)).toEqual(shown)
+  expect((await ask('literature', 'papers on that?', chat)).slice(0, 2)).toEqual(shown)
+  const quick = await (await post('message', 'and?', chat)).json() as any
+  expect(quick.steps).toEqual([{ ...shown[0]!.calls![0], found: 1, added: 1 }])
+
+  const { body: saved } = await call('GET', `/api/chats/${chat}`)
+  expect(saved.messages.filter((m: any) => m.role === 'user').map((m: any) => m.content))
+    .toEqual(['Tell me about cats', 'and what do they like?', 'and that?', 'papers on that?', 'and?'])
+  expect(saved.messages[3].steps[0]).toMatchObject({ tool: 'read_chat', input: 'What do cats like?' })
+
+  // The web gets a completed question, but not one that holds words from the papers. A chat of another library is not read.
+  quickReply = 'Not here.\nNOT_IN_LIBRARY'
+  completed = 'Who sells cats?'
+  expect((await ask('auto', 'who sells them?', chat)).at(-1)).toMatchObject({ kind: 'web' })
+  expect(webSearches.at(-1)).toBe('Who sells cats?')
+  completed = 'Who can sleep?'
+  expect((await ask('auto', 'who can?', chat)).at(-1)).toMatchObject({ content: 'Not here.', missing: true })
+  quickReply = 'Cats sleep [1].'
+  expect((await ask('auto', 'and that?', chat, 'lib_default'))[0].calls[0].tool).toBe('choose_mode')
+  completed = null
+  await call('DELETE', `/api/libraries/${library}`)
 })
 
 test('compares papers of one library, keeps the answer in the chat, and sends no notes to Langfuse', async () => {

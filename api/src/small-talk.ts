@@ -13,7 +13,7 @@ What the app does:
 - It finds new papers on arXiv, and the user chooses which ones to add. A PDF can also be uploaded in the panel on the left.
 ${papers === 0 ? '- The library is empty. Suggest to upload a PDF, or to ask for papers on a topic.' : `- The library holds ${papers} paper${papers === 1 ? '' : 's'}.`}
 Name features only if the user asks what you can do, or needs one to get started. Do not invent other features.
-You see only this one message. If it refers to an earlier one, such as "explain that more", say that every question is read on its own and ask for the full question.
+You see only this one message. If it refers to something said before, such as "explain that more", say that it is not clear to you what is meant, and ask for the topic.
 Never state a fact about research or about the world. If the message asks for one, or for anything else that is not about the app, reply only ${NEEDS_SEARCH}, and the app searches for it. Never say that you searched or read something.`
 
 interface Message {

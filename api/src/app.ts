@@ -9,6 +9,7 @@ import { type StoredAnswer, deleteChat, listChats, readChat, saveTurn } from './
 import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
 import { RerankError } from './rerank'
+import { type CompleteQuestion, chatStep, readInChat } from './follow-up'
 import { deletePaperGraph, readPaperGraph } from './graph'
 import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
@@ -197,6 +198,19 @@ function describeError(error: unknown): { status: number; detail: string } {
   return { status: 500, detail: 'Internal server error' }
 }
 
+const readMessage = (body: ChatTurn, signal?: AbortSignal) => readInChat(body.message, { chatUid: body.chat_uid, libraryUid: body.library_uid }, signal)
+
+/** Completes a follow-up such as "and the newest version?" from the chat, shows how it was understood, and then answers it. */
+async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read: CompleteQuestion) => AsyncGenerator<AutoEvent>): AsyncGenerator<AutoEvent> {
+  const read = await readMessage(body, signal)
+  if (read.changed) {
+    const step = chatStep(read.question)
+    yield { type: 'calls', calls: [step] }
+    yield { type: 'results', results: [{ id: step.id, found: 1, added: 1 }] }
+  }
+  for await (const event of answer(read)) yield event.type === 'answer' ? { ...event, cost: event.cost + read.cost } : event
+}
+
 /** Sends one JSON object per line and saves the answer to the chat. */
 function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<AutoEvent>): Response {
   const stop = new AbortController()
@@ -239,7 +253,8 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
   .post(
     '/message',
     async ({ body }) => {
-      const { content, sources, graph, missing } = await answerQuestion(body.message, {
+      const read = await readMessage(body)
+      const { content, sources, graph, missing } = await answerQuestion(read.question, {
         libraryUid: body.library_uid,
         paperUid: body.paper_uid,
       })
@@ -249,6 +264,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
         citations: numberSources(sources).map(citationJson),
         subgraph: graph,
         missing,
+        ...(read.changed && { steps: [{ ...chatStep(read.question), found: 1, added: 1 }] }),
         created_at: new Date().toISOString(),
       })
     },
@@ -258,12 +274,12 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/auto',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamEvents(body, request, (signal) => answerAutomatically(body.message, scope, { signal, chatUid: body.chat_uid }))
+      return streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb })))
     },
     {
       body: chatBody,
       detail: {
-        description: 'Chooses quick, agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The first call, `choose_mode`, names the choice. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Sends only `needs_papers` when the user has to pick the papers first.',
+        description: 'Chooses quick, agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Sends only `needs_papers` when the user has to pick the papers first.',
       },
     },
   )
@@ -271,7 +287,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/agent',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamEvents(body, request, (signal) => answerWithAgent(body.message, scope, { signal }))
+      return streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => answerWithAgent(read.question, scope, { signal })))
     },
     {
       body: chatBody,
@@ -282,7 +298,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
   )
   .post(
     '/literature',
-    ({ body, request }) => streamEvents(body, request, (signal) => suggestPapers(body.message, { libraryUid: body.library_uid }, { signal })),
+    ({ body, request }) => streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => suggestPapers(read.question, { libraryUid: body.library_uid }, { signal }))),
     {
       body: chatBody,
       detail: {

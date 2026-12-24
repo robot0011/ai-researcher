@@ -1,12 +1,13 @@
 import React from 'react'
 import { AgentStep } from '../types.ts'
 import { modeLabel } from '../tasks.ts'
-import { BookOpen, Combine, FileText, Globe, Loader2, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
+import { BookOpen, Combine, FileText, Globe, Loader2, MessagesSquare, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
 
 const PLANS: Record<string, string> = { text: 'the text', list: 'the graph and the text', chain: 'the graph and the text' }
-const CHOICES: Record<string, (input: string) => string | undefined> = { choose_mode: modeLabel, plan_search: (input) => PLANS[input] }
+const CHOICES: Record<string, (input: string) => string | undefined> = { read_chat: (input) => input, choose_mode: modeLabel, plan_search: (input) => PLANS[input] }
 
 const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string }> = {
+  read_chat: { label: 'Understood as', icon: MessagesSquare },
   choose_mode: { label: 'Auto chose', icon: Route },
   plan_search: { label: 'Looks up in', icon: Route },
   search_papers: { label: 'Searched papers', icon: BookOpen },

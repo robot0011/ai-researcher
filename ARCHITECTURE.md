@@ -26,7 +26,8 @@ In Auto mode a router reads the message and hands it to one of five paths. Three
 
 ```mermaid
 flowchart TD
-    question([Question]):::person --> router["<b>Router</b><br/>picks the mode<br/>and the papers"]:::model
+    question([Question]):::person --> memory["<b>Short memory</b><br/>completes a follow-up<br/>from the chat"]:::model
+    memory --> router["<b>Router</b><br/>picks the mode<br/>and the papers"]:::model
 
     router -->|"one fact"| quick
     router -->|"several parts"| research
@@ -87,6 +88,7 @@ Purple is a language model, green is search, grey is code and orange is what the
 
 | Role | What the model decides | What code decides | File |
 |---|---|---|---|
+| Short memory | The full question behind a follow-up | Which turns it sees. The user sees the completed question, and words from the papers never go to the web | `follow-up.ts` |
 | Router | The mode, which papers the question names, and the language of Quick, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
 | Answer writer | The words of the answer | Which passages it sees. It has no tools and cannot search | `answer-writer.ts` |
 | Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
@@ -249,7 +251,11 @@ A reader sees about twenty passages of its paper and returns notes with passage 
 
 ## Chats
 
-Every answered question is saved in Postgres with its sources (`chats.ts`). The model that answers does not get earlier questions of the chat. Only the language of a one or two word English message, such as "hi", comes from the last three (`chooseRoute`).
+Every answered question is saved in Postgres with its sources (`chats.ts`).
+
+The app has a short memory (`follow-up.ts`). Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
+
+Earlier answers only explain what the user means. They are never a source, so every claim still has a page or a link. There is no long memory: a new chat knows nothing of older chats. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
 
 ## Graph
 
