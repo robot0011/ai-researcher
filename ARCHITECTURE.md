@@ -22,7 +22,7 @@ This is the development setup. In the Docker image there is no Vite: the API als
 
 ## The agents
 
-In Auto mode an orchestrator reads the question and hands it to one of three ways of answering. Choosing a mode by hand skips the orchestrator.
+In Auto mode an orchestrator reads the question and hands it to one of three ways of answering. Choosing a mode by hand skips the orchestrator. When the library has no answer, a separate literature agent can look for papers on arXiv.
 
 ```mermaid
 flowchart TD
@@ -52,13 +52,22 @@ flowchart TD
         combiner --> table["Code writes the<br/>table, lists and<br/>source numbers"]:::code
     end
 
+    subgraph literature [Find papers on arXiv]
+        direction TB
+        scout["<b>Literature agent</b><br/>suggests papers,<br/>never answers"]:::model <-->|"up to 3 searches"| arxiv["arXiv<br/>titles and abstracts"]:::data
+    end
+
     quick --> answer([Answer with sources]):::person
     research --> answer
     team --> answer
+    answer -->|"not in the library,<br/>user clicks the button"| literature
+    literature --> suggestions([Up to 5 papers<br/>with reasons]):::person
+    suggestions -->|"user adds one"| library["Paper joins the library,<br/>ready to ask again"]:::code
 
     style quick fill:none,stroke:#94a3b8
     style research fill:none,stroke:#94a3b8
     style team fill:none,stroke:#94a3b8
+    style literature fill:none,stroke:#94a3b8
     classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
     classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
     classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
