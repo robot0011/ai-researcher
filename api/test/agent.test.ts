@@ -61,7 +61,7 @@ test('the first search runs before the model is asked, and counts as a round', a
   const queries: string[] = []
   const { callModel, seen } = script(ask('own words'))
   const { answer, events } = await collect({
-    callModel, limits: { rounds: 2, cost: 1 }, firstCall: { name: 'search', args: { query: 'Q?' } },
+    callModel, limits: { rounds: 2, cost: 1 }, firstCalls: [{ name: 'search', args: { query: 'Q?' } }],
     tools: [search(async ({ query }) => { queries.push(query); return { sources: [source(query)] } })],
   })
   expect(queries).toEqual(['Q?', 'own words'])
@@ -69,6 +69,17 @@ test('the first search runs before the model is asked, and counts as a round', a
   expect(events[0]).toMatchObject({ type: 'calls', calls: [{ tool: 'search', input: 'Q?' }] })
   expect(events.map((e) => e.type)).toEqual(['calls', 'results', 'calls', 'results', 'answer'])
   expect(answer.stopped).toBe('rounds')
+})
+
+test('several first calls run together in one round', async () => {
+  const { callModel, seen } = script(new AIMessage('Done [2].'))
+  const { answer, events } = await collect({
+    callModel, firstCalls: ['a', 'b'].map((query) => ({ name: 'search', args: { query } })),
+    tools: [search(async ({ query }) => ({ sources: [source(query)] }))],
+  })
+  expect(events[0]).toMatchObject({ type: 'calls', calls: [{ input: 'a' }, { input: 'b' }] })
+  expect(seen).toHaveLength(1)
+  expect(answer.sources.map((s) => s.id)).toEqual(['b'])
 })
 
 test('stops searching once the cost limit is passed', async () => {

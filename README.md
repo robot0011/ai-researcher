@@ -52,24 +52,31 @@ What these numbers do not show:
 - The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. So searching several times helped, and the graph has not been shown to help.
 - The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
 
-### Plain RAG, an agent, and an agent with a graph
+### When does the graph help?
 
-These questions need several papers: "which papers test on TriviaQA?", or a fact that is only found through another paper. Each row is the same 17 answers to 11 questions (December 2026).
+Two kinds of question were compared, and which kind a question is was fixed before any answer (December 2026).
+
+**The answer is spread over papers**, such as "which papers test on TriviaQA?", or is only found through another paper. The same 14 answers to 11 questions:
+
+| | Plain RAG | Agent without graph | Agent with graph | Agent that chooses |
+|---|---|---|---|---|
+| Correct | 6 of 14 | 11 of 14 | **14 of 14** | **14 of 14** |
+| Cites all the expected evidence | 1 of 13 | 2 of 13 | 4 of 13 | **7 of 13** |
+| Cost per answer | **$0.0012** | $0.0025 | $0.0016 | $0.0016 |
+
+**The answer stands in one place**, such as a number or a setting. 30 questions, each asked once, with an earlier version of the agents:
 
 | | Plain RAG | Agent without graph | Agent with graph |
 |---|---|---|---|
-| Correct | 7 of 17 | **14 of 17** | 13 of 17 |
-| Partly correct | 6 | 3 | 4 |
-| Wrong | 4 | **0** | **0** |
-| Cites all the expected evidence | 1 of 16 | 3 of 16 | **6 of 16** |
-| Cost per answer | **$0.0013** | $0.0021 | $0.0017 |
-| Median time | **9 s** | 13 s | 12 s |
+| Correct | 29 of 30 | 29 of 30 | 29 of 30 |
+| Cost per answer | $0.00045 | **$0.00035** | $0.00041 |
 
-Searching in several steps is what helped: both agents were right about twice as often as plain RAG. **The graph did not make answers more correct.** It came with more complete citations and a lower cost, but 17 answers are too few to be sure of either.
+So the graph helped when the answer was spread out, and added nothing when it was not. The last column of the first table is an agent that decides this itself: a small model call names the kind of question, and code then opens the graph or leaves it out. It chose as expected for 58 of 61 questions.
 
-- The graph was improved with these same questions, so this test leans in its favour. A separate set of 17 questions is kept for one last measurement and has not been run.
-- The run stopped at its cost limit: six questions were asked twice and five once. A second answer to one question is not independent of the first.
-- Plain RAG reads 5 passages and an agent reads more. Plain RAG with 20 passages is built but not measured, so part of the difference may come from reading more.
+- The graph and its tools were improved with these same 11 questions, so the first table leans in their favour. In the round before, the agents with and without the graph were level (13 and 14 of 17). A separate set of 17 questions is kept for one last measurement and has not been run.
+- 14 answers are few, and three questions were asked twice. The run stopped at its cost limit.
+- Choosing has not made answers more correct than always offering the graph. It cited more of the evidence. It is not switched on in the app, because it has not been measured on questions with an answer in one place.
+- Plain RAG reads 5 passages and an agent reads more. Plain RAG with 20 passages is built but not measured.
 
 ## Prompt injection
 

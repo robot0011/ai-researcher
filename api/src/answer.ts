@@ -10,6 +10,7 @@ import { LLMError, generate } from './llm'
 import { type PaperTask, TASKS, type TaskPaper, runPaperTask } from './paper-tasks'
 import { chunkUid } from './papers'
 import { chooseRoute, isPaperTask, papersForTask } from './route'
+import { planSearch } from './search-plan'
 import { type SearchScope, type Source, findPassages, listPapers, searchChunks } from './search'
 import { type ChatReply, replyToChat } from './small-talk'
 import { MAX_QUERY, createTools } from './tools'
@@ -59,10 +60,13 @@ type AnswerEvent = Exclude<AgentEvent, { type: 'answer' }> | AgentAnswer
 export type AnswerEvents = AsyncGenerator<AnswerEvent>
 export type AutoEvent = AnswerEvent | LiteratureAnswer | ChatReply | WebAnswer | NeedsPapers
 
+/** 'choose' lets a small model call decide if the question needs the graph, and which links to open first. */
+type UseGraph = boolean | 'choose'
+
 export const answerWithAgent = (
   question: string,
   scope: SearchScope,
-  { signal, graph = true }: { signal?: AbortSignal; graph?: boolean } = {},
+  { signal, graph = true }: { signal?: AbortSignal; graph?: UseGraph } = {},
 ): AnswerEvents =>
   observeAgent('run-research-agent', { input: question, metadata: { ...scope, graph } }, signal, async function* (agent) {
     for await (const event of streamAgent(question, scope, graph, signal)) {
@@ -188,24 +192,36 @@ async function* chatEvents(message: string, language: string, papers: number, si
 
 export const numberSources = (sources: Source[]) => sources.map(({ uid, ...source }, i) => ({ ...source, id: uid, number: i + 1 }))
 
-async function* streamAgent(question: string, scope: SearchScope, useGraph: boolean, signal?: AbortSignal): AnswerEvents {
+const PLAN_STEP = 'plan'
+
+async function* streamAgent(question: string, scope: SearchScope, useGraph: UseGraph, signal?: AbortSignal): AnswerEvents {
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   if (papers.length === 0) {
     yield { type: 'answer', content: EMPTY_LIBRARY, sources: [], cost: 0, stopped: null, missing: true, graph: { nodes: [], edges: [] } }
     return
   }
+  const plan = useGraph === 'choose'
+    ? await planSearch({ question, generate: (system, user) => generate('plan-search', system, user, { json: true, signal }) })
+    : null
+  if (plan) {
+    yield { type: 'calls', calls: [{ id: PLAN_STEP, tool: 'plan_search', input: plan.kind }] }
+    yield { type: 'results', results: [{ id: PLAN_STEP, found: 1, added: 1 }] }
+  }
   const run = runAgent({
     question,
     paperTitles: papers.slice(0, 50).map((p) => p.title),
-    tools: createTools(scope, { graph: useGraph }),
+    tools: createTools(scope, { graph: plan ? plan.kind !== 'text' : useGraph === true }),
     callModel,
     // The model tends to search for its own keywords, which can miss what the question itself finds.
-    firstCall: { name: 'search_papers', args: { query: question.slice(0, MAX_QUERY) } },
+    firstCalls: [
+      { name: 'search_papers', args: { query: question.slice(0, MAX_QUERY) } },
+      ...(plan?.links ?? []).map((link) => ({ name: 'follow_links', args: link })),
+    ],
     limits: { rounds: env.agentMaxRounds, cost: env.agentMaxCostUsd },
     signal,
   })
   for await (const event of run) {
     if (event.type !== 'answer') yield event
-    else yield { ...event, graph: await readEvidenceGraph(event.sources.filter((s) => s.paperUid).map((s) => s.id)) }
+    else yield { ...event, cost: event.cost + (plan?.cost ?? 0), graph: await readEvidenceGraph(event.sources.filter((s) => s.paperUid).map((s) => s.id)) }
   }
 }
