@@ -31,6 +31,7 @@ let placementFails = false
 let webIsDown = false
 const webSearches: string[] = []
 let placedWith = ''
+let searchPlan: object = { kind: 'text', links: [] }
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
     if (qdrantIsDown) throw new TypeError('Unable to connect')
@@ -72,6 +73,9 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   const system: string = body.messages[0].content
   if (/"mode": /.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
+  }
+  if (/"kind" and "links"/.test(system)) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify(searchPlan) } }], usage: { cost: 0.0005 } })
   }
   if (/Reply with only JSON: {"language"/.test(system)) {
     lastNaming = body.messages.at(-1).content
@@ -459,6 +463,29 @@ test('explore_graph covers the members of a family', async () => {
   await remove()
 })
 
+test('an agent that chooses opens the graph only when the plan says so', async () => {
+  const { answerWithAgent } = await import('../src/answer')
+  const { library, remove } = await inLibrary('Chooses', ['Searcher uses BM25'])
+  const run = async (plan: object) => {
+    searchPlan = plan
+    graphCall = ['explore_graph', { topic: 'Searcher' }]
+    const events = await Array.fromAsync(answerWithAgent('Which papers use BM25?', { libraryUid: library }, { graph: 'choose' }))
+    const calls = events.flatMap((e) => (e.type === 'calls' ? e.calls : []))
+    const results = events.flatMap((e) => (e.type === 'results' ? e.results : []))
+    return calls.map(({ id, tool, input }) => ({ tool, input, ...results.find((r) => r.id === id) }))
+  }
+  traces.reset()
+  const list = await run({ kind: 'list', links: [{ name: 'BM25', relation: 'USES' }] })
+  expect(list.slice(0, 3)).toMatchObject([{ tool: 'plan_search', input: 'list' }, { tool: 'search_papers', found: 1 }, { tool: 'follow_links', found: 1 }])
+  // The trace of an earlier test can still arrive here, so this looks for the one with a plan.
+  expect((await traceOf('plan-search')).tree).toContainEqual(['plan-search', 'generation', 'run-research-agent'])
+
+  const text = await run({ kind: 'text', links: [] })
+  expect(text.map((c) => c.tool)).not.toContain('follow_links')
+  expect(text.find((c) => c.tool === 'explore_graph')!.error).toContain('There is no tool')
+  await remove()
+})
+
 test('follow_links shows what is connected to a name, each with a passage that names it', async () => {
   const hidden = await inLibrary('Hidden links', ['Secret uses BM25'])
   const { library, remove } = await inLibrary('Links',
@@ -580,7 +607,7 @@ test('the agent streams its steps and cites only sources it found in the library
   expect(read(steps[0]!, 'output')).toContain('search_papers')
   expect(JSON.parse(read(steps[1]!, 'cost_details')!)).toEqual({ total: 0.001 })
   const toolMessages = JSON.parse(read(steps[1]!, 'input')!).filter((m: any) => m.role === 'tool')
-  expect(toolMessages.map((m: any) => m.tool_call_id)).toEqual(['first', 'a', 'b'])
+  expect(toolMessages.map((m: any) => m.tool_call_id)).toEqual(['first-0', 'a', 'b'])
   expect(sent).not.toContain('Cats sleep all day')
   expect(sent).toContain('[text not sent]')
   expect(sent).toContain('Findings in these passages: [not sent]')

@@ -312,6 +312,44 @@ Panggilan baru, `list-setup`, membaca seluruh paper dan menyebut dataset, retrie
 - Biayanya $0,089, lewat dari batas $0,08, karena penghenti biaya tidak menghitung jawaban yang masih berjalan. Sekarang dihitung.
 - RAG 20 passage sudah dibuat tetapi belum diukur. Soal ujian (`graph-final`) belum dijalankan.
 
+### Agent yang memilih kapan memakai graph (24 Desember 2026)
+
+Satu panggilan kecil (`plan-search`) menyebut jenis soalnya: `text`, `list` atau `chain`. Untuk `text`, agent tidak diberi alat graph. Untuk yang lain, kode membuka hubungan yang disebut bersama pencarian pertama.
+
+Hasil 14 jawaban yang sama dari soal latihan, dinilai AI tanpa tahu pesertanya:
+
+| | RAG 5 passage | Agent tanpa graph | Graph agent | Agent yang memilih |
+|---|---|---|---|---|
+| Benar | 6 | 11 | 14 | 14 |
+| Mengutip semua bukti | 1/13 | 2/13 | 4/13 | 7/13 |
+| Biaya per jawaban | $0,0012 | $0,0025 | $0,0016 | $0,0016 |
+| Waktu tengah | 9 d | 7 d | 6 d | 10 d |
+
+- Pilihannya sesuai untuk 58 dari 61 soal, dengan petunjuk pertama. Petunjuk itu tidak disetel lagi.
+- Semua agent mendapat satu instruksi baru: angka yang dikutip dari paper lain tidak membuat paper itu masuk daftar. Kesalahan REALM dari putaran sebelumnya tidak muncul lagi.
+- Pemilih **belum terbukti** lebih benar daripada graph agent biasa. Yang naik hanya kelengkapan bukti.
+- Untuk soal satu fakta, hasil lama menunjukkan 29 dari 30 dengan atau tanpa graph. Tanpa graph lebih murah $0,00006 per jawaban, dan pemilih memakai hampir semuanya ($0,00005). Jadi memilih tidak menghemat di sana.
+- Satu jawaban pemilih menaruh Toolformer di daftar GSM8K sambil menulis bahwa angkanya tidak ada. Penilai menganggapnya benar. Jawaban serupa di putaran sebelumnya dinilai sebagian.
+- Biayanya $0,091. Soal ujian belum dijalankan, dan tes `injection.ts` belum diulang setelah petunjuk agent berubah.
+
+### Hasil ujian (24 Desember 2026)
+
+17 soal `EVAL_SET=graph-final`, dijalankan sekali pada commit `1a2aaba`, biaya $0,118.
+
+| | RAG 5 passage | Agent tanpa graph | Graph agent | Agent yang memilih |
+|---|---|---|---|---|
+| Benar, nilai asli | 5 | 11 | 15 | 13 |
+| Benar, setelah diperiksa | 5 | 12 | 14 | 12 |
+| Mengutip semua bukti | 1/16 | 4/16 | 5/16 | 3/16 |
+| Biaya per jawaban | $0,0015 | $0,0020 | $0,0018 | $0,0016 |
+
+- Yang diperiksa enam soal yang membedakan para agent. `chain-06` dikoreksi: soalnya menanyakan ukuran data di paper GraphRAG, tetapi graph agent dan agent pemilih memberi ukuran dari paper LightRAG. Agent tanpa graph menyebut angka yang tepat.
+- Setelah koreksi, graph agent menang di empat soal dan kalah di dua melawan agent tanpa graph. Itu bisa kebetulan. Salah satu kemenangannya (`chain-12`) didapat tanpa membuka alat graph.
+- Syarat untuk pemilih, yaitu minimal sama benarnya dengan lawan terbaik, **tidak terpenuhi**. Karena itu ia tidak dinyalakan di app.
+- Kesalahan pemilih: berhenti setelah satu hubungan (`chain-11`), dan memasukkan Self-RAG ke penguji Natural Questions (`wide-09`).
+- Satu jawaban graph agent berbahasa Mandarin untuk soal berbahasa Indonesia (`chain-09`).
+- Soal ini sudah dibaca, jadi tidak bisa dipakai lagi sebagai ujian.
+
 ## File yang berubah
 
 | File | Perubahan |

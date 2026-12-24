@@ -26,7 +26,7 @@ const MAX_COST = Number(process.env.MAX_COST ?? 0.15)
 const questions = await loadQuestions()
 // Quick is plain RAG. The agent without the graph shows what the graph itself adds.
 // With 20 passages it reads as much as an agent does, so it cannot lose only because it saw less.
-const ALL_MODES: Mode[] = ['quick', 'quick with 20 passages', 'agent', 'agent without graph']
+const ALL_MODES: Mode[] = ['quick', 'quick with 20 passages', 'agent', 'agent that chooses', 'agent without graph']
 const chosen = process.argv.slice(2)
 const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
 if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
@@ -80,7 +80,7 @@ async function quickWith20(question: string): Promise<Reply> {
   return { content, sources: matches.filter((_, i) => cited.has(i + 1)) }
 }
 
-async function agent(question: string, graph: boolean): Promise<Reply> {
+async function agent(question: string, graph: boolean | 'choose'): Promise<Reply> {
   const begin = performance.now()
   const now = () => (performance.now() - begin) / 1000
   const steps: Step[] = []
@@ -105,6 +105,7 @@ const modes: Record<Mode, (question: string) => Promise<Reply>> = {
   quick,
   'quick with 20 passages': quickWith20,
   agent: (q) => agent(q, true),
+  'agent that chooses': (q) => agent(q, 'choose'),
   'agent without graph': (q) => agent(q, false),
 }
 

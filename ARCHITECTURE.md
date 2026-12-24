@@ -149,6 +149,8 @@ flowchart LR
 | `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
 | `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |
 
+**When it uses the graph.** The graph tools are always there, and the model decides when to call them. `search-plan.ts` lets a separate model call decide that first. It was measured, was no better, and the app does not use it. See "Does the graph help?" in the [README](README.md).
+
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 
 **Failures.** A failing model or database ends the run with an error.
@@ -259,6 +261,6 @@ Every answered question is saved in Postgres with its sources (`chats.ts`). The 
 (Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON]->(Entity)
 ```
 
-`ontology.ts` holds the semantic model: an entity is a method, model, task, dataset or concept, and each relation is allowed only between certain kinds. Different names for one thing get one entity. Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper.
+`ontology.ts` holds the semantic model: an entity is a method, model, task, dataset or concept, and each relation is allowed only between certain kinds. Different names for one thing get one entity. Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper. A relation from the list of what the experiments used also stores the passage it was read in, so `follow_links` can cite the right page. For the others, `follow_links` looks for a passage that names both ends, and leaves the link out if there is none.
 
 From a passage, the graph reaches another through an entity both findings share, or through two methods of one family. Sharing something rare counts more than sharing something common.

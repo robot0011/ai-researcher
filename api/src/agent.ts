@@ -58,8 +58,8 @@ export interface AgentOptions {
   limits: { rounds: number; cost: number }
   /** Replaces the instructions for answering from the library. */
   prompts?: { system: string; finish: string }
-  /** Runs before the model is asked anything, and counts as a round. */
-  firstCall?: { name: string; args: Record<string, unknown> }
+  /** Run together before the model is asked anything, and count as one round. */
+  firstCalls?: { name: string; args: Record<string, unknown> }[]
   signal?: AbortSignal
 }
 
@@ -81,6 +81,7 @@ const SYSTEM_PROMPT = `You are a research assistant. You answer questions about 
 - For a question with several parts, or one that compares papers, search for each part separately.
 - If a search does not help, try other words or another tool once or twice, then stop.
 - You can search only this library. If the user asks for papers outside it, say that the button "Find papers on arXiv" under your answer does that.
+- A paper belongs in a list only if a source shows that its own method or experiments fit. A number that it quotes from another paper, or a method that it only compares with, says nothing about where that came from. Leave out what you could not confirm.
 - Answer in the language of the question, briefly, and put source numbers after each claim, like [2].
 - If the sources do not contain the answer, say so plainly and do not guess.
 ${MISSING_RULE}
@@ -107,7 +108,7 @@ export function describeSource(s: NumberedSource): string {
 const describeCalls = (calls: NonNullable<AIMessage['tool_calls']>) =>
   calls.map((c, i) => ({ id: c.id ?? String(i), tool: c.name, input: Object.values(c.args).filter(Boolean).join(', ').slice(0, 200) }))
 
-export async function* runAgent({ question, paperTitles, tools, callModel, limits, prompts = { system: SYSTEM_PROMPT, finish: FINISH_PROMPT }, firstCall, signal }: AgentOptions): AsyncGenerator<AgentEvent> {
+export async function* runAgent({ question, paperTitles, tools, callModel, limits, prompts = { system: SYSTEM_PROMPT, finish: FINISH_PROMPT }, firstCalls = [], signal }: AgentOptions): AsyncGenerator<AgentEvent> {
   const limitReached = (state: typeof State.State) =>
     state.rounds >= limits.rounds ? 'rounds' as const : state.cost >= limits.cost ? 'cost' as const : null
 
@@ -171,7 +172,7 @@ export async function* runAgent({ question, paperTitles, tools, callModel, limit
     return { messages, sources: added, results, rounds: 1 }
   }
 
-  const first = firstCall && new AIMessage({ content: '', tool_calls: [{ id: 'first', ...firstCall }] })
+  const first = firstCalls.length > 0 && new AIMessage({ content: '', tool_calls: firstCalls.map((call, i) => ({ id: `first-${i}`, ...call })) })
   const graph = new StateGraph(State)
     .addNode('agent', agent)
     .addNode('tools', useTools)
