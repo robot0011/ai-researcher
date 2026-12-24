@@ -8,7 +8,7 @@ Elysia on Bun (8001)
       |-- Qdrant (6333)                vector search over the passages
       |-- Neo4j (7687)                 findings, concepts, datasets, metrics
       |-- OpenRouter                   embeddings, reranker and language model
-      `-- arXiv API                    papers outside the library, agent only
+      `-- arXiv API                    papers outside the library, literature agent only
 ```
 
 This is the development setup. In the Docker image there is no Vite: the API also serves the built frontend, on port 8080.
@@ -29,7 +29,7 @@ flowchart TD
     question([Question]):::person --> router["<b>Orchestrator</b><br/>picks the mode<br/>and the papers"]:::model
 
     router -->|"one fact"| quick
-    router -->|"several parts, or arXiv"| research
+    router -->|"several parts"| research
     router -->|"compare, or find gaps"| team
 
     subgraph quick [Quick]
@@ -39,7 +39,7 @@ flowchart TD
 
     subgraph research [Agent]
         direction TB
-        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>explore_graph<br/>search_arxiv"]:::data
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>explore_graph"]:::data
     end
 
     subgraph team [Compare and Gaps]
@@ -75,8 +75,9 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
 | Paper reader | Notes about one paper | A note without a real passage is dropped. Five readers run at a time | `paper-tasks.ts` |
 | Combiner | Which notes belong together | The table and the source numbers | `paper-tasks.ts` |
+| Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 5 papers. Only the user adds one | `literature.ts` |
 
-Only the research agent chooses its own steps. The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
+Only the research agent and the literature agent choose their own steps. The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
 
 ## Answering a question: Quick
 
@@ -136,19 +137,41 @@ flowchart LR
 |---|---|
 | `search_papers` | The same search as Quick, for facts and methods |
 | `explore_graph` | Findings about one concept or dataset across papers, with their metrics |
-| `search_arxiv` | Titles and abstracts of papers outside the library |
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 
-**Failures.** The agent works around arXiv being down and shows it as a failed step. A failing model or database ends the run with an error.
+**Failures.** A failing model or database ends the run with an error.
 
 **Prompt injection.** The prompt tells the model that sources are data, but the code does not rely on that:
 
 - The request fixes the library. No tool lets the model choose another one.
 - No tool writes, deletes or opens a web address.
-- An arXiv query is cut to a few plain words, which limits what could leak through it.
 - Source text is escaped, so it cannot close its own tag.
 - Citations of sources that do not exist are removed, and answers never show images.
+
+## Finding papers on arXiv
+
+Under every answer is a button to look on arXiv. It stands out when the model marked its answer as not in the library, or cited nothing. `literature.ts` runs the same LangGraph loop as the research agent, with its own prompt and one tool.
+
+```mermaid
+flowchart LR
+    question([Question without<br/>an answer]):::person --> agent["<b>Literature agent</b><br/>chooses words,<br/>reads abstracts"]:::model
+    agent <-->|"up to 3 searches"| arxiv["arXiv"]:::data
+    agent --> list([Up to 5 papers,<br/>each with a reason]):::person
+    list -->|"user adds one"| download["Code downloads<br/>the PDF"]:::code
+    download --> library["Added like<br/>an upload"]:::data
+    library -->|"user asks again"| answer([Answer with pages]):::person
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+- The agent never answers the question, because it reads only abstracts.
+- It cannot download anything. The download address is built by code from a checked arXiv id, redirects are refused, and the file must be a PDF of at most 50 MB.
+- A query is cut to eight plain words, which limits what could leak through it. Searches run one at a time.
+- If every search fails, the user sees an error and not an empty list.
 
 ## Compare and Gaps
 

@@ -18,7 +18,7 @@ export interface TaskRequest {
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
   | NeedsPapers
   | { type: 'error'; detail: string }
 
@@ -55,6 +55,16 @@ export const askAuto = async (body: ChatRequest, signal: AbortSignal, onSteps: O
 
 export const askAgent = async (body: ChatRequest, signal: AbortSignal, onSteps: OnSteps) =>
   readEvents(await post('/api/chat/agent', body, signal), onSteps)
+
+export const findPapers = async (body: ChatRequest, signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/chat/literature', body, signal), onSteps)
+
+export const addFromArxiv = async (arxivId: string, libraryUid: string): Promise<{ paper_uid: string }> =>
+  (await request('/api/papers/arxiv', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ arxiv_id: arxivId, library_uid: libraryUid }),
+  })).json()
 
 export const runTask = async (body: TaskRequest, signal: AbortSignal, onSteps: OnSteps) =>
   readEvents(await post('/api/chat/task', body, signal), onSteps)

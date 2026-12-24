@@ -11,12 +11,12 @@ Ask questions about your own research papers and check every answer on the page 
 | Mode | Use it to |
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. This is the default. |
-| **Agent** | Ask a question. It plans its own searches in your papers, a knowledge graph and arXiv, and shows each step. |
+| **Agent** | Ask a question. It plans its own searches in your papers and a knowledge graph, and shows each step. |
 | **Quick** | Ask a simple question. It searches once and answers. |
 | **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
 
-Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so.
+Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the library, and then you can ask the question again.
 
 ![A table that compares three papers](docs/images/compare.jpg)
 

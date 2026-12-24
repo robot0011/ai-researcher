@@ -1,12 +1,14 @@
 import React, { useRef, useEffect } from 'react'
-import { AgentStep, ChatMessage, ChatMode, Citation, Paper } from '../types.ts'
+import { AgentStep, ChatMessage, ChatMode, Citation, Paper, RunningMode } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
 import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { PaperPicker } from './PaperPicker.tsx'
+import { PaperSuggestions } from './PaperSuggestions.tsx'
 import { SourceList } from './SourceList.tsx'
+import { literatureOffer } from '../literature.ts'
 import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../tasks.ts'
-import { Send, Bot, User, Sparkles, Network, X, Loader2, Square } from 'lucide-react'
+import { Send, Bot, User, Sparkles, Network, X, Loader2, Search, Square } from 'lucide-react'
 
 interface ResearchChatProps {
   messages: ChatMessage[]
@@ -20,13 +22,19 @@ interface ResearchChatProps {
   onInputChange: (text: string) => void
   onSendMessage: (text: string) => void
   /** The mode of the question that is being answered, or null. */
-  runningMode: ChatMode | null
+  runningMode: RunningMode | null
   mode: ChatMode
   /** Auto chose this mode and waits for the user to pick papers. */
   pickingForAuto: boolean
   onModeChange: (mode: ChatMode) => void
   liveSteps: AgentStep[]
   onStop: () => void
+  papers: Paper[]
+  /** Papers added from arXiv on this page: suggestion id to paper id. */
+  addedPapers: Record<string, string>
+  onFindPapers: (question: string) => void
+  onAddPaper: (suggestion: Citation) => Promise<void>
+  onAskAgain: (question: string) => void
   graphShownFor: number | null
   onShowGraph: (messageIndex: number) => void
   paperTitle: (source: Citation) => string
@@ -34,12 +42,13 @@ interface ResearchChatProps {
   onOpenSource: (source: Citation) => void
 }
 
-const WAITING: Record<ChatMode, string> = {
+const WAITING: Record<RunningMode, string> = {
   auto: 'Choosing how to answer...',
   agent: 'Planning the search...',
   quick: 'Searching and writing the answer...',
   compare: 'Reading the papers...',
   gaps: 'Reading the papers...',
+  literature: 'Choosing words to search arXiv with...',
 }
 
 export const ResearchChat: React.FC<ResearchChatProps> = ({
@@ -59,6 +68,11 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onModeChange,
   liveSteps,
   onStop,
+  papers,
+  addedPapers,
+  onFindPapers,
+  onAddPaper,
+  onAskAgain,
   graphShownFor,
   onShowGraph,
   paperTitle,
@@ -218,6 +232,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
           messages.map((m, idx) => {
             const msgKey = String(m.id ?? `${m.role}-${m.created_at}-${idx}`)
             const isUser = m.role === 'user'
+            const question = messages[idx - 1]?.content ?? ''
+            const offer = question ? literatureOffer(m) : null
 
             return (
               <div
@@ -280,7 +296,19 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     </CitationContext.Provider>
                   )}
 
-                  {!isUser && m.citations && m.citations.length > 0 && (
+                  {m.kind === 'literature' && (
+                    <PaperSuggestions
+                      suggestions={m.citations ?? []}
+                      papers={papers}
+                      added={addedPapers}
+                      libraryName={activeLibraryName}
+                      onAdd={onAddPaper}
+                      onAskAgain={() => onAskAgain(question)}
+                      disabled={isLoading}
+                    />
+                  )}
+
+                  {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (
                     <div className="sources">
                       <span style={{ fontSize: '0.8125rem', color: 'var(--text-dim)' }}>Sources</span>
                       {m.subgraph && m.subgraph.nodes.length > 0 && (
@@ -295,6 +323,15 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                         </button>
                       )}
                       <SourceList content={m.content} citations={m.citations} paperTitle={paperTitle} openSource={openSource} onOpenSource={onOpenSource} />
+                    </div>
+                  )}
+
+                  {offer && (
+                    <div className="arxiv-offer">
+                      {offer === 'suggested' && <span>Your library does not seem to cover this.</span>}
+                      <button type="button" className={offer === 'suggested' ? 'btn-primary' : 'btn-ghost'} disabled={isLoading} onClick={() => onFindPapers(question)}>
+                        <Search style={{ width: 13, height: 13 }} /> Find papers on arXiv
+                      </button>
                     </div>
                   )}
                 </div>

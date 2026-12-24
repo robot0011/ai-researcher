@@ -1,7 +1,8 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper } from './types.ts'
-import { askAgent, askAuto, askQuick, deleteChat, listChats, readChat, runTask } from './api.ts'
+import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper, RunningMode } from './types.ts'
+import { addFromArxiv, askAgent, askAuto, askQuick, deleteChat, findPapers, listChats, readChat, runTask } from './api.ts'
+import { arxivId } from './literature.ts'
 import { isTask } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
 import { PaperList } from './components/PaperList.tsx'
@@ -37,6 +38,7 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [pickedAnswer, setPickedAnswer] = useState<number | null>(null)
   const [chatUid, setChatUid] = useState<string | null>(null)
+  const [addedPapers, setAddedPapers] = useState<Record<string, string>>({})
 
   const { data: libraries = [], refetch: refetchLibraries } = useQuery<Library[]>({
     queryKey: ['libraries'],
@@ -68,10 +70,11 @@ export default function App() {
   })
 
   const chatMutation = useMutation({
-    mutationFn: async ({ text, mode, signal }: { text: string; mode: ChatMode; signal: AbortSignal }) => {
+    mutationFn: async ({ text, mode, paperUid, signal }: { text: string; mode: RunningMode; paperUid: string | null; signal: AbortSignal }) => {
       const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
+      if (mode === 'literature') return findPapers({ ...shared, paper_uid: null }, signal, setLiveSteps)
       if (isTask(mode)) return runTask({ ...shared, task: mode, paper_uids: pickedPapers }, signal, setLiveSteps)
-      const body = { ...shared, paper_uid: selectedPaperUid }
+      const body = { ...shared, paper_uid: paperUid }
       if (mode === 'quick') return askQuick(body, signal)
       return (mode === 'auto' ? askAuto : askAgent)(body, signal, setLiveSteps)
     },
@@ -125,6 +128,24 @@ export default function App() {
   }
 
   const handleSendMessage = (text: string) => {
+    ask(text, chatMode, selectedPaperUid)
+    setInput('')
+    if (pickingForAuto) handleModeChange('auto')
+  }
+
+  // The new paper is not the one the chat was focused on, so the whole library is asked.
+  const handleAskAgain = (text: string) => {
+    setSelectedPaperUid(null)
+    ask(text, 'auto', null)
+  }
+
+  const handleAddPaper = async (suggestion: Citation) => {
+    const { paper_uid } = await addFromArxiv(arxivId(suggestion), activeLibraryUid)
+    setAddedPapers((all) => ({ ...all, [suggestion.chunk_uid]: paper_uid }))
+    await Promise.all([refetchLibraries(), refetchPapers()])
+  }
+
+  const ask = (text: string, mode: RunningMode, paperUid: string | null) => {
     openRef.current = null
     setPickedAnswer(null)
     setMessages((prev) => [
@@ -136,10 +157,8 @@ export default function App() {
       },
     ])
     setLiveSteps([])
-    setInput('')
     requestRef.current = new AbortController()
-    chatMutation.mutate({ text, mode: chatMode, signal: requestRef.current.signal })
-    if (pickingForAuto) handleModeChange('auto')
+    chatMutation.mutate({ text, mode, paperUid, signal: requestRef.current.signal })
   }
 
   const handleStartNewSession = () => {
@@ -355,6 +374,11 @@ export default function App() {
               onModeChange={handleModeChange}
               liveSteps={liveSteps}
               onStop={handleStop}
+              papers={papers}
+              addedPapers={addedPapers}
+              onFindPapers={(question) => ask(question, 'literature', null)}
+              onAddPaper={handleAddPaper}
+              onAskAgain={handleAskAgain}
               graphShownFor={panelOpen && tab === 'graph' ? shownAnswer : null}
               onShowGraph={(index) => {
                 setPickedAnswer(index)

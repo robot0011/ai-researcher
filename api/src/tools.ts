@@ -1,7 +1,6 @@
 import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
-import { type AgentTool, ToolFailure } from './agent'
-import { searchArxiv } from './arxiv'
+import type { AgentTool } from './agent'
 import { embed } from './embeddings'
 import { findFindings } from './graph'
 import { type SearchScope, findPassages, listPaperUids, searchChunks } from './search'
@@ -12,7 +11,9 @@ const FINDINGS = 8
 export const FINDINGS_NOTE = 'Findings in these passages:'
 
 // The scope is fixed by the request. The model cannot see or change it, and no tool writes anything.
-export const createTools = (scope: SearchScope): AgentTool[] => defineTools(scope).map((tool) => ({
+export const createTools = (scope: SearchScope): AgentTool[] => defineTools(scope).map(traceTool)
+
+export const traceTool = (tool: AgentTool): AgentTool => ({
   ...tool,
   run: (args, signal) => startActiveObservation(tool.name, async (observation) => {
     observation.update({ input: args })
@@ -21,7 +22,7 @@ export const createTools = (scope: SearchScope): AgentTool[] => defineTools(scop
     observation.update({ output: result.sources.length > 0 ? describeSources(result.sources) : (result.note ?? 'Nothing found.') })
     return result
   }, { asType: 'tool' }),
-}))
+})
 
 function defineTools(scope: SearchScope): AgentTool[] {
   return [
@@ -57,20 +58,6 @@ function defineTools(scope: SearchScope): AgentTool[] {
         return {
           sources: passages.map(({ uid, ...s }) => ({ id: uid, ...s, via: [topic] })),
           note: `${FINDINGS_NOTE}\n${claims.join('\n')}`,
-        }
-      },
-    },
-    {
-      name: 'search_arxiv',
-      description: 'Search arXiv for papers that are not in the library. Returns titles and abstracts only.',
-      schema: z.object({ query: z.string().trim().min(2).max(100).describe('Two to five English keywords') }),
-      async run({ query }, signal) {
-        const papers = await searchArxiv(query, signal).catch((error) => {
-          if (signal?.aborted) throw error
-          throw new ToolFailure(`arXiv search failed: ${error instanceof Error ? error.message : error}`)
-        })
-        return {
-          sources: papers.map((p) => ({ id: `arxiv:${p.id}`, title: `${p.title} (${p.year})`, text: p.summary, url: p.url })),
         }
       },
     },

@@ -58,6 +58,8 @@ export interface Citation {
   section?: string | null
   score?: number
   url?: string
+  /** Why a paper on arXiv was suggested. */
+  reason?: string
   via?: string[]
 }
 
@@ -72,6 +74,9 @@ export interface AgentStep {
 
 export type PaperTask = 'compare' | 'gaps'
 
+/** Only the button under an answer starts `literature`, so it is not a mode to choose. */
+export type RunningMode = ChatMode | 'literature'
+
 export type ChatMode = 'auto' | 'quick' | 'agent' | PaperTask
 
 /** Auto chose a task, but the user has to pick the papers. */
@@ -85,6 +90,10 @@ export interface ChatMessage {
   id?: number
   role: 'user' | 'assistant'
   content: string
+  /** Suggested papers instead of an answer. */
+  kind?: 'literature'
+  /** The library does not answer this question. */
+  missing?: boolean
   subgraph?: SubgraphData
   citations?: Citation[]
   steps?: AgentStep[]

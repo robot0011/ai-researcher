@@ -20,7 +20,7 @@ export const TASKS: Record<PaperTask, TaskInfo> = {
 
 export const MODES: { id: ChatMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'Reads your question and chooses one of the other modes for it.' },
-  { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers, the graph and arXiv. Slower.' },
+  { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers and the graph. Slower.' },
   { id: 'quick', label: 'Quick', hint: 'One search in your papers, then an answer.' },
   { id: 'compare', label: 'Compare', hint: 'Reads two to five papers and puts them side by side in a table.' },
   { id: 'gaps', label: 'Gaps', hint: 'Collects what the papers admit is missing, and suggests what to study next.' },

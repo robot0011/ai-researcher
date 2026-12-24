@@ -21,12 +21,18 @@ let failWith: string | null = null
 let qdrantIsDown = false
 const realFetch = globalThis.fetch
 let lastPrompt = ''
+let quickReply = 'Cats sleep [1].'
+let arxivPdf: Uint8Array<ArrayBuffer> | null = null
 let route: object = { mode: 'quick' }
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
     if (qdrantIsDown) throw new TypeError('Unable to connect')
     return realFetch(url, init)
   }
+  if (String(url).startsWith('https://export.arxiv.org/')) {
+    return new Response('<feed><entry><id>http://arxiv.org/abs/2005.11401v4</id><title>Cats on arXiv</title><summary>Hidden abstract</summary><published>2020-05-22</published></entry></feed>')
+  }
+  if (String(url) === 'https://arxiv.org/pdf/2005.11401v4') return arxivPdf ? new Response(arxivPdf) : new Response('gone', { status: 404 })
   if (failWith) return Response.json({ error: { message: failWith } }, { status: 402 })
   const body = JSON.parse(String(init?.body))
   if (String(url).endsWith('/embeddings')) {
@@ -42,7 +48,10 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     const last = body.messages.at(-1)
     lastPrompt = last.content
     const call = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
-    const message = body.messages.filter((m: any) => m.role === 'tool').length > 1
+    const searched = body.messages.filter((m: any) => m.role === 'tool').length
+    const message = body.tools[0].function.name === 'search_arxiv'
+      ? searched > 0 ? { role: 'assistant', content: '[1] Explains cats.' } : { role: 'assistant', content: null, tool_calls: [call('s', 'search_arxiv', { query: 'cats sleep' })] }
+      : searched > 1
       ? { role: 'assistant', content: 'Cats sleep [1]. Invented [9].' }
       : { role: 'assistant', content: null, tool_calls: [call('a', 'search_papers', { query: 'cats' }), call('b', 'explore_graph', { topic: 'zoo' })] }
     return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
@@ -50,6 +59,9 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   const system: string = body.messages[0].content
   if (/"mode": /.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
+  }
+  if (/Reply with only JSON: {"language"/.test(system)) {
+    return Response.json({ choices: [{ message: { content: '{"language": "English"}' } }], usage: { cost: 0.0001 } })
   }
   if (/"topic": "token cost"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'English', topic: null }) } }], usage: { cost: 0.001 } })
@@ -71,7 +83,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     }) } }] })
   }
   lastPrompt = body.messages[1].content
-  return Response.json({ choices: [{ message: { content: 'Cats sleep [1].' } }], usage: { prompt_tokens: 20, completion_tokens: 4, cost: 0.002 } })
+  return Response.json({ choices: [{ message: { content: quickReply } }], usage: { prompt_tokens: 20, completion_tokens: 4, cost: 0.002 } })
 }
 
 const call = async (method: string, path: string, body?: unknown) => {
@@ -346,6 +358,7 @@ test('the agent streams its steps and cites only sources it found in the library
   expect(tree.filter(([, , parent]) => parent === 'run-research-agent').map(([name, type]) => `${type} ${name}`).sort())
     .toEqual(['generation search-or-answer', 'generation search-or-answer', 'tool explore_graph', 'tool search_papers', 'tool search_papers'])
   expect(tree).toContainEqual(['embed-texts', 'embedding', 'search_papers'])
+  expect(all.map((s) => read(s, 'metadata.tools')).filter(Boolean).join()).not.toContain('search_arxiv')
   expect([read(top, 'input'), read(top, 'output')]).toEqual(['What do cats do?', 'Cats sleep [1]. Invented.'])
   const steps = all.filter((s) => s.name === 'search-or-answer')
   expect(read(steps[0]!, 'output')).toContain('search_papers')
@@ -492,6 +505,47 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
 
   route = { mode: 'nonsense' }
   expect(await ask()).toMatchObject([{ type: 'error' }])
+  await call('DELETE', `/api/libraries/${library}`)
+})
+
+test('suggests papers from arXiv for a question, and adds a chosen one to the library', async () => {
+  const library = (await call('POST', '/api/libraries', { name: 'Literature' })).body.library_uid
+  const find = async () => {
+    const response = await app.handle(new Request('http://localhost/api/chat/literature', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'What do cats do?', library_uid: library }),
+    }))
+    return (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
+  }
+  traces.reset()
+  const [calls, results, answer] = await find()
+  expect(calls.calls).toMatchObject([{ tool: 'search_arxiv', input: 'cats sleep' }])
+  expect(results.results).toMatchObject([{ found: 1, added: 1 }])
+  expect(answer).toMatchObject({ type: 'answer', kind: 'literature', citations: [{ chunk_uid: 'arxiv:2005.11401v4', title: 'Cats on arXiv (2020)', reason: 'Explains cats.' }] })
+  expect(answer.cost).toBeCloseTo(0.0021)
+  const { body: chat } = await call('GET', `/api/chats/${answer.chat_uid}`)
+  expect(chat.messages[1]).toMatchObject({ kind: 'literature', citations: [{ reason: 'Explains cats.' }] })
+  const { tree, sent } = await traceOf('run-literature-agent')
+  expect(tree).toContainEqual(['search_arxiv', 'tool', 'run-literature-agent'])
+  expect(sent).not.toContain('Hidden abstract')
+
+  quickReply = 'Nothing about this [1].\nNOT_IN_LIBRARY'
+  await settled((await upload(makePdf(['Rockets only']), library)).body.paper_uid)
+  expect((await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library })).body).toMatchObject({ content: 'Nothing about this [1].', missing: true })
+  quickReply = 'Cats sleep [1].'
+
+  const add = (arxiv_id: string, library_uid = library) => call('POST', '/api/papers/arxiv', { arxiv_id, library_uid })
+  const missing = await add('2005.11401v4')
+  expect([missing.status, missing.body.detail]).toEqual([502, expect.stringContaining('404')])
+  expect((await add('../../etc')).status).toBe(400)
+  expect((await add('2005.11401v4', 'lib_missing')).status).toBe(404)
+  expect((await call('GET', `/api/papers?library_uid=${library}`)).body).toHaveLength(1)
+
+  arxivPdf = makePdf(['Cats sleep all night'])
+  const added = await add('2005.11401v4')
+  expect(added.status).toBe(200)
+  expect(await settled(added.body.paper_uid)).toMatchObject({ status: 'indexed', library_uid: library })
+  const now = await call('POST', '/api/chat/message', { message: 'What do cats do?', library_uid: library })
+  expect(now.body.citations[0].text).toBe('Cats sleep all night')
   await call('DELETE', `/api/libraries/${library}`)
 })
 

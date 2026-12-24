@@ -206,3 +206,19 @@ This document records the key architectural decisions made during the design and
   * *Pros*: Qdrant builds an HNSW index by itself when a collection grows, and has hybrid search and quantization to try next. Its data can be lost or rebuilt without paying for embeddings.
   * *Cons*: One more server, and one more thing that stops answers when it is down. Vectors are stored twice. Two stores cannot share a transaction, so the vectors are written last and results are checked against Postgres.
   * *Not a gain yet*: On 20 papers the top 50 passages are the same as with pgvector for all 50 questions, and a search takes about as long. At this size Qdrant also searches exactly. An HNSW index in pgvector would have been the smaller change.
+
+---
+
+## ADR-019: A Separate Agent Finds Papers, and Only the User Adds Them
+
+- **Status**: Accepted (December 2026), as a prototype
+- **Context**: When the library has no answer, the user had to leave the app to find a paper. The research agent could search arXiv, but it mixed abstracts of unread papers into answers that otherwise cite pages.
+- **Decision**: A second agent (`api/src/literature.ts`) suggests papers and does not answer. The research agent loses its arXiv tool. The two meet only in the library: one suggests what to add, the other reads it. Code downloads a paper after the user clicks. Only arXiv is searched for now.
+- **Consequences**:
+  * *Pros*: Every library answer rests on text the app has read. No text from arXiv can start a download. Both agents share one loop, so the limits are the same code.
+  * *Cons*: arXiv matches words, so a paper that uses other terms is missed, and most fields are thin there. Auto cannot start this agent; it needs the button. A question about newer work takes one more click than before.
+  * *Measured*: In the last run, all 10 trial questions gave a list with a paper on the topic, for about $0.001 and 6 seconds each. The prompt was adjusted on these same questions and the check only looks at titles, so this shows that it works, not how good it is.
+- **Learned from trials with the real model**:
+  * Told to use the language of the question, it wrote four of six English lists in Chinese. The language is now named by a separate small call.
+  * arXiv ranks a word anywhere in a record like one in the title. Asking for both brought back the main survey on graph neural networks and the original LoRA paper.
+  * Counting citations does not show that the library has no answer: the agent often cites what it found instead. With a mark in the reply, the button was right for 48 of 48 answers. Before, it was right for 14 of 24 answers of the research agent.

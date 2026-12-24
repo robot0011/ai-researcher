@@ -115,3 +115,10 @@ test('text from a source cannot close its own tag, and invented citations are re
 test('an empty reply is an error, not an empty answer', async () => {
   expect(collect({ callModel: script(new AIMessage('')).callModel, tools: [] })).rejects.toThrow('empty')
 })
+
+test('reads the mark for an answer that is not in the library, and never shows it', async () => {
+  const run = async (reply: string) => (await collect({ callModel: script(ask('a'), new AIMessage(reply)).callModel, tools: [search(async () => ({ sources: [source('a')] }))] })).answer
+  expect(await run('It is not here [1].\n\n**NOT_IN_LIBRARY**')).toMatchObject({ content: 'It is not here [1].', missing: true })
+  expect(await run('Yes [1].')).toMatchObject({ content: 'Yes [1].', missing: false })
+  await expect(run('NOT_IN_LIBRARY')).rejects.toThrow('empty')
+})
