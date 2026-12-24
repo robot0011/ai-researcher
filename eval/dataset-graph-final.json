@@ -1,0 +1,379 @@
+[
+  {
+    "id": "wide-06",
+    "paper": null,
+    "language": "en",
+    "question": "List every paper in the library that evaluates on Natural Questions.",
+    "answer": "Seven papers: REALM, Dense Passage Retrieval (DPR), Retrieval-Augmented Generation (RAG), Fusion-in-Decoder (FiD), Toolformer, Lost in the Middle and Adaptive-RAG. Self-RAG only takes training examples from it.",
+    "evidence": [
+      {
+        "paper": "2002.08909",
+        "page": 6,
+        "quote": "The NaturalQuestions dataset (Kwiatkowski et al., 2019) consists"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "Natural Questions (NQ) (Kwiatkowski et al., 2019) was designed"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 2,
+        "quote": "state-of-the-art results on open Natural Questions"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 3,
+        "quote": "NaturalQuestions (Kwiatkowski et al., 2019) contains questions"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 6,
+        "quote": "Natural Questions (Kwiatkowski et al., 2019) and TriviaQA"
+      },
+      {
+        "paper": "2307.03172",
+        "page": 3,
+        "quote": "We instantiate this task with data from NaturalQuestions-Open"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "2) Natural Questions (Kwiatkowski et al., 2019)"
+      }
+    ]
+  },
+  {
+    "id": "wide-07",
+    "paper": null,
+    "language": "id",
+    "question": "Selain paper yang memperkenalkannya, paper mana saja di library yang menguji metodenya di HotpotQA?",
+    "answer": "Tiga paper: ReAct, Reflexion, dan Adaptive-RAG.",
+    "evidence": [
+      {
+        "paper": "2210.03629",
+        "page": 1,
+        "quote": "on question answering (HotpotQA)"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "on reasoning questions in HotPotQA [28] by 20%"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "2) HotpotQA (Yang et al., 2018)"
+      }
+    ]
+  },
+  {
+    "id": "wide-08",
+    "paper": null,
+    "language": "en",
+    "question": "Which papers in the library report results on FEVER fact verification?",
+    "answer": "Two papers: Retrieval-Augmented Generation (RAG) and ReAct. Self-RAG only takes training examples from it.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 2,
+        "quote": "within 4.3% of state-of-the-art pipeline models"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 6,
+        "quote": "ReAct outperforms CoT on Fever (60.9"
+      }
+    ]
+  },
+  {
+    "id": "wide-09",
+    "paper": null,
+    "language": "id",
+    "question": "Paper mana saja di library yang menguji di Natural Questions dan juga di TriviaQA?",
+    "answer": "Lima paper: Dense Passage Retrieval (DPR), Retrieval-Augmented Generation (RAG), Fusion-in-Decoder (FiD), Toolformer, dan Adaptive-RAG.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "TriviaQA (Joshi et al., 2017) contains a set of trivia questions"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 2,
+        "quote": "pre-training objectives on TriviaQA"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "passages are retrieved with DPR for NQ and TriviaQA"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 6,
+        "quote": "and TriviaQA (Joshi et al., 2017), the three question"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "3) TriviaQA (Joshi et al., 2017)"
+      }
+    ]
+  },
+  {
+    "id": "wide-10",
+    "paper": null,
+    "language": "en",
+    "question": "Which papers in the library report results on StrategyQA?",
+    "answer": "Two papers: Chain-of-Thought and Tree of Thoughts.",
+    "evidence": [
+      {
+        "paper": "2201.11903",
+        "page": 7,
+        "quote": "outperforming the prior state of the art on StrategyQA (75.6% vs 69.4%)"
+      },
+      {
+        "paper": "2305.10601",
+        "page": 13,
+        "quote": "GSM8K StrategyQA IO 51 73"
+      }
+    ]
+  },
+  {
+    "id": "wide-11",
+    "paper": null,
+    "language": "id",
+    "question": "Selain paper DPR sendiri, paper mana saja di library yang memakai DPR atau membandingkan hasilnya dengan DPR?",
+    "answer": "Empat paper: Retrieval-Augmented Generation (RAG), Fusion-in-Decoder (FiD), HyDE, dan RAPTOR.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 3,
+        "quote": "is based on DPR [26]"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "passages are retrieved with DPR for NQ and TriviaQA"
+      },
+      {
+        "paper": "2212.10496",
+        "page": 4,
+        "quote": "DPR and ANCE, from the BEIR paper"
+      },
+      {
+        "paper": "2401.18059",
+        "page": 6,
+        "quote": "compared to Dense Passage Retrieval (DPR) methods"
+      }
+    ]
+  },
+  {
+    "id": "wide-12",
+    "paper": null,
+    "language": "en",
+    "question": "Which papers in the library use SQuAD for open-domain question answering?",
+    "answer": "Three papers: Dense Passage Retrieval (DPR), Fusion-in-Decoder (FiD) and Adaptive-RAG. Toolformer uses only the SQuAD subset of LAMA, so it may be named or left out.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "SQuAD v1.1 (Rajpurkar et al., 2016) is a popular benchmark"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "SQuAD v1.1 (Rajpurkar et al., 2016) is a read"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "1) SQuAD v1.1 (Rajpurkar et al., 2016)"
+      }
+    ]
+  },
+  {
+    "id": "wide-13",
+    "paper": null,
+    "language": "id",
+    "question": "Paper mana saja di library yang melatih T5-large sebagai penilai atau classifier kecil di dalam metodenya, dan untuk apa?",
+    "answer": "Dua paper. CRAG memakai T5-large sebagai retrieval evaluator yang menilai relevansi dokumen. Adaptive-RAG memakainya sebagai classifier tingkat kesulitan pertanyaan.",
+    "evidence": [
+      {
+        "paper": "2401.15884",
+        "page": 4,
+        "quote": "is adopted for initializing the retrieval evaluator"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "we use and train the T5-Large model"
+      }
+    ]
+  },
+  {
+    "id": "chain-06",
+    "paper": null,
+    "language": "en",
+    "question": "LightRAG has a graph-based baseline that summarises communities. In its own paper, what does that baseline improve over conventional RAG, and on datasets of what size?",
+    "answer": "The baseline is GraphRAG. It improves the comprehensiveness and diversity of answers, on datasets in the 1 million token range.",
+    "evidence": [
+      {
+        "paper": "2410.05779",
+        "page": 6,
+        "quote": "This is a graph-enhanced RAG system"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 1,
+        "quote": "substantial improvements over a conventional RAG baseline"
+      }
+    ]
+  },
+  {
+    "id": "chain-07",
+    "paper": null,
+    "language": "id",
+    "question": "Metode yang disebut CRAG sebagai state-of-the-art memakai model apa sebagai dasar critic model-nya?",
+    "answer": "Metodenya Self-RAG, dan dasar critic model-nya Llama2 7B.",
+    "evidence": [
+      {
+        "paper": "2401.15884",
+        "page": 8,
+        "quote": "Compared with the current state-of-the-art Self-RAG"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "we use Llama2 7B as our base critic LM"
+      }
+    ]
+  },
+  {
+    "id": "chain-08",
+    "paper": null,
+    "language": "en",
+    "question": "On Game of 24, Tree of Thoughts beats a prompting method that solves only 4% of the tasks. According to the paper that introduced that method, how large must a model be before it helps?",
+    "answer": "The method is chain-of-thought prompting. It only gives performance gains with models of about 100B parameters.",
+    "evidence": [
+      {
+        "paper": "2305.10601",
+        "page": 1,
+        "quote": "chain-of-thought prompting only solved 4% of tasks"
+      },
+      {
+        "paper": "2201.11903",
+        "page": 4,
+        "quote": "only yields performance gains when used with models of"
+      }
+    ]
+  },
+  {
+    "id": "chain-09",
+    "paper": null,
+    "language": "id",
+    "question": "Retriever yang dipakai model RAG kalah dari BM25 di dataset apa menurut paper asal retriever itu, dan apa alasannya?",
+    "answer": "Retrievernya DPR, dan ia kalah di SQuAD. Alasannya, penulis soal melihat passage dulu sehingga banyak kata yang sama, dan datanya hanya dari sekitar 500 artikel Wikipedia.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 3,
+        "quote": "is based on DPR [26]"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 5,
+        "quote": "which gives BM25 a clear advantage"
+      }
+    ]
+  },
+  {
+    "id": "chain-10",
+    "paper": null,
+    "language": "en",
+    "question": "Reflexion builds on an existing agent for its ALFWorld runs. What accuracy did that agent reach on FEVER in its own paper, and did it beat chain-of-thought there?",
+    "answer": "The agent is ReAct. It reached 60.9 on FEVER and beat chain-of-thought, which had 56.3.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "We use ReAct [30] as the action generator"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 6,
+        "quote": "ReAct outperforms CoT on Fever (60.9"
+      }
+    ]
+  },
+  {
+    "id": "chain-11",
+    "paper": null,
+    "language": "id",
+    "question": "RAPTOR membandingkan proses pencariannya dengan satu metode dense retrieval. Berapa passage Wikipedia yang dicari metode itu di papernya sendiri?",
+    "answer": "Metodenya DPR, yang mencari di 21.015.324 passage (sekitar 21 juta).",
+    "evidence": [
+      {
+        "paper": "2401.18059",
+        "page": 6,
+        "quote": "compared to Dense Passage Retrieval (DPR) methods"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 2,
+        "quote": "21 million passages in our experiments"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "which results in 21,015,324 passages"
+      }
+    ]
+  },
+  {
+    "id": "chain-12",
+    "paper": null,
+    "language": "en",
+    "question": "Adaptive-RAG compares itself with an adaptive method that was trained on LLaMA2. Which part of PopQA did that method use for its own evaluation?",
+    "answer": "The method is Self-RAG. It used the long-tail subset of PopQA: 1,399 queries about rare entities.",
+    "evidence": [
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "is trained with a different base LLM, namely LLaMA2"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "For PopQA, we use the long-tail subset"
+      }
+    ]
+  },
+  {
+    "id": "chain-13",
+    "paper": null,
+    "language": "id",
+    "question": "Pendahuluan Reflexion menyebut beberapa karya, salah satunya model yang belajar sendiri memakai tool. Berapa skor model itu di ASDiv?",
+    "answer": "Modelnya Toolformer, dengan skor 40,4 di ASDiv.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 1,
+        "quote": "Recent works such as ReAct [30], SayCan [1], Toolformer [22]"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 6,
+        "quote": "Toolformer 40.4 29.4"
+      }
+    ]
+  },
+  {
+    "id": "none-64",
+    "paper": null,
+    "language": "id",
+    "question": "Paper mana saja di library yang menguji metodenya di FEVER dan juga di GSM8K?",
+    "answer": "Tidak ada di paper-paper ini: tidak ada paper yang menguji di keduanya.",
+    "evidence": []
+  }
+]

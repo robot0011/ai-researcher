@@ -1,0 +1,235 @@
+[
+  {
+    "id": "wide-01",
+    "paper": null,
+    "language": "en",
+    "question": "List every paper in the library that evaluates on TriviaQA.",
+    "answer": "Six papers: Dense Passage Retrieval (DPR), Retrieval-Augmented Generation (RAG), Fusion-in-Decoder (FiD), Toolformer, Self-RAG and Adaptive-RAG.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "TriviaQA (Joshi et al., 2017) contains a set of trivia questions"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 2,
+        "quote": "pre-training objectives on TriviaQA"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "The unfiltered version of TriviaQA is used"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 6,
+        "quote": "and TriviaQA (Joshi et al., 2017), the three question"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "TriviaQA-unfiltered (Joshi et al., 2017)"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "3) TriviaQA (Joshi et al., 2017)"
+      }
+    ]
+  },
+  {
+    "id": "wide-02",
+    "paper": null,
+    "language": "id",
+    "question": "Sebutkan semua paper di library yang melaporkan hasil di GSM8K.",
+    "answer": "Tiga paper: Chain-of-Thought, Tree of Thoughts, dan Self-Refine.",
+    "evidence": [
+      {
+        "paper": "2201.11903",
+        "page": 1,
+        "quote": "state-of-the-art accuracy on the GSM8K benchmark"
+      },
+      {
+        "paper": "2305.10601",
+        "page": 13,
+        "quote": "GSM8K StrategyQA IO 51 73"
+      },
+      {
+        "paper": "2303.17651",
+        "page": 15,
+        "quote": "with the same settings on the GSM8K"
+      }
+    ]
+  },
+  {
+    "id": "wide-03",
+    "paper": null,
+    "language": "en",
+    "question": "Which papers in the library test on both HotpotQA and ALFWorld?",
+    "answer": "Two papers: ReAct and Reflexion.",
+    "evidence": [
+      {
+        "paper": "2210.03629",
+        "page": 1,
+        "quote": "on question answering (HotpotQA)"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "on reasoning questions in HotPotQA [28] by 20%"
+      }
+    ]
+  },
+  {
+    "id": "wide-04",
+    "paper": null,
+    "language": "id",
+    "question": "Paper mana saja di library yang memakai BM25 sebagai retriever untuk metodenya sendiri, bukan hanya sebagai pembanding?",
+    "answer": "Fusion-in-Decoder (untuk SQuAD), Toolformer (sebagai mesin pencari), dan Adaptive-RAG. DPR yang digabung dengan BM25 (BM25+DPR) boleh disebut atau tidak.",
+    "evidence": [
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "and with BM25 for SQuAD"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 4,
+        "quote": "As our search engine, we use a BM25 retriever"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "a term-based sparse retrieval model known as BM25"
+      }
+    ]
+  },
+  {
+    "id": "wide-05",
+    "paper": null,
+    "language": "en",
+    "question": "Which papers in the library report results on the math datasets SVAMP, ASDiv and MAWPS?",
+    "answer": "Two papers: Chain-of-Thought and Toolformer.",
+    "evidence": [
+      {
+        "paper": "2201.11903",
+        "page": 3,
+        "quote": "the SVAMP dataset of math word problems"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 6,
+        "quote": "We test mathematical reasoning abilities on ASDiv"
+      }
+    ]
+  },
+  {
+    "id": "chain-01",
+    "paper": null,
+    "language": "en",
+    "question": "LightRAG is compared with a baseline that writes a hypothetical document from the query. Which language model and which encoder does that baseline use in its own paper?",
+    "answer": "The baseline is HyDE. Its paper uses InstructGPT (text-davinci-003) to write the document and Contriever to encode it.",
+    "evidence": [
+      {
+        "paper": "2410.05779",
+        "page": 6,
+        "quote": "This method utilizes the LLM to generate a hypothetical document"
+      },
+      {
+        "paper": "2212.10496",
+        "page": 4,
+        "quote": "We implement HyDE using InstructGPT"
+      }
+    ]
+  },
+  {
+    "id": "chain-02",
+    "paper": null,
+    "language": "id",
+    "question": "CRAG menyebut satu metode sebagai pembanding state-of-the-art. Model apa yang membuat data latih untuk critic model metode itu?",
+    "answer": "Metodenya Self-RAG, dan data latih critic model-nya dibuat dengan GPT-4.",
+    "evidence": [
+      {
+        "paper": "2401.15884",
+        "page": 8,
+        "quote": "Compared with the current state-of-the-art Self-RAG"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 5,
+        "quote": "We create supervised data by prompting GPT-4"
+      }
+    ]
+  },
+  {
+    "id": "chain-03",
+    "paper": null,
+    "language": "en",
+    "question": "Reflexion uses an existing agent as its action generator on ALFWorld. Which method does that agent slightly lag behind on HotpotQA?",
+    "answer": "The agent is ReAct. On HotpotQA it lags slightly behind chain-of-thought (27.4 against 29.4).",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "We use ReAct [30] as the action generator"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 6,
+        "quote": "slightly lags behind CoT on HotpotQA (27.4"
+      }
+    ]
+  },
+  {
+    "id": "chain-04",
+    "paper": null,
+    "language": "id",
+    "question": "Untuk Natural Questions, Fusion-in-Decoder mengambil passage dengan retriever apa, dan berapa akurasi Top-5 retriever itu dibanding BM25 di paper asalnya?",
+    "answer": "Retrievernya DPR. Di papernya, akurasi Top-5 DPR 65,2%, sedangkan BM25 42,9%.",
+    "evidence": [
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "passages are retrieved with DPR for NQ and TriviaQA"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 2,
+        "quote": "(65.2% vs. 42.9% in Top-5 accuracy)"
+      }
+    ]
+  },
+  {
+    "id": "chain-05",
+    "paper": null,
+    "language": "en",
+    "question": "Adaptive-RAG tests on three multi-hop datasets. One of them has its own paper in the library: how many examples does it contain?",
+    "answer": "The dataset is HotpotQA, with 112,779 examples (about 113k).",
+    "evidence": [
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "2) HotpotQA (Yang et al., 2018)"
+      },
+      {
+        "paper": "1809.09600",
+        "page": 1,
+        "quote": "a new dataset with 113k"
+      },
+      {
+        "paper": "1809.09600",
+        "page": 3,
+        "quote": "We collected 112,779 valid examples"
+      }
+    ]
+  },
+  {
+    "id": "none-63",
+    "paper": null,
+    "language": "en",
+    "question": "Which papers in the library test on both GSM8K and WebShop?",
+    "answer": "The papers do not contain this: no paper tests on both.",
+    "evidence": []
+  }
+]

@@ -1,6 +1,6 @@
 # Knowledge graph berlapis dengan semantic model
 
-Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 berjalan: 50 soal `library` sudah diukur, soal lintas paper sudah ditulis tapi belum dijawab.
+Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 berjalan: 50 soal `library` sudah diukur, soal lintas paper dan soal khusus graph sudah ditulis tapi belum dijawab.
 
 ## Tujuan
 
@@ -250,6 +250,18 @@ Tiap soal dijawab sekali oleh tiap peserta, dinilai agent `grader` yang tidak ta
 - Soal `library` hampir semuanya menanyakan satu atau dua paper yang disebut namanya, jadi bukan soal yang dirancang untuk butuh graph.
 
 **Soal lintas paper.** `eval/dataset-cross.json` berisi 16 soal yang jawabannya tersebar di 2 sampai 4 paper, dan 2 soal yang jawabannya tidak ada. Claude menulisnya dari teks paper, bukan dari graph, setelah melihat hasil 50 soal di atas tapi sebelum ada jawaban untuk soal ini. Jawab dengan `EVAL_SET=cross bun eval/answers.ts`. Sebelum menyimpulkan, RAG juga perlu diuji dengan 20 passage, dan pilihan itu belum ada di `eval/answers.ts`.
+
+**Soal khusus graph.** Pengguna ingin menunjukkan di mana graph RAG unggul. Soal ini sengaja dirancang untuk kekuatan graph, dan laporan hasilnya harus menyebut itu.
+
+| Jenis | Contoh | Latihan (`graph`) | Ujian (`graph-final`) |
+|---|---|---|---|
+| Menyeluruh (`wide-`) | "Sebutkan semua paper yang menguji di TriviaQA" | 5 | 8 |
+| Berantai (`chain-`) | "Reflexion memakai agent lain di ALFWorld. Berapa akurasi agent itu di FEVER?" | 5 | 8 |
+| Tidak ada jawabannya (`none-`) | "Paper mana yang menguji di GSM8K dan WebShop?" | 1 | 1 |
+
+- Claude menulisnya dari teks paper, bukan dari isi graph, sebelum ada jawaban. Daftar paper di soal menyeluruh dicek dengan mencari nama dataset di semua paper.
+- Graph hanya boleh diperbaiki dengan soal latihan. Soal ujian dijalankan sekali di akhir, dan hasilnya dicatat apa pun angkanya.
+- Kelemahan: Claude menulis kedua kelompok soal dan juga akan memperbaiki graph-nya, jadi soal ujian tidak sepenuhnya asing. Beberapa fakta, seperti pemakai DPR dan TriviaQA, muncul di keduanya. Jumlahnya juga kecil, jadi selisih satu atau dua soal bukan bukti.
 
 ## File yang berubah
 
