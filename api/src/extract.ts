@@ -1,21 +1,27 @@
 import { LLMError, generateText } from './llm'
-import { type Knowledge, type Passage, buildPrompt, checkFindings, parseKnowledge, resolveNames, withoutVagueNames } from './ontology'
+import { type Knowledge, type Passage, addSetup, buildPrompt, checkFindings, parseKnowledge, resolveNames, withoutVagueNames } from './ontology'
 
 const PASSAGES_PER_REQUEST = 40
 const FINDINGS_PER_CHECK = 10
 const PARALLEL_REQUESTS = 4
 
-/** Reads the entities, relations and findings of one paper. A second look drops the findings that their passage does not state. */
+/** Reads the entities, relations and findings of one paper. A second look drops the findings that their passage does not state, and a third adds what the experiments were run with. */
 export async function extractKnowledge(title: string, passages: Passage[]): Promise<Knowledge> {
   const found = join(await inBatches(passages, PASSAGES_PER_REQUEST, (batch) => {
     const numbered = batch.map((p, i) => `[${i + 1}] ${p.text}`).join('\n\n')
     return retryOnce(async () => parseKnowledge(await generateText('extract-findings', buildPrompt(), `Title: ${title}\n\n${numbered}`, { json: true }), batch))
   }))
-  if (found.findings.length === 0) return resolved(found)
+  const supported = resolved(await onlySupported(title, found))
+  return withoutVagueNames(await retryOnce(() =>
+    addSetup(title, supported, passages, (system, user) => generateText('list-setup', system, user, { json: true }))))
+}
+
+async function onlySupported(title: string, found: Knowledge): Promise<Knowledge> {
+  if (found.findings.length === 0) return found
   const checked = join(await inBatches(found.findings, FINDINGS_PER_CHECK, (findings) =>
     retryOnce(() => checkFindings(title, { ...found, findings }, (system, user) => generateText('check-findings', system, user, { json: true })))))
   const findings = new Map(checked.findings.map((f) => [f.claim.toLowerCase(), f]))
-  return resolved({ ...checked, findings: [...findings.values()] })
+  return { ...checked, findings: [...findings.values()] }
 }
 
 const resolved = (graph: Knowledge) => withoutVagueNames(resolveNames([graph])[0] as Knowledge)

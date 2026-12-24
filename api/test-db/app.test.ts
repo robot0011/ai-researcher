@@ -85,16 +85,23 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (/"points"|"ideas"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ points: [{ text: 'Both differ', notes: [1, 2] }], gaps: [{ title: 'Gap', text: 'Missing', notes: [1] }] }) } }], usage: { cost: 0.001 } })
   }
+  if (/"parts": \[/.test(system)) {
+    const [quote, method, name] = body.messages[1].content.match(/(\S+) is tried on (\S+)/) ?? []
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ method, datasets: quote ? [{ name, quote }] : [], parts: [] }) } }], usage: { cost: 0.0001 } })
+  }
   const json = (value: object) => Response.json({ choices: [{ message: { content: JSON.stringify(value) } }], usage: { cost: 0.0001 } })
   const user: string = body.messages[1].content
   if (/"entities": \[/.test(system)) {
     const passages = user.split('\n\n').slice(1).map((p) => p.replace(/^\[\d+\] /, ''))
+    const uses = [...user.matchAll(/([\w-]+) uses ([\w-]+)/g)]
     const facts = passages.map((p) => p.match(/(\S+) scores ([\d.]+) on (\S+) against (\S+)/))
     return json({
       entities: [
         ...(facts.every(Boolean) ? [] : [{ name: 'Animals', kind: 'concept', description: 'Living things' }]),
         ...[...user.matchAll(/([A-Z][\w-]+(?: [A-Z][\w-]+)*) \(([A-Z]+)\)/g)].map(([name]) => ({ name, kind: 'method' })),
+        ...uses.flatMap(([, ...names]) => names.map((name) => ({ name, kind: 'method' }))),
       ],
+      relations: uses.map(([, source, target]) => ({ source, type: 'USES', target })),
       findings: passages.map((p, i) => {
         const [, subject, value, dataset, against] = facts[i] ?? []
         return subject
@@ -448,6 +455,42 @@ test('explore_graph covers the members of a family', async () => {
   const { library, remove } = await inLibrary('Explore', ['Self-RAG scores 54.9 on PopQA against GPT-4'], ['Corrective-RAG scores 59.8 on PopQA against Self-RAG'])
   expect((await useGraphTool('explore_graph', { topic: 'retrieval methods' }, library)).result.found).toBe(2)
   await remove()
+})
+
+test('follow_links shows what is connected to a name, each with a passage that names it', async () => {
+  const hidden = await inLibrary('Hidden links', ['Secret uses BM25'])
+  const { library, remove } = await inLibrary('Links',
+    ['Rockets fly', 'Reader-RAG uses BM25', 'Reader-RAG scores 54.9 on PopQA against GPT-4'],
+    ['Searcher uses BM25', 'Others made BeirQA before Searcher', 'Searcher is tried on BeirQA'])
+  const ask = (args: object) => useGraphTool('follow_links', args, library)
+
+  traces.reset()
+  const users = await ask({ name: 'bm-25', relation: 'USES' })
+  const { sent, tree } = await traceOf('run-research-agent')
+  expect(tree).toContainEqual(['follow_links', 'tool', 'run-research-agent'])
+  expect(sent).not.toContain('Reader-RAG')
+  expect(users.result.found).toBe(2)
+  expect(users.told).toMatch(/Reader-RAG uses BM25 \(.*, page 2\)/)
+  expect(users.told).toMatch(/Searcher uses BM25 \(.*, page 1\)/)
+  expect(users.told).not.toContain('Secret')
+
+  const tested = await ask({ name: 'Reader-RAG', relation: 'EVALUATED_ON' })
+  expect(tested.told).toMatch(/Reader-RAG evaluated on PopQA \(.*, page 3\)/)
+  expect(tested.told).not.toContain('BM25')
+  const all = await ask({ name: 'Reader-RAG' })
+  expect(all.told).toContain('Reader-RAG uses BM25')
+  expect(all.told).toContain('Reader-RAG compared with GPT-4')
+
+  const listed = await ask({ name: 'BeirQA' })
+  expect(listed.told).toMatch(/Searcher evaluated on BeirQA \(.*, page 3\)/)
+
+  expect((await ask({ name: 'BM25', relation: 'EXTENDS' })).result.found).toBe(0)
+  const unknown = await ask({ name: 'Unicorns' })
+  expect(unknown.result.found).toBe(0)
+  expect(unknown.told).toContain('PopQA')
+  expect((await ask({ name: 'BM25', relation: 'DELETES' })).result.error).toContain('Invalid arguments')
+  await remove()
+  await hidden.remove()
 })
 
 test('the graph of an older version is reported, not searched, and can still be deleted', async () => {

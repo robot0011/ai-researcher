@@ -16,7 +16,7 @@ This is the development setup. In the Docker image there is no Vite: the API als
 ## Adding a paper
 
 1. `pdf.ts` reads the pages and cuts them into passages at headings and sentence ends. A passage never crosses a page or a section. The bibliography is skipped.
-2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for entities, relations and findings. A second call checks the findings: one that cannot be quoted from its passage is dropped.
+2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for entities, relations and findings. A second call checks the findings: one that cannot be quoted from its passage is dropped. A last call lists the datasets, retrievers and parts of the experiments, each with a quote. The passage that holds the quote is stored on the link.
 3. One paper at a time, a model call names the family and task of each method, using the names the library already has. The graph is then saved in Neo4j. Then one Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
 4. If any step fails, the paper is marked `failed` with the reason and its graph is removed.
 
@@ -41,7 +41,7 @@ flowchart TD
 
     subgraph research [Agent]
         direction TB
-        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph"]:::data
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph<br/>follow_links"]:::data
     end
 
     subgraph team [Compare and Gaps]
@@ -147,6 +147,7 @@ flowchart LR
 | `search_papers` | The same search as Quick, plus up to 3 passages that the graph links to the ones it found |
 | `query_facts` | Results by method, comparison, dataset or metric, across papers |
 | `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
+| `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 

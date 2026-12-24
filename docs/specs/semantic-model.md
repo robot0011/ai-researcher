@@ -1,6 +1,6 @@
 # Knowledge graph berlapis dengan semantic model
 
-Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 berjalan: 50 soal `library` sudah diukur, soal lintas paper sudah ditulis tapi belum dijawab.
+Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 berjalan: 50 soal `library` sudah diukur, soal lintas paper dan soal khusus graph sudah ditulis tapi belum dijawab.
 
 ## Tujuan
 
@@ -250,6 +250,67 @@ Tiap soal dijawab sekali oleh tiap peserta, dinilai agent `grader` yang tidak ta
 - Soal `library` hampir semuanya menanyakan satu atau dua paper yang disebut namanya, jadi bukan soal yang dirancang untuk butuh graph.
 
 **Soal lintas paper.** `eval/dataset-cross.json` berisi 16 soal yang jawabannya tersebar di 2 sampai 4 paper, dan 2 soal yang jawabannya tidak ada. Claude menulisnya dari teks paper, bukan dari graph, setelah melihat hasil 50 soal di atas tapi sebelum ada jawaban untuk soal ini. Jawab dengan `EVAL_SET=cross bun eval/answers.ts`. Sebelum menyimpulkan, RAG juga perlu diuji dengan 20 passage, dan pilihan itu belum ada di `eval/answers.ts`.
+
+**Soal khusus graph.** Pengguna ingin menunjukkan di mana graph RAG unggul. Soal ini sengaja dirancang untuk kekuatan graph, dan laporan hasilnya harus menyebut itu.
+
+| Jenis | Contoh | Latihan (`graph`) | Ujian (`graph-final`) |
+|---|---|---|---|
+| Menyeluruh (`wide-`) | "Sebutkan semua paper yang menguji di TriviaQA" | 5 | 8 |
+| Berantai (`chain-`) | "Reflexion memakai agent lain di ALFWorld. Berapa akurasi agent itu di FEVER?" | 5 | 8 |
+| Tidak ada jawabannya (`none-`) | "Paper mana yang menguji di GSM8K dan WebShop?" | 1 | 1 |
+
+- Claude menulisnya dari teks paper, bukan dari isi graph, sebelum ada jawaban. Daftar paper di soal menyeluruh dicek dengan mencari nama dataset di semua paper.
+- Graph hanya boleh diperbaiki dengan soal latihan. Soal ujian dijalankan sekali di akhir, dan hasilnya dicatat apa pun angkanya.
+- Kelemahan: Claude menulis kedua kelompok soal dan juga akan memperbaiki graph-nya, jadi soal ujian tidak sepenuhnya asing. Beberapa fakta, seperti pemakai DPR dan TriviaQA, muncul di keduanya. Jumlahnya juga kecil, jadi selisih satu atau dua soal bukan bukti.
+
+### Tool `follow_links` (24 Desember 2026)
+
+Graph dicek dengan 10 soal latihan yang punya jawaban, tanpa OpenRouter:
+
+| Kondisi | Jumlah |
+|---|---|
+| Faktanya ada dan terbaca agent | 3 |
+| Garisnya ada, tapi tidak ada tool yang membacanya | 3 (`chain-01`, `chain-02`, `chain-04`) |
+| Belum lengkap di graph | 4 (`wide-01`, `wide-02`, `wide-04`, `chain-05`) |
+
+- `query_facts` dan `explore_graph` hanya membaca temuan. Garis seperti `USES` dan `EXTENDS` tersimpan tapi tidak pernah terbaca. `follow_links` membacanya, dari dua arah dan lintas paper.
+- Garis tidak menyimpan halaman buktinya. Jadi tiap garis dipasangkan dengan passage di paper itu yang menyebut kedua namanya, atau nama tujuannya kalau tidak ada. Garis tanpa passage tidak ditampilkan. Kelemahannya: passage itu menyebut namanya, tapi belum tentu membuktikan hubungannya.
+- Yang sudah dicek: garis untuk ketiga soal itu terbaca dan punya passage. Apakah model memakai tool ini dan jawabannya membaik **belum diukur**.
+- Berikutnya: `EVALUATED_ON` hanya dibuat dari kalimat hasil, sehingga dataset yang cuma didaftar di bagian eksperimen hilang. Penguji TriviaQA baru 3 dari 6 paper.
+
+### Dataset dan komponen tiap paper (24 Desember 2026)
+
+Panggilan baru, `list-setup`, membaca seluruh paper dan menyebut dataset, retriever dan komponen yang dipakai eksperimennya, masing-masing dengan kutipan. Kode mencari kutipan itu di paper. Item yang kutipannya tidak ada, atau tidak memuat namanya, dibuang. Passage tempat kutipan itu disimpan di garis (`evidence`), jadi `follow_links` menunjukkan halaman yang tepat.
+
+| Dicari di graph | Sebelum | Sesudah |
+|---|---|---|
+| Penguji TriviaQA | 3/6 paper | 6/6 |
+| Penguji GSM8K | 2/3 paper | 3/3 |
+| Pemakai BM25 | 1/3 paper | 3/3 |
+
+- Angka ini hanya tentang isi graph. Apakah jawaban membaik **belum diukur**.
+- Biayanya $0,079 untuk 20 paper, termasuk mencoba tiga versi petunjuk di beberapa paper. Mengindeks satu paper jadi sekitar $0,003 lebih mahal.
+- Petunjuknya disetel dengan soal latihan. Ketepatan semua garis baru belum dinilai satu per satu.
+- Yang masih hilang: Lost in the Middle, karena paper itu tidak mengusulkan metode. Beberapa dataset juga hilang karena kutipannya tidak memuat namanya, misalnya ARC-Challenge di Self-RAG.
+- `chain-05` (jumlah soal HotpotQA) sengaja dibiarkan: graph menunjukkan papernya, angkanya dicari di teks.
+- Dua kunci jawaban diperjelas sebelum ada jawaban, karena graph menunjukkan pemakaian yang benar tapi sampingan: GraphRAG memakai HotpotQA untuk menghitung entitas (`wide-07`, soal ujian), dan DPR, RAG serta RAPTOR mencoba BM25 (`wide-04`). Menyebutnya sekarang tidak dihitung salah, untuk semua peserta.
+
+### Hasil soal latihan (24 Desember 2026)
+
+17 jawaban yang sama untuk tiap peserta, dari 11 soal `EVAL_SET=graph`, dinilai AI tanpa tahu pesertanya:
+
+| | RAG 5 passage | Agent tanpa graph | Graph agent |
+|---|---|---|---|
+| Benar | 7 | 14 | 13 |
+| Sebagian | 6 | 3 | 4 |
+| Salah | 4 | 0 | 0 |
+| Mengutip semua bukti | 1/16 | 3/16 | 6/16 |
+| Biaya per jawaban | $0,0013 | $0,0021 | $0,0017 |
+
+- Graph **belum terbukti** membuat jawaban lebih benar, padahal soal ini dipakai untuk menyetelnya.
+- Empat jawaban graph agent yang tidak penuh: dua menambahkan REALM ke penguji TriviaQA (angkanya hanya ada di tabel paper lain), satu menambahkan Toolformer ke GSM8K, satu melewatkan Toolformer sebagai pemakai BM25. Yang terakhir tidak memanggil `follow_links`, padahal garisnya ada di graph.
+- Biayanya $0,089, lewat dari batas $0,08, karena penghenti biaya tidak menghitung jawaban yang masih berjalan. Sekarang dihitung.
+- RAG 20 passage sudah dibuat tetapi belum diukur. Soal ujian (`graph-final`) belum dijalankan.
 
 ## File yang berubah
 

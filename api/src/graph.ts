@@ -5,7 +5,7 @@ import { type Knowledge, type KnownEntity, RELATIONS, type RelationType, type Vo
 // (Paper)-[:HAS_SECTION]->(Section)-[:HAS_PASSAGE]->(Chunk)
 // (Paper)-[:FINDS]->(Finding)-[:EVIDENCED_BY]->(Chunk)     (Finding)-[:REPORTS_METRIC]->(Metric)
 // (Finding)-[:ABOUT|COMPARED_TO|TESTED_ON]->(Entity)       (Paper)-[:MENTIONS]->(Entity)
-// (Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON {paper_uid}]->(Entity), see ontology.ts
+// (Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON {paper_uid, evidence}]->(Entity), see ontology.ts. `evidence` is the uid of a chunk, if known
 // Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper.
 
 const RELATION_TYPES = Object.keys(RELATIONS) as RelationType[]
@@ -95,8 +95,8 @@ export async function savePaperGraph(paper: { uid: string; title: string }, grap
          CREATE (f)-[:REPORTS_METRIC]->(:Metric {uid: m.uid, paper_uid: $paper.uid, key: m.key, name: m.name, value: m.value})`, params)
       for (const type of RELATION_TYPES) {
         await tx.run(
-          `UNWIND $relations AS r MATCH (a:Entity {key: r.source}), (b:Entity {key: r.target}) MERGE (a)-[:${type} {paper_uid: $paper.uid}]->(b)`,
-          { paper, relations: graph.relations.filter((r) => r.type === type) })
+          `UNWIND $relations AS r MATCH (a:Entity {key: r.source}), (b:Entity {key: r.target}) MERGE (a)-[l:${type} {paper_uid: $paper.uid}]->(b) SET l.evidence = r.evidence`,
+          { paper, relations: graph.relations.filter((r) => r.type === type).map((r) => ({ ...r, evidence: r.evidence ?? null })) })
       }
     })
   } finally {
@@ -110,8 +110,8 @@ async function joinEntities(tx: ManagedTransaction, merge: { from: string; to: s
     await tx.run(`${pair} MATCH (x)-[r:${type}]->(old) MERGE (x)-[new:${type}]->(kept) ON CREATE SET new = properties(r)`, merge)
   }
   for (const type of RELATION_TYPES) {
-    await tx.run(`${pair} MATCH (old)-[r:${type}]->(x) WHERE x <> kept MERGE (kept)-[:${type} {paper_uid: r.paper_uid}]->(x)`, merge)
-    await tx.run(`${pair} MATCH (x)-[r:${type}]->(old) WHERE x <> kept MERGE (x)-[:${type} {paper_uid: r.paper_uid}]->(kept)`, merge)
+    await tx.run(`${pair} MATCH (old)-[r:${type}]->(x) WHERE x <> kept MERGE (kept)-[l:${type} {paper_uid: r.paper_uid}]->(x) SET l.evidence = coalesce(l.evidence, r.evidence)`, merge)
+    await tx.run(`${pair} MATCH (x)-[r:${type}]->(old) WHERE x <> kept MERGE (x)-[l:${type} {paper_uid: r.paper_uid}]->(kept) SET l.evidence = coalesce(l.evidence, r.evidence)`, merge)
   }
   await tx.run(
     `${pair} SET kept.names = kept.names + [x IN old.names WHERE NOT x IN kept.names], kept.aliases = kept.aliases + [x IN old.aliases WHERE NOT x IN kept.aliases]
@@ -247,6 +247,17 @@ async function matchEntities(name: string, paperUids: string[]): Promise<string[
 
 const MOST_FACTS = 200
 
+/** Every paper gets a turn, so one long paper cannot hide what the others report. */
+function takeTurns<T extends { paperUid: string }>(items: T[], limit: number): T[] {
+  const turn = new Map<string, number>()
+  const ranked = items.map((item) => {
+    const place = turn.get(item.paperUid) ?? 0
+    turn.set(item.paperUid, place + 1)
+    return { item, place }
+  })
+  return ranked.sort((a, b) => a.place - b.place).slice(0, limit).map(({ item }) => item)
+}
+
 async function readFacts(where: string, params: Record<string, unknown>, limit: number): Promise<Fact[]> {
   const { records } = await driver.executeQuery(
     `MATCH (p:Paper)-[:FINDS]->(f:Finding)-[:EVIDENCED_BY]->(e:Chunk) WHERE p.uid IN $papers AND ${where}
@@ -257,15 +268,7 @@ async function readFacts(where: string, params: Record<string, unknown>, limit: 
     params,
     { routing: neo4j.routing.READ },
   )
-  const facts = records.map((r) => r.toObject() as Fact)
-  // Every paper gets a turn, so one long paper cannot hide what the others report.
-  const turn = new Map<string, number>()
-  const ranked = facts.map((fact) => {
-    const place = turn.get(fact.paperUid) ?? 0
-    turn.set(fact.paperUid, place + 1)
-    return { fact, place }
-  })
-  return ranked.sort((a, b) => a.place - b.place).slice(0, limit).map(({ fact }) => fact)
+  return takeTurns(records.map((r) => r.toObject() as Fact), limit)
 }
 
 const linksTo = (types: string, keys: string) => `EXISTS { (f)-[:${types}]->(n:Entity) WHERE n.key IN $${keys} }`
@@ -298,6 +301,34 @@ export async function findFindings(topic: string, paperUids: string[], limit: nu
   if (topics.length === 0) return []
   return readFacts(`(${linksTo('ABOUT|COMPARED_TO|TESTED_ON', 'topics')} OR EXISTS { (f)-[:ABOUT]->(:Entity)-[r:SOLVES]->(n:Entity) WHERE n.key IN $topics AND r.paper_uid IN $papers })`,
     { topics, papers: paperUids }, limit)
+}
+
+interface LinkEnd {
+  key: string
+  name: string
+  aliases: string[]
+}
+
+export interface Link {
+  source: LinkEnd
+  type: RelationType
+  target: LinkEnd
+  paperUid: string
+  paper: string
+  evidence: string | null
+}
+
+/** What the papers connect to a name, in either direction. What a method uses and is tested on comes first, because families, tasks and comparisons are many. */
+export async function findLinks(name: string, type: RelationType | null, paperUids: string[], limit: number): Promise<Link[]> {
+  const { records } = await driver.executeQuery(
+    `MATCH (a:Entity)-[r]->(b:Entity) WHERE r.paper_uid IN $papers AND (a.key IN $keys OR b.key IN $keys) AND ($type IS NULL OR type(r) = $type)
+     MATCH (p:Paper {uid: r.paper_uid})
+     RETURN a {.key, .name, .aliases} AS source, type(r) AS type, b {.key, .name, .aliases} AS target, p.uid AS paperUid, p.title AS paper, r.evidence AS evidence
+     ORDER BY NOT type IN ['USES', 'EXTENDS', 'EVALUATED_ON'], type, source.key, target.key, paperUid`,
+    { keys: await matchEntities(name, paperUids), papers: paperUids, type },
+    { routing: neo4j.routing.READ },
+  )
+  return takeTurns(records.map((r) => r.toObject() as Link), limit)
 }
 
 /** The names that most findings are about. */

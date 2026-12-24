@@ -1,13 +1,14 @@
 import React from 'react'
 import { AgentStep } from '../types.ts'
 import { modeLabel } from '../tasks.ts'
-import { BookOpen, Combine, FileText, Globe, Loader2, Network, Route, Table2, TriangleAlert, Wrench } from 'lucide-react'
+import { BookOpen, Combine, FileText, Globe, Loader2, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
 
 const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string }> = {
   choose_mode: { label: 'Auto chose', icon: Route },
   search_papers: { label: 'Searched papers', icon: BookOpen },
   query_facts: { label: 'Looked up results', icon: Table2 },
   explore_graph: { label: 'Explored graph', icon: Network },
+  follow_links: { label: 'Followed links', icon: Waypoints },
   read_paper: { label: 'Read', icon: FileText, unit: 'notes' },
   combine_notes: { label: 'Combined', icon: Combine, unit: 'points' },
   search_web: { label: 'Searched the web', icon: Globe },
