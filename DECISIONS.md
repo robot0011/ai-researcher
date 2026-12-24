@@ -233,9 +233,10 @@ This document records the key architectural decisions made during the design and
 - **Decision**: Auto can choose `chat`: one model call without passages or tools (`api/src/small-talk.ts`). It is a path of the router and not an agent, because it has no steps to choose. It may talk about the app but not state facts, so that every fact still comes with a page. An empty library now goes through the router too.
 - **Consequences**:
   * *Pros*: A greeting costs about $0.0001. A new user with an empty library is told how to start, and can ask for papers right away.
-  * *Cons*: The router can send a real question here. In trials the reply then asked the user to send it as a question. Each message is read on its own, so "explain that more" gets a request for the full question.
+  * *Cons*: Each message is read on its own, so "explain that more" gets a request for the full question.
   * *Measured*: The mode was right for 40 of 40 trial questions and for 26 of 28 kept for the end. The two misses were a request to write code, which went to chat, and a question about "my papers", which went to arXiv.
 - **Learned from trials with the real model**: "Halo" was read as English 12 of 12 times. One example in the prompt fixed it.
+- **Changed after the first real use**: "versi ros2 terakhir apa hayo?" went to chat because of its playful tone, and the reply asked the user to send the question again. The router now has an example of a playful question. Because a router will be wrong again, chat can also hand a question over: it replies `NEEDS_SEARCH`, and the app goes on with Quick and shows both choices. In the same chat, "hi" after five Indonesian messages got an English reply, so the language of an English message of one or two words now comes from the three messages before it. Code decides when, because the same rule in the prompt of the router made it misread whole sentences. Measured after that: the router was right for 43 or 44 of 45 trial questions in each run, and which ones it missed changed. It sent this same question to chat again, but chat handed it over 4 of 4 times. It also handed over the request to write code, and kept replying to greetings.
 
 ---
 

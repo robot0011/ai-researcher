@@ -46,6 +46,11 @@
     { "question": "Ibu kota Prancis apa?", "mode": ["quick", "agent"] },
     { "question": "Thanks! And which datasets does Self-RAG use?", "mode": ["quick", "agent"] },
     { "question": "jelasin lebih detail dong", "mode": "chat" },
+    { "question": "versi ros2 terakhir apa hayo ?", "mode": ["quick", "agent"] },
+    { "question": "tebak siapa yang nemuin telepon wkwk", "mode": ["quick", "agent"] },
+    { "question": "eh btw python sekarang udah versi berapa sih hehe", "mode": ["quick", "agent"] },
+    { "question": "haha iya deh, makasih", "mode": "chat" },
+    { "question": "apa kabar hayo?", "mode": "chat" },
     { "question": "What is direct preference optimization?", "mode": ["quick", "agent"] },
     { "question": "Which paper in my library should I read first to understand RAG?", "mode": ["agent", "quick"] },
     { "question": "Cari di paper-paperku bagian yang membahas reranking", "mode": ["agent", "quick"] },
@@ -62,6 +67,16 @@
     { "question": "Celah riset apa yang belum diisi soal evaluasi RAG?", "mode": "gaps" },
     { "question": "What should I study next after Self-RAG and CRAG?", "mode": "gaps", "papers": ["selfrag", "crag"] },
     { "question": "Suggest future studies based on all papers here", "mode": "gaps", "papers": [] }
+  ],
+  "languages": [
+    { "earlier": ["versi ros2 terakhir apa hayo ?", "jadi apa versi ros2 terbaru ?"], "question": "hi", "language": "Indonesian", "mode": ["chat"] },
+    { "earlier": ["lagi ngapain ?"], "question": "ok", "language": "Indonesian", "mode": ["chat"] },
+    { "earlier": ["Carikan paper tentang robot dong"], "question": "thanks!", "language": "Indonesian", "mode": ["chat"] },
+    { "earlier": ["apa itu RAG?"], "question": "Self-RAG?", "language": "Indonesian", "mode": ["quick", "agent"] },
+    { "earlier": ["apa itu RAG?", "makasih"], "question": "How does RAPTOR build its tree?", "language": "English", "mode": ["quick", "agent"] },
+    { "earlier": ["What is RAG?"], "question": "hi", "language": "English", "mode": ["chat"] },
+    { "earlier": ["What is RAG?"], "question": "Kalau GraphRAG itu apa?", "language": "Indonesian", "mode": ["quick", "agent"] },
+    { "earlier": ["Bandingkan DPR dan HyDE"], "question": "halo", "language": "Indonesian", "mode": ["chat"] }
   ],
   "final": [
     { "question": "What is the size of the REALM knowledge corpus?", "mode": "quick" },

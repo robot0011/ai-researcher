@@ -30,9 +30,9 @@ export const MODES: { id: ChatMode; label: string; hint: string }[] = [
 /** Only Auto chooses to chat, so it has no button. */
 export const modeLabel = (mode: string) => mode === 'chat' ? 'Chat' : MODES.find((m) => m.id === mode)?.label ?? mode
 
-/** The name of the mode that Auto chose, or null when the user chose it. */
+/** The name of the mode that Auto chose last, because Chat can hand over a question. Null when the user chose it. */
 export function autoChoice(steps: AgentStep[]): string | null {
-  const step = steps.find((s) => s.tool === 'choose_mode')
+  const step = steps.filter((s) => s.tool === 'choose_mode').at(-1)
   return step ? modeLabel(step.input) : null
 }
 

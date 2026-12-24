@@ -7,6 +7,7 @@ const TOPICS = [
   ['What is speculative decoding?', 'English'],
   ['Apa itu federated learning?', 'Indonesian'],
   ['What is CRISPR used for?', 'English'],
+  ['versi ros2 terakhir apa hayo ?', 'Indonesian'],
 ] as const
 const ABOUT_THE_LIBRARY = [
   ['Which of my papers use GPT-4 as a judge?', 'English'],

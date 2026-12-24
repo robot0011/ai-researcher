@@ -258,7 +258,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/auto',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamEvents(body, request, (signal) => answerAutomatically(body.message, scope, { signal }))
+      return streamEvents(body, request, (signal) => answerAutomatically(body.message, scope, { signal, chatUid: body.chat_uid }))
     },
     {
       body: chatBody,

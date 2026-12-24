@@ -95,7 +95,7 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Combiner | Which notes belong together | The table and the source numbers | `paper-tasks.ts` |
 | Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 5 papers. Only the user adds one | `literature.ts` |
 | Web explainer | The words of the explanation | One search. A link that the search did not return is removed | `web.ts` |
-| Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it | `small-talk.ts` |
+| Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it. A question sent here by mistake goes on to Quick | `small-talk.ts` |
 
 The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
 
@@ -247,7 +247,7 @@ A reader sees about twenty passages of its paper and returns notes with passage 
 
 ## Chats
 
-Every answered question is saved in Postgres with its sources (`chats.ts`). The model does not get earlier questions of the chat.
+Every answered question is saved in Postgres with its sources (`chats.ts`). The model that answers does not get earlier questions of the chat. Only the language of a one or two word English message, such as "hi", comes from the last three (`chooseRoute`).
 
 ## Graph
 

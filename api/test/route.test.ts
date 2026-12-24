@@ -23,6 +23,20 @@ test('returns the mode, the papers the user named, and the cost', async () => {
   expect((await choose({ mode: 'quick' })).route.named).toEqual([])
 })
 
+test('a short English message keeps the language of the chat', async () => {
+  const asked: string[] = []
+  const nameLanguage = async (text: string) => (asked.push(text), { language: 'Indonesian', cost: 0.002 })
+  const languageOf = async (question: string, options: object = {}) =>
+    (await choose({ mode: 'chat' }, { question, earlier: ['lagi ngapain?', 'apa itu ROS 2?'], nameLanguage, ...options })).route
+  expect(await languageOf('hi')).toMatchObject({ language: 'Indonesian', cost: 0.003 })
+  expect(asked).toEqual(['lagi ngapain?\napa itu ROS 2?'])
+  expect(await languageOf('How does RAPTOR build it?')).toMatchObject({ language: 'English', cost: 0.001 })
+  expect(await languageOf('hi', { earlier: [] })).toMatchObject({ language: 'English' })
+  const makasih = await choose({ mode: 'chat', language: 'Indonesian' }, { question: 'makasih', earlier: ['What is RAG?'], nameLanguage })
+  expect(makasih.route.language).toBe('Indonesian')
+  expect(asked).toHaveLength(1)
+})
+
 test('ignores papers that do not exist', async () => {
   expect((await choose({ mode: 'gaps', papers: [0, 2, 99, -1] })).route.named).toEqual([papers[1]!])
 })

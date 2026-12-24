@@ -2,14 +2,15 @@ import { startActiveObservation } from '@langfuse/tracing'
 import { type AgentEvent, runAgent } from './agent'
 import { callModel } from './agent-model'
 import { writeAnswer } from './answer-writer'
+import { recentQuestions } from './chats'
 import { embed } from './embeddings'
 import { env } from './env'
 import { type GraphData, readEvidenceGraph } from './graph'
-import { type LiteratureAnswer, suggestPapers } from './literature'
+import { type LiteratureAnswer, nameLanguage, suggestPapers } from './literature'
 import { LLMError, generate } from './llm'
 import { type PaperTask, TASKS, type TaskPaper, runPaperTask } from './paper-tasks'
 import { chunkUid } from './papers'
-import { chooseRoute, isPaperTask, papersForTask } from './route'
+import { type Mode, chooseRoute, isPaperTask, papersForTask } from './route'
 import { type SearchScope, type Source, findPassages, listPapers, searchChunks } from './search'
 import { type ChatReply, replyToChat } from './small-talk'
 import { MAX_QUERY, createTools } from './tools'
@@ -113,13 +114,15 @@ export interface NeedsPapers {
 }
 
 const ROUTE_STEP = 'route'
+const REROUTE_STEP = 'reroute'
 
 /** Lets a model choose the mode, then answers exactly as that mode does. The choice and the answer are separate traces. */
-export async function* answerAutomatically(question: string, scope: SearchScope, { signal }: { signal?: AbortSignal } = {}): AsyncGenerator<AutoEvent> {
+export async function* answerAutomatically(question: string, scope: SearchScope, { signal, chatUid }: { signal?: AbortSignal; chatUid?: string | null } = {}): AsyncGenerator<AutoEvent> {
+  const earlier = await recentQuestions(chatUid, scope.libraryUid)
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   const { mode, named, language, cost } = await startActiveObservation('choose-mode', async (chain) => {
     chain.update({ input: question, metadata: { ...scope } })
-    const route = await chooseRoute({ question, papers, generate: (system, user) => generate('pick-mode', system, user, { json: true, signal }) })
+    const route = await chooseRoute({ question, papers, earlier, nameLanguage: (text) => nameLanguage(text, signal), generate: (system, user) => generate('pick-mode', system, user, { json: true, signal }) })
     chain.update({ output: { mode: route.mode, papers: route.named.map((p) => p.title) } })
     return route
   }, { asType: 'chain' })
@@ -129,14 +132,14 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
     yield { type: 'needs_papers', task: forTask.task, papers: forTask.papers }
     return
   }
-  yield { type: 'calls', calls: [{ id: ROUTE_STEP, tool: 'choose_mode', input: mode }] }
-  yield { type: 'results', results: [{ id: ROUTE_STEP, found: 1, added: 1 }] }
+  yield* showChoice(ROUTE_STEP, mode)
 
+  const search = () => papers.length > 0 ? quickEvents(question, scope, language, signal) : answerWithAgent(question, scope, { signal })
   const run = (): AsyncGenerator<AnswerEvent | LiteratureAnswer | ChatReply> => {
     if (forTask) return answerWithPaperTask(forTask.task, question, forTask.papers, { signal })
-    if (mode === 'quick' && papers.length > 0) return quickEvents(question, scope, language, signal)
+    if (mode === 'quick') return search()
     if (mode === 'literature') return suggestPapers(question, scope, { signal, language })
-    if (mode === 'chat') return chatEvents(question, language, papers.length, signal)
+    if (mode === 'chat') return chatEvents(question, language, papers.length, search, signal)
     return answerWithAgent(question, scope, { signal })
   }
   // A question about a certain paper has no answer on the web. Compare, Gaps and the others never set `missing`.
@@ -149,6 +152,11 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
       else yield answer
     }
   }
+}
+
+async function* showChoice(id: string, mode: Mode): AsyncGenerator<AnswerEvent> {
+  yield { type: 'calls', calls: [{ id, tool: 'choose_mode', input: mode }] }
+  yield { type: 'results', results: [{ id, found: 1, added: 1 }] }
 }
 
 const WEB_STEP = 'web'
@@ -177,13 +185,19 @@ async function* quickEvents(question: string, scope: SearchScope, language: stri
   yield { type: 'answer', ...answer, sources: numberSources(sources), stopped: null }
 }
 
-async function* chatEvents(message: string, language: string, papers: number, signal?: AbortSignal): AsyncGenerator<ChatReply> {
-  yield await startActiveObservation('reply-to-chat', async (chain) => {
+async function* chatEvents(message: string, language: string, papers: number, search: () => AnswerEvents, signal?: AbortSignal): AsyncGenerator<AnswerEvent | ChatReply> {
+  const { answer, cost } = await startActiveObservation('reply-to-chat', async (chain) => {
     chain.update({ input: message })
     const reply = await replyToChat({ message, language, papers, generate: (system, user) => generate('write-chat-reply', system, user, { signal }) })
-    chain.update({ output: reply.content })
+    chain.update({ output: reply.answer?.content ?? 'needs a search' })
     return reply
   }, { asType: 'chain' })
+  if (answer) {
+    yield answer
+    return
+  }
+  yield* showChoice(REROUTE_STEP, 'quick')
+  for await (const event of search()) yield event.type === 'answer' ? { ...event, cost: event.cost + cost } : event
 }
 
 export const numberSources = (sources: Source[]) => sources.map(({ uid, ...source }, i) => ({ ...source, id: uid, number: i + 1 }))

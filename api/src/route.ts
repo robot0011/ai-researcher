@@ -11,7 +11,7 @@ export const MODES = {
   compare: 'The user wants whole papers or their methods set side by side, as a table or overview, and asks about no particular detail.',
   gaps: 'The user wants research gaps, open problems across papers, or ideas for what to study next. A question about the limitations of one method is not this.',
   literature: 'The user asks to find, search for or recommend papers that are not in the library, such as on arXiv, newer work, or something to read on a topic. A question about a topic is not this. Neither is a request to find something in "my papers", "my library" or "these papers", or to choose among them: those are already in the library.',
-  chat: 'The message only greets, thanks or says goodbye, asks what this app can do or how to use it, or only refers to an earlier answer without a topic, such as "explain that more". A message that also asks for anything else is not this, even if it begins with a greeting. Neither is a question about general knowledge.',
+  chat: 'The message only greets, thanks or says goodbye, asks what this app can do or how to use it, or only refers to an earlier answer without a topic, such as "explain that more". A message that also asks for anything else is not this, even if it begins with a greeting. Neither is a question about general knowledge, however casual or playful it sounds.',
 } satisfies Record<'quick' | 'agent' | 'literature' | 'chat' | PaperTask, string>
 
 export type Mode = keyof typeof MODES
@@ -33,15 +33,19 @@ ${modes.includes('compare') ? '- "Compare Alpha and Beta" is {"mode": "compare",
 - "Hello!" is {"mode": "chat", "papers": [], "language": "English"}
 - "Halo" is {"mode": "chat", "papers": [], "language": "Indonesian"}
 - "Hello, what is sorting?" is {"mode": "quick", "papers": [], "language": "English"}
+- "haha guess who invented sorting" is {"mode": "quick", "papers": [], "language": "English"}
 Reply with only JSON that has the keys "mode", "papers" and "language", as in the examples.`
 
 interface RouteOptions<P extends TaskPaper> {
   question: string
   papers: P[]
+  /** What the user sent before in this chat, oldest first. */
+  earlier?: string[]
+  nameLanguage?: (text: string) => Promise<{ language: string; cost: number }>
   generate: (system: string, user: string) => Promise<{ text: string; cost: number }>
 }
 
-export async function chooseRoute<P extends TaskPaper>({ question, papers, generate }: RouteOptions<P>) {
+export async function chooseRoute<P extends TaskPaper>({ question, papers, earlier = [], nameLanguage, generate }: RouteOptions<P>) {
   const possible = (Object.keys(MODES) as Mode[]).filter((mode) => !isPaperTask(mode) || papers.length >= TASKS[mode].papers.min)
   const titles = papers.map((p, i) => `${i + 1}. ${escapeMarkup(p.title)}`).join('\n')
   const shape = z.object({ mode: z.enum(possible), language: languageName, papers: z.array(z.number()).nullish() })
@@ -59,8 +63,15 @@ export async function chooseRoute<P extends TaskPaper>({ question, papers, gener
     throw error
   })
   const named = [...new Set(choice.papers)].flatMap((n) => papers[n - 1] ?? [])
+  if (nameLanguage && earlier.length > 0 && choice.language === 'English' && isShort(question)) {
+    const before = await nameLanguage(earlier.join('\n'))
+    return { mode: choice.mode, named, language: before.language, cost: cost + before.cost }
+  }
   return { mode: choice.mode, named, language: choice.language, cost }
 }
+
+// People write "hi" and "thanks" in the middle of a chat in another language. Told this in the prompt, the model also misread whole sentences.
+const isShort = (question: string) => question.trim().split(/\s+/).length <= 2
 
 class UnusableReply extends LLMError {}
 

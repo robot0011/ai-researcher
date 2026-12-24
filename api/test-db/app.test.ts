@@ -22,6 +22,7 @@ let failWith: string | null = null
 let qdrantIsDown = false
 const realFetch = globalThis.fetch
 let lastPrompt = ''
+let lastNaming = ''
 let quickReply = 'Cats sleep [1].'
 let arxivPdf: Uint8Array<ArrayBuffer> | null = null
 let route: object = { mode: 'quick' }
@@ -73,6 +74,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
   }
   if (/Reply with only JSON: {"language"/.test(system)) {
+    lastNaming = body.messages.at(-1).content
     return Response.json({ choices: [{ message: { content: '{"language": "English"}' } }], usage: { cost: 0.0001 } })
   }
   if (/"topic": "token cost"/.test(system)) {
@@ -668,9 +670,9 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
     await settled(body.paper_uid)
     uids.push(body.paper_uid)
   }
-  const ask = async (paper_uid?: string) => {
+  const ask = async (paper_uid?: string, chat_uid?: string, message = 'What do cats do?') => {
     const response = await app.handle(new Request('http://localhost/api/chat/auto', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'What do cats do?', library_uid: library, paper_uid }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, paper_uid, chat_uid }),
     }))
     return (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
   }
@@ -704,6 +706,24 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   expect(greeting[2]).toMatchObject({ type: 'answer', kind: 'chat', content: 'Halo!', citations: [] })
   expect(greeting[2].cost).toBeCloseTo(0.0025)
   expect((await traceOf('reply-to-chat')).tree).toHaveLength(2)
+
+  // A short message takes its language from what was asked before in this chat, but not in another one.
+  route = { mode: 'chat', language: 'English' }
+  lastNaming = ''
+  await ask(undefined, undefined, 'hi')
+  expect(lastNaming).toBe('')
+  await ask(undefined, greeting[2].chat_uid, 'hi')
+  expect(lastNaming).toBe('Question: What do cats do?')
+  route = { mode: 'chat' }
+
+  // A question that the router took for small talk is searched, not sent back to the user.
+  quickReply = 'NEEDS_SEARCH'
+  const rerouted = await ask()
+  expect(rerouted.slice(0, 2)).toEqual(chosen('chat'))
+  expect(rerouted[2]).toEqual({ type: 'calls', calls: [{ id: 'reroute', tool: 'choose_mode', input: 'quick' }] })
+  expect(rerouted.at(-1)).toMatchObject({ kind: 'web', content: 'Kucing itu hewan [1].' })
+  expect(rerouted.at(-1).cost).toBeCloseTo(0.0095)
+  quickReply = 'Cats sleep [1].'
 
   await add('Cats sleep long')
   await add('Rockets fly far')

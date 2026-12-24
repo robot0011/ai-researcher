@@ -21,6 +21,7 @@ test('turns the links of the model into numbered sources, in the order they are 
   ])
   expect(result.cost).toBe(0.007)
   expect(system).toContain('in Indonesian')
+  expect(system).toContain(new Date().toISOString().slice(0, 10)) // Or the model takes an old page for the latest version.
 })
 
 test('reads addresses and sentences with brackets', async () => {
