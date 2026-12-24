@@ -49,33 +49,30 @@ What these numbers do not show:
 
 - Claude wrote most of the questions and graded the answers. No person has checked the grades.
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
-- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. So searching several times helped, and the graph has not been shown to help.
+- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions.
 - The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
 
-### When does the graph help?
+### Does the graph help?
 
-Two kinds of question were compared, and which kind a question is was fixed before any answer (December 2026).
-
-**The answer is spread over papers**, such as "which papers test on TriviaQA?", or is only found through another paper. The same 14 answers to 11 questions:
+17 questions were kept aside and asked once, after the code was finished (December 2026). Their answers are spread over several papers, such as "which papers test on Natural Questions?", or are only found through another paper.
 
 | | Plain RAG | Agent without graph | Agent with graph | Agent that chooses |
 |---|---|---|---|---|
-| Correct | 6 of 14 | 11 of 14 | **14 of 14** | **14 of 14** |
-| Cites all the expected evidence | 1 of 13 | 2 of 13 | 4 of 13 | **7 of 13** |
-| Cost per answer | **$0.0012** | $0.0025 | $0.0016 | $0.0016 |
+| Correct | 5 of 17 | 11 of 17 | **15 of 17** | 13 of 17 |
+| Correct, after a second look | 5 of 17 | 12 of 17 | **14 of 17** | 12 of 17 |
+| Lists over the library | 1 of 8 | 5 of 8 | **6 of 8** | 5 of 8 |
+| Cost per answer | **$0.0015** | $0.0020 | $0.0018 | $0.0016 |
 
-**The answer stands in one place**, such as a number or a setting. 30 questions, each asked once, with an earlier version of the agents:
+- **An agent is clearly better than plain RAG on these questions.**
+- **The agent with the graph came first, but its lead over the same agent without a graph is small enough to be luck.** After the second look, it won four questions and lost two.
+- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so the app does not use it. The agent in the app always has the graph and decides for itself when to open it.
+- On 30 questions about one fact, all three older versions were right 29 times. The graph adds nothing there.
 
-| | Plain RAG | Agent without graph | Agent with graph |
-|---|---|---|---|
-| Correct | 29 of 30 | 29 of 30 | 29 of 30 |
-| Cost per answer | $0.00045 | **$0.00035** | $0.00041 |
+About the numbers:
 
-So the graph helped when the answer was spread out, and added nothing when it was not. The last column of the first table is an agent that decides this itself: a small model call names the kind of question, and code then opens the graph or leaves it out. It chose as expected for 58 of 61 questions.
-
-- The graph and its tools were improved with these same 11 questions, so the first table leans in their favour. In the round before, the agents with and without the graph were level (13 and 14 of 17). A separate set of 17 questions is kept for one last measurement and has not been run.
-- 14 answers are few, and three questions were asked twice. The run stopped at its cost limit.
-- Choosing has not made answers more correct than always offering the graph. It cited more of the evidence. It is not switched on in the app, because it has not been measured on questions with an answer in one place.
+- The first row holds the grades of a model that did not know the methods. Claude then read the six questions on which the agents differed, and corrected one that was graded wrongly in favour of the graph. That second look was not blind.
+- One answer key was made more lenient for all methods before anyone answered: a side use of HotpotQA in the GraphRAG paper may be named or left out.
+- 20 papers is a small library, and an agent can search most of it. Whether the graph matters more in a larger one has not been measured.
 - Plain RAG reads 5 passages and an agent reads more. Plain RAG with 20 passages is built but not measured.
 
 ## Prompt injection

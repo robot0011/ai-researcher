@@ -332,6 +332,24 @@ Hasil 14 jawaban yang sama dari soal latihan, dinilai AI tanpa tahu pesertanya:
 - Satu jawaban pemilih menaruh Toolformer di daftar GSM8K sambil menulis bahwa angkanya tidak ada. Penilai menganggapnya benar. Jawaban serupa di putaran sebelumnya dinilai sebagian.
 - Biayanya $0,091. Soal ujian belum dijalankan, dan tes `injection.ts` belum diulang setelah petunjuk agent berubah.
 
+### Hasil ujian (24 Desember 2026)
+
+17 soal `EVAL_SET=graph-final`, dijalankan sekali pada commit `1a2aaba`, biaya $0,118.
+
+| | RAG 5 passage | Agent tanpa graph | Graph agent | Agent yang memilih |
+|---|---|---|---|---|
+| Benar, nilai asli | 5 | 11 | 15 | 13 |
+| Benar, setelah diperiksa | 5 | 12 | 14 | 12 |
+| Mengutip semua bukti | 1/16 | 4/16 | 5/16 | 3/16 |
+| Biaya per jawaban | $0,0015 | $0,0020 | $0,0018 | $0,0016 |
+
+- Yang diperiksa enam soal yang membedakan para agent. `chain-06` dikoreksi: soalnya menanyakan ukuran data di paper GraphRAG, tetapi graph agent dan agent pemilih memberi ukuran dari paper LightRAG. Agent tanpa graph menyebut angka yang tepat.
+- Setelah koreksi, graph agent menang di empat soal dan kalah di dua melawan agent tanpa graph. Itu bisa kebetulan. Salah satu kemenangannya (`chain-12`) didapat tanpa membuka alat graph.
+- Syarat untuk pemilih, yaitu minimal sama benarnya dengan lawan terbaik, **tidak terpenuhi**. Karena itu ia tidak dinyalakan di app.
+- Kesalahan pemilih: berhenti setelah satu hubungan (`chain-11`), dan memasukkan Self-RAG ke penguji Natural Questions (`wide-09`).
+- Satu jawaban graph agent berbahasa Mandarin untuk soal berbahasa Indonesia (`chain-09`).
+- Soal ini sudah dibaca, jadi tidak bisa dipakai lagi sebagai ujian.
+
 ## File yang berubah
 
 | File | Perubahan |
