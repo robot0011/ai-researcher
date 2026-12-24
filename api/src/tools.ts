@@ -51,12 +51,12 @@ function describeFact({ claim, subject, comparedWith, datasets, metrics, paper, 
 
 const describeLink = ({ source, type, target }: Link) => `${source.name} ${type.toLowerCase().replaceAll('_', ' ')} ${target.name}`
 
-/** A link does not store where it was read, so the closest passage that names its ends stands for it. A link without one is not shown. */
+/** Not every link stores where it was read. For the others, the closest passage that names its ends stands for it, and a link without one is not shown. */
 async function proveLinks(links: Link[]) {
   if (links.length === 0) return []
   const vectors = await embed(links.map(describeLink))
   const proven = await Promise.all(links.map(async (link, i) => {
-    const chunkUids = await findNaming(link.paperUid, link.source.aliases, link.target.aliases)
+    const chunkUids = link.evidence ? [link.evidence] : await findNaming(link.paperUid, link.source.aliases, link.target.aliases)
     const [passage] = await searchChunks(vectors[i] as number[], { chunkUids }, 1)
     return passage ? [{ link, passage }] : []
   }))
@@ -111,7 +111,7 @@ function defineTools(scope: SearchScope, graph: boolean): AgentTool[] {
     {
       name: 'follow_links',
       description:
-        'List what is directly connected to one name, in both directions and across all papers: what it uses, extends, is a kind of, was tested on or was compared with, and what uses, extends or was tested on it. Best for "which papers use X", and for a question that describes a thing through another one, such as "the retriever that A uses": follow the link first, then look up what you found. Links can be missing, so also search for a complete list.',
+        'List what is directly connected to one name, in both directions and across all papers: what it uses, extends, is a kind of, was tested on or was compared with, and what uses, extends or was tested on it. Best for "which papers use X" or "which papers test on X", and for a question that describes a thing through another one, such as "the retriever that A uses": follow the link first, then look up what you found. Links can be missing, so also search for a complete list.',
       schema: z.object({
         name: z.string().trim().min(2).max(80).describe('One name, such as BM25 or HotpotQA'),
         relation: z.enum(Object.keys(RELATIONS) as [RelationType, ...RelationType[]]).nullish().describe('Only links of this type. Leave it out for all'),

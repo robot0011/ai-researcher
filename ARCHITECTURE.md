@@ -16,7 +16,7 @@ This is the development setup. In the Docker image there is no Vite: the API als
 ## Adding a paper
 
 1. `pdf.ts` reads the pages and cuts them into passages at headings and sentence ends. A passage never crosses a page or a section. The bibliography is skipped.
-2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for entities, relations and findings. A second call checks the findings: one that cannot be quoted from its passage is dropped.
+2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for entities, relations and findings. A second call checks the findings: one that cannot be quoted from its passage is dropped. A last call lists the datasets, retrievers and parts of the experiments, each with a quote. The passage that holds the quote is stored on the link.
 3. One paper at a time, a model call names the family and task of each method, using the names the library already has. The graph is then saved in Neo4j. Then one Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
 4. If any step fails, the paper is marked `failed` with the reason and its graph is removed.
 

@@ -86,7 +86,7 @@
     "paper": null,
     "language": "id",
     "question": "Paper mana saja di library yang memakai BM25 sebagai retriever untuk metodenya sendiri, bukan hanya sebagai pembanding?",
-    "answer": "Fusion-in-Decoder (untuk SQuAD), Toolformer (sebagai mesin pencari), dan Adaptive-RAG. DPR yang digabung dengan BM25 (BM25+DPR) boleh disebut atau tidak.",
+    "answer": "Fusion-in-Decoder (untuk SQuAD), Toolformer (sebagai mesin pencari), dan Adaptive-RAG. DPR, RAG, dan RAPTOR hanya mencoba BM25 sebagai gabungan atau pengganti, jadi boleh disebut atau tidak.",
     "evidence": [
       {
         "paper": "2007.01282",

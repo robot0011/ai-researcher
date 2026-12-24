@@ -77,6 +77,10 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (/"points"|"ideas"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ points: [{ text: 'Both differ', notes: [1, 2] }], gaps: [{ title: 'Gap', text: 'Missing', notes: [1] }] }) } }], usage: { cost: 0.001 } })
   }
+  if (/"parts": \[/.test(system)) {
+    const [quote, method, name] = body.messages[1].content.match(/(\S+) is tried on (\S+)/) ?? []
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ method, datasets: quote ? [{ name, quote }] : [], parts: [] }) } }], usage: { cost: 0.0001 } })
+  }
   const json = (value: object) => Response.json({ choices: [{ message: { content: JSON.stringify(value) } }], usage: { cost: 0.0001 } })
   const user: string = body.messages[1].content
   if (/"entities": \[/.test(system)) {
@@ -449,7 +453,7 @@ test('follow_links shows what is connected to a name, each with a passage that n
   const hidden = await inLibrary('Hidden links', ['Secret uses BM25'])
   const { library, remove } = await inLibrary('Links',
     ['Rockets fly', 'Reader-RAG uses BM25', 'Reader-RAG scores 54.9 on PopQA against GPT-4'],
-    ['Searcher uses BM25'])
+    ['Searcher uses BM25', 'Others made BeirQA before Searcher', 'Searcher is tried on BeirQA'])
   const ask = (args: object) => useGraphTool('follow_links', args, library)
 
   traces.reset()
@@ -468,6 +472,9 @@ test('follow_links shows what is connected to a name, each with a passage that n
   const all = await ask({ name: 'Reader-RAG' })
   expect(all.told).toContain('Reader-RAG uses BM25')
   expect(all.told).toContain('Reader-RAG compared with GPT-4')
+
+  const listed = await ask({ name: 'BeirQA' })
+  expect(listed.told).toMatch(/Searcher evaluated on BeirQA \(.*, page 3\)/)
 
   expect((await ask({ name: 'BM25', relation: 'EXTENDS' })).result.found).toBe(0)
   const unknown = await ask({ name: 'Unicorns' })

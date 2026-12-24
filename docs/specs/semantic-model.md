@@ -278,6 +278,23 @@ Graph dicek dengan 10 soal latihan yang punya jawaban, tanpa OpenRouter:
 - Yang sudah dicek: garis untuk ketiga soal itu terbaca dan punya passage. Apakah model memakai tool ini dan jawabannya membaik **belum diukur**.
 - Berikutnya: `EVALUATED_ON` hanya dibuat dari kalimat hasil, sehingga dataset yang cuma didaftar di bagian eksperimen hilang. Penguji TriviaQA baru 3 dari 6 paper.
 
+### Dataset dan komponen tiap paper (24 Desember 2026)
+
+Panggilan baru, `list-setup`, membaca seluruh paper dan menyebut dataset, retriever dan komponen yang dipakai eksperimennya, masing-masing dengan kutipan. Kode mencari kutipan itu di paper. Item yang kutipannya tidak ada, atau tidak memuat namanya, dibuang. Passage tempat kutipan itu disimpan di garis (`evidence`), jadi `follow_links` menunjukkan halaman yang tepat.
+
+| Dicari di graph | Sebelum | Sesudah |
+|---|---|---|
+| Penguji TriviaQA | 3/6 paper | 6/6 |
+| Penguji GSM8K | 2/3 paper | 3/3 |
+| Pemakai BM25 | 1/3 paper | 3/3 |
+
+- Angka ini hanya tentang isi graph. Apakah jawaban membaik **belum diukur**.
+- Biayanya $0,079 untuk 20 paper, termasuk mencoba tiga versi petunjuk di beberapa paper. Mengindeks satu paper jadi sekitar $0,003 lebih mahal.
+- Petunjuknya disetel dengan soal latihan. Ketepatan semua garis baru belum dinilai satu per satu.
+- Yang masih hilang: Lost in the Middle, karena paper itu tidak mengusulkan metode. Beberapa dataset juga hilang karena kutipannya tidak memuat namanya, misalnya ARC-Challenge di Self-RAG.
+- `chain-05` (jumlah soal HotpotQA) sengaja dibiarkan: graph menunjukkan papernya, angkanya dicari di teks.
+- Dua kunci jawaban diperjelas sebelum ada jawaban, karena graph menunjukkan pemakaian yang benar tapi sampingan: GraphRAG memakai HotpotQA untuk menghitung entitas (`wide-07`, soal ujian), dan DPR, RAG serta RAPTOR mencoba BM25 (`wide-04`). Menyebutnya sekarang tidak dihitung salah, untuk semua peserta.
+
 ## File yang berubah
 
 | File | Perubahan |

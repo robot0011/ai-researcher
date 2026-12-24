@@ -48,7 +48,7 @@
     "paper": null,
     "language": "id",
     "question": "Selain paper yang memperkenalkannya, paper mana saja di library yang menguji metodenya di HotpotQA?",
-    "answer": "Tiga paper: ReAct, Reflexion, dan Adaptive-RAG.",
+    "answer": "Tiga paper: ReAct, Reflexion, dan Adaptive-RAG. GraphRAG hanya memakainya untuk menghitung entitas yang diekstrak, jadi boleh disebut atau tidak.",
     "evidence": [
       {
         "paper": "2210.03629",

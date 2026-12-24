@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { type KnownEntity, RELATIONS, buildPrompt, checkFindings, entityKey, matchToKnown, parseKnowledge, placeInLibrary, resolveNames, searchKeys, toKey, withoutVagueNames } from '../src/ontology'
+import { type KnownEntity, RELATIONS, buildPrompt, addSetup, checkFindings, entityKey, matchToKnown, parseKnowledge, placeInLibrary, resolveNames, searchKeys, toKey, withoutVagueNames } from '../src/ontology'
 
 const passages = [{ uid: 'p_c0', page: 1, text: 'one' }, { uid: 'p_c1', page: 7, text: 'On PopQA, Self-RAG reaches 54.9% and RAG 40.3%. HOTPOTQA is harder.' }]
 const parse = (reply: unknown) => parseKnowledge(JSON.stringify(reply), passages)
@@ -201,6 +201,58 @@ test('the checker corrects findings and drops those without a real quote from th
     { source: 'selfrag', type: 'COMPARED_WITH', target: rag },
     { source: 'selfrag', type: 'EVALUATED_ON', target: 'popqa' },
   ])
+})
+
+const setupPassages = [
+  { uid: 'p_c0', page: 2, text: 'TriviaQA was made by others.' },
+  { uid: 'p_c1', page: 6, text: 'We evaluate on TriviaQA (Joshi et al., 2017) and Pop-\nQA. Our retriever is BM25.' },
+]
+const searcher = () => parse({ entities: [{ name: 'Searcher', kind: 'method' }, { name: 'Self-RAG', kind: 'method' }] })
+
+test('adds the datasets and parts of a paper, each with the passage that holds the quote', async () => {
+  let asked = ''
+  const { relations, entities } = await addSetup('A paper', searcher(), setupPassages, async (_, user) => {
+    asked = user
+    return JSON.stringify({
+      method: 'Searcher',
+      datasets: [
+        { name: 'TriviaQA', quote: 'We evaluate on TriviaQA' },
+        { name: 'PopQA', quote: 'evaluate on TriviaQA (Joshi et al., 2017) and PopQA' },
+        { name: 'FEVER', quote: 'We evaluate on FEVER' },
+        { name: 'WebShop', quote: 'We evaluate on TriviaQA' },
+        { name: 'TriviaQA', quote: null },
+      ],
+      retrievers: [{ name: 'BM25', quote: 'Our retriever is BM25' }],
+      parts: [
+        { name: 'Searcher', kind: 'method', quote: 'Our retriever is BM25' },
+        { name: 'BM25', kind: 'person', quote: 'Our retriever is BM25' },
+      ],
+    })
+  })
+  expect(asked).toContain('- Self-RAG')
+  expect(asked).toContain('TriviaQA was made by others.')
+  expect(relations).toEqual([
+    { source: 'searcher', type: 'EVALUATED_ON', target: 'triviaqa', evidence: 'p_c1' },
+    { source: 'searcher', type: 'EVALUATED_ON', target: 'popqa', evidence: 'p_c1' },
+    { source: 'searcher', type: 'USES', target: 'bm25', evidence: 'p_c1' },
+  ])
+  expect(entities.map((e) => [e.name, e.kind])).toEqual([['Searcher', 'method'], ['Self-RAG', 'method'], ['TriviaQA', 'dataset'], ['PopQA', 'dataset'], ['BM25', 'method']])
+})
+
+test('accepts a shortened quote only if all of it is in the paper, and names that a line break or a dot splits', async () => {
+  const pages = [{ uid: 'p_c0', page: 1, text: 'We report additional experiments.' }, { uid: 'p_c1', page: 13, text: 'GSM8K StrategyQA IO 51 73. We run on GPT- J and GPT-3.5 here.' }]
+  const { relations } = await addSetup('A paper', searcher(), pages, async () => JSON.stringify({
+    method: 'Searcher',
+    datasets: [{ name: 'GSM8K', quote: 'additional experiments... GSM8K StrategyQA' }, { name: 'StrategyQA', quote: 'made up words... GSM8K StrategyQA' }],
+    parts: [{ name: 'GPT-J', kind: 'model', quote: 'We run on GPT- J' }, { name: 'GPT-3.5', kind: 'model', quote: 'and GPT-3.5 here' }],
+  }))
+  expect(relations.map((r) => [r.target, r.evidence])).toEqual([['gsm8k', 'p_c1'], ['gptj', 'p_c1'], ['gpt35', 'p_c1']])
+})
+
+test('a paper without a method of its own adds nothing, and a reply without lists is a failure', async () => {
+  const graph = searcher()
+  expect(await addSetup('A paper', graph, setupPassages, async () => '{"method": null, "datasets": [{"name": "TriviaQA", "quote": "We evaluate on TriviaQA"}], "parts": []}')).toEqual(graph)
+  await expect(addSetup('A paper', graph, setupPassages, async () => '{"method": "Searcher"}')).rejects.toThrow('experiments')
 })
 
 test('a checker reply without checks is a failure, not an empty graph', async () => {
