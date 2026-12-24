@@ -72,7 +72,14 @@ export interface AgentStep {
 
 export type PaperTask = 'compare' | 'gaps'
 
-export type ChatMode = 'quick' | 'agent' | PaperTask
+export type ChatMode = 'auto' | 'quick' | 'agent' | PaperTask
+
+/** Auto chose a task, but the user has to pick the papers. */
+export interface NeedsPapers {
+  type: 'needs_papers'
+  task: PaperTask
+  paper_uids: string[]
+}
 
 export interface ChatMessage {
   id?: number

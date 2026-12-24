@@ -1,11 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useRef, useEffect } from 'react'
 import { AgentStep, ChatMessage, ChatMode, Citation, Paper } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
 import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { PaperPicker } from './PaperPicker.tsx'
 import { SourceList } from './SourceList.tsx'
-import { TASKS, isTask, taskProblem } from '../tasks.ts'
+import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../tasks.ts'
 import { Send, Bot, User, Sparkles, Network, X, Loader2, Square } from 'lucide-react'
 
 interface ResearchChatProps {
@@ -16,9 +16,14 @@ interface ResearchChatProps {
   pickedPapers: string[]
   onPickPapers: (uids: string[]) => void
   onClearPaperFilter: () => void
+  input: string
+  onInputChange: (text: string) => void
   onSendMessage: (text: string) => void
-  isLoading: boolean
+  /** The mode of the question that is being answered, or null. */
+  runningMode: ChatMode | null
   mode: ChatMode
+  /** Auto chose this mode and waits for the user to pick papers. */
+  pickingForAuto: boolean
   onModeChange: (mode: ChatMode) => void
   liveSteps: AgentStep[]
   onStop: () => void
@@ -29,12 +34,13 @@ interface ResearchChatProps {
   onOpenSource: (source: Citation) => void
 }
 
-const MODES: { id: ChatMode; label: string; hint: string }[] = [
-  { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers, the graph and arXiv. Slower.' },
-  { id: 'quick', label: 'Quick', hint: 'One search in your papers, then an answer.' },
-  { id: 'compare', label: 'Compare', hint: 'Reads two to five papers and puts them side by side in a table.' },
-  { id: 'gaps', label: 'Gaps', hint: 'Collects what the papers admit is missing, and suggests what to study next.' },
-]
+const WAITING: Record<ChatMode, string> = {
+  auto: 'Choosing how to answer...',
+  agent: 'Planning the search...',
+  quick: 'Searching and writing the answer...',
+  compare: 'Reading the papers...',
+  gaps: 'Reading the papers...',
+}
 
 export const ResearchChat: React.FC<ResearchChatProps> = ({
   messages,
@@ -44,9 +50,12 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   pickedPapers,
   onPickPapers,
   onClearPaperFilter,
+  input,
+  onInputChange,
   onSendMessage,
-  isLoading,
+  runningMode,
   mode,
+  pickingForAuto,
   onModeChange,
   liveSteps,
   onStop,
@@ -56,7 +65,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   openSource,
   onOpenSource,
 }) => {
-  const [input, setInput] = useState('')
+  const isLoading = runningMode !== null
   const indexedCount = indexedPapers.length
   const task = isTask(mode) ? mode : null
   const canSend = task ? taskProblem(task, pickedPapers.length) === null : input.trim() !== ''
@@ -73,7 +82,6 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
     e.preventDefault()
     if (!canSend || isLoading) return
     onSendMessage(input.trim() || (task ? TASKS[task].request : ''))
-    setInput('')
   }
 
   const samplePrompts = [
@@ -254,6 +262,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                   {m.steps && m.steps.length > 0 && (
                     <details style={{ marginBottom: '10px' }}>
                       <summary style={{ cursor: 'pointer', fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '6px' }}>
+                        {autoChoice(m.steps) && `Auto chose ${autoChoice(m.steps)} · `}
                         {m.steps.length} step{m.steps.length > 1 ? 's' : ''}
                         {m.cost !== undefined && ` · $${m.cost.toFixed(4)}`}
                         {m.stopped && ` · stopped at the ${m.stopped === 'cost' ? 'cost' : 'search'} limit`}
@@ -294,7 +303,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
           })
         )}
 
-        {isLoading && (
+        {runningMode && (
           <div style={{ display: 'flex', gap: '12px', alignItems: liveSteps.length > 0 ? 'flex-start' : 'center' }}>
             <div
               style={{
@@ -315,7 +324,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
               <AgentSteps steps={liveSteps} />
             ) : (
               <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-                {task ? 'Reading the papers...' : mode === 'agent' ? 'Planning the search...' : 'Searching and writing the answer...'}
+                {runningMode && WAITING[runningMode]}
               </span>
             )}
           </div>
@@ -341,6 +350,12 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         ))}
       </div>
 
+      {task && pickingForAuto && (
+        <p role="status" style={{ padding: '10px 16px 0', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+          Auto chose {task === 'compare' ? 'Compare' : 'Gaps'} for this question. Pick the papers to read, then send it.
+        </p>
+      )}
+
       {task && indexedCount > 0 && (
         <PaperPicker task={task} papers={indexedPapers} picked={pickedPapers} onChange={onPickPapers} disabled={isLoading} />
       )}
@@ -358,7 +373,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         <input
           type="text"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => onInputChange(e.target.value)}
           placeholder={
             indexedCount > 0
               ? (task ? TASKS[task].placeholder : 'Ask a question about your papers...')

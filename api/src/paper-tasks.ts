@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { type AgentEvent, type FoundSource, type NumberedSource, describeSource, escapeMarkup } from './agent'
-import { LLMError } from './llm'
+import { LLMError, parseReply } from './llm'
 
 // request --> its language and topic, decided once
 // papers --> one reader each, a few at a time --> notes with sources --> one model combines the notes --> answer
@@ -106,8 +106,11 @@ const requestPrompt = ({ topicAsk }: TaskDefinition) => `You read a user's reque
 - "language": the English name of the language the request is written in. Names of papers and methods do not count.
 - "topic": ${topicAsk}`
 
+/** Goes into prompts, so it cannot hold a sentence. */
+export const languageName = z.string().trim().regex(/^[\p{L} ()-]{2,40}$/u)
+
 const requestShape = z.object({
-  language: z.string().trim().regex(/^[\p{L} ()-]{2,40}$/u),
+  language: languageName,
   topic: z.string().trim().max(200).nullish().transform((topic) => topic || null),
 })
 
@@ -133,14 +136,6 @@ const ideaShape = z.object({ title: z.string().trim().min(1), text: z.string().t
 function readList<T>(reply: Record<string, unknown>, key: string, shape: z.ZodType<T>): T[] {
   const items = Array.isArray(reply[key]) ? reply[key] : []
   return items.flatMap((item) => shape.safeParse(item).data ?? [])
-}
-
-function parseReply(text: string): Record<string, unknown> {
-  try {
-    const reply: unknown = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
-    if (reply && typeof reply === 'object') return reply as Record<string, unknown>
-  } catch {}
-  throw new LLMError('The language model returned an unreadable reply.')
 }
 
 // Papers have their own [12] references, which would look like source numbers here.

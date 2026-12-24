@@ -10,6 +10,7 @@ Ask questions about your own research papers and check every answer on the page 
 
 | Mode | Use it to |
 |---|---|
+| **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. This is the default. |
 | **Agent** | Ask a question. It plans its own searches in your papers, a knowledge graph and arXiv, and shows each step. |
 | **Quick** | Ask a simple question. It searches once and answers. |
 | **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |

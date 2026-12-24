@@ -66,3 +66,11 @@ async function requestText(system: string, user: string, options: GenerateOption
   if (!text) throw new LLMError('The language model returned an empty response.')
   return { text, usage: body?.usage }
 }
+
+export function parseReply(text: string): Record<string, unknown> {
+  try {
+    const reply: unknown = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+    if (reply && typeof reply === 'object') return reply as Record<string, unknown>
+  } catch {}
+  throw new LLMError('The language model returned an unreadable reply.')
+}

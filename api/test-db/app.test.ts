@@ -18,6 +18,7 @@ process.env.OPENROUTER_API_KEY = 'test'
 // Stand-in for OpenRouter: text about cats and text about rockets point in different directions.
 let failWith: string | null = null
 let lastPrompt = ''
+let route: object = { mode: 'quick' }
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (failWith) return Response.json({ error: { message: failWith } }, { status: 402 })
   const body = JSON.parse(String(init?.body))
@@ -40,6 +41,9 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
   }
   const system: string = body.messages[0].content
+  if (/"mode": /.test(system)) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
+  }
   if (/"topic": "token cost"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'English', topic: null }) } }], usage: { cost: 0.001 } })
   }
@@ -371,6 +375,68 @@ test('compares papers of one library, keeps the answer in the chat, and sends no
   failWith = 'no credits'
   expect((await read(await send('compare', uids))).at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
   failWith = null
+  await call('DELETE', `/api/libraries/${library}`)
+})
+
+test('auto chooses a mode, shows and saves the choice, and asks for papers when they are unclear', async () => {
+  const library = (await call('POST', '/api/libraries', { name: 'Auto' })).body.library_uid
+  const uids: string[] = []
+  const add = async (text: string) => {
+    const { body } = await upload(makePdf([text]), library)
+    await settled(body.paper_uid)
+    uids.push(body.paper_uid)
+  }
+  const ask = async (paper_uid?: string) => {
+    const response = await app.handle(new Request('http://localhost/api/chat/auto', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'What do cats do?', library_uid: library, paper_uid }),
+    }))
+    return (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
+  }
+  const chosen = (mode: string) => [
+    { type: 'calls', calls: [{ id: 'route', tool: 'choose_mode', input: mode }] },
+    { type: 'results', results: [{ id: 'route', found: 1, added: 1 }] },
+  ]
+
+  route = { mode: 'gaps' }
+  expect(await ask()).toMatchObject([{ type: 'answer', cost: 0, citations: [] }])
+
+  await add('Cats sleep long')
+  await add('Rockets fly far')
+  route = { mode: 'quick' }
+  traces.reset()
+  const quick = await ask()
+  expect(quick.slice(0, 2)).toEqual(chosen('quick'))
+  expect(quick).toHaveLength(3)
+  expect(quick[2]).toMatchObject({ type: 'answer', content: 'Cats sleep [1].', citations: [{ number: 1, text: 'Cats sleep long' }, { number: 2 }] })
+  expect(quick[2].cost).toBeCloseTo(0.0025)
+  expect(lastPrompt).toEndWith('Write in Indonesian.')
+  const { body: chat } = await call('GET', `/api/chats/${quick[2].chat_uid}`)
+  expect(chat.messages[1].steps).toMatchObject([{ tool: 'choose_mode', input: 'quick' }])
+  const routing = await traceOf('choose-mode')
+  expect(JSON.parse(routing.read(routing.top, 'output')!)).toEqual({ mode: 'quick', papers: [] })
+  // The answer keeps its own trace, so its name stays the same as without Auto.
+  expect((await traceOf('answer-question')).tree).toContainEqual(['answer-question', 'chain', undefined])
+
+  route = { mode: 'agent' }
+  const agent = await ask()
+  expect(agent.slice(0, 2)).toEqual(chosen('agent'))
+  expect(agent.at(-1).cost).toBeCloseTo(0.0025)
+
+  route = { mode: 'compare', papers: [2, 1] }
+  const compare = await ask()
+  expect(compare.slice(0, 2)).toEqual(chosen('compare'))
+  expect(compare[2].calls.map((c: any) => c.id)).toEqual([uids[1], uids[0]])
+
+  const before = (await call('GET', `/api/chats?library_uid=${library}`)).body.length
+  route = { mode: 'compare', papers: [1] }
+  expect(await ask()).toEqual([{ type: 'needs_papers', task: 'compare', paper_uids: [uids[0]] }])
+  expect((await call('GET', `/api/chats?library_uid=${library}`)).body).toHaveLength(before)
+
+  route = { mode: 'gaps' }
+  expect((await ask(uids[1]))[2].calls.map((c: any) => c.id)).toEqual([uids[1]])
+
+  route = { mode: 'nonsense' }
+  expect(await ask()).toMatchObject([{ type: 'error' }])
   await call('DELETE', `/api/libraries/${library}`)
 })
 

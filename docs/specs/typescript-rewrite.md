@@ -174,6 +174,14 @@ Satu panggilan kecil menentukan bahasa dan topik permintaan. Lalu satu pembaca u
 - Mutu celah riset belum diukur, hanya dibaca. Satu kali jalan bisa memilih celah yang berbeda dari berikutnya.
 - Celah hanya berlaku untuk paper yang dibaca. arXiv belum diperiksa untuk melihat apakah celahnya sudah diisi.
 
+### Mode Auto
+
+Satu panggilan model kecil memilih Quick, Agent, Compare, atau Gaps, mengenali paper yang disebut, dan menentukan bahasa. Kode memeriksa pilihannya, lalu menjalankan mode itu tanpa perubahan. Kalau jumlah paper tidak cocok, pengguna diminta memilih.
+
+- Mode tepat di 26/26 soal coba dan 18/18 soal akhir. Paper yang dikenali tepat 11/11 dan 7/7. Soal dan jawabannya ditulis Claude.
+- Biaya sekitar $0,00006 dan 1 detik per pertanyaan.
+- Dari 50 soal library, 34 masuk Quick dan 16 masuk Agent. Mutu jawaban Quick di 20 paper belum diukur.
+
 ## Tidak dikerjakan
 
 Penulisan paper LaTeX otomatis, login pengguna, dan demo dokumen industri.

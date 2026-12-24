@@ -179,3 +179,18 @@ This document records the key architectural decisions made during the design and
   * Readers that chose the language themselves wrote one column in Chinese. The language is now decided once.
   * Asked to write in Indonesian, the model also translated the names of the kinds of notes, and those notes were dropped silently. Kinds are now numbers, and a reply without one usable note is an error.
   * Introductions describe what earlier work lacked, which was reported as an open gap. The gap task no longer reads them on purpose.
+
+---
+
+## ADR-017: Auto Is a Router, Not an Agent That Calls Agents
+
+- **Status**: Accepted (December 2026)
+- **Context**: The user had to know the difference between Agent, Quick, Compare and Gaps before asking anything.
+- **Decision**: One small model call (`api/src/route.ts`) names the mode, the papers and the language of the question. Code checks the reply and runs the chosen mode unchanged. If the number of papers does not fit, the user picks them. Auto is the default, its choice is shown and saved with the answer, and the other modes can still be chosen by hand.
+- **Consequences**:
+  * *Pros*: The mode was right for 26 of 26 trial questions and for 18 of 18 kept for the end. It costs about $0.00006 and one second. The tested pipelines did not change, and a question takes one path, so its cost stays predictable.
+  * *Cons*: Claude wrote these questions and their expected modes, and the prompt was adjusted on the trial ones. A question that needs two modes gets one. About two thirds of the `library` questions go to Quick, whose answers have not been measured on 20 papers.
+- **Learned from trials with the real model**:
+  * Without examples in the prompt, 8 in 100 questions about one detail in two papers went to Compare, which answers with a whole table.
+  * 3 in 100 replies used a wrong key. The router asks once more, and a second bad reply is shown as an error.
+  * Quick answered 4 in 100 questions in Chinese, although told to use the language of the question. Repeating the rule did not help. Naming the language did: 0 of 128 through Auto. Quick chosen by hand does not have this fix.

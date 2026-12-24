@@ -1,8 +1,10 @@
 import React from 'react'
 import { AgentStep } from '../types.ts'
-import { BookOpen, Combine, FileText, Globe, Loader2, Network, TriangleAlert, Wrench } from 'lucide-react'
+import { modeLabel } from '../tasks.ts'
+import { BookOpen, Combine, FileText, Globe, Loader2, Network, Route, TriangleAlert, Wrench } from 'lucide-react'
 
 const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string }> = {
+  choose_mode: { label: 'Auto chose', icon: Route },
   search_papers: { label: 'Searched papers', icon: BookOpen },
   explore_graph: { label: 'Explored graph', icon: Network },
   read_paper: { label: 'Read', icon: FileText, unit: 'notes' },
@@ -35,8 +37,8 @@ export const AgentSteps: React.FC<{ steps: AgentStep[] }> = ({ steps }) => (
             style={{ width: 13, height: 13, flexShrink: 0, marginTop: 2, color: step.error ? '#fbbf24' : 'var(--accent-cyan)' }}
           />
           <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-            {tool.label}: <span style={{ color: 'var(--text-secondary)' }}>{step.input}</span>{' '}
-            <span style={{ color: 'var(--text-dim)' }}>({describeResult(step)})</span>
+            {tool.label}: <span style={{ color: 'var(--text-secondary)' }}>{step.tool === 'choose_mode' ? modeLabel(step.input) : step.input}</span>
+            {step.tool !== 'choose_mode' && <span style={{ color: 'var(--text-dim)' }}> ({describeResult(step)})</span>}
           </span>
         </li>
       )

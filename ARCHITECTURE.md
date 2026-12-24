@@ -17,7 +17,89 @@ Elysia on Bun (8001)
 3. The graph is saved in Neo4j, then the passages in Postgres. The paper is marked `indexed` in the same transaction as its passages, so a half-indexed paper is never searched.
 4. If any step fails, the paper is marked `failed` with the reason and its graph is removed.
 
+## The agents
+
+In Auto mode an orchestrator reads the question and hands it to one of three ways of answering. Choosing a mode by hand skips the orchestrator.
+
+```mermaid
+flowchart TD
+    question([Question]):::person --> router["<b>Orchestrator</b><br/>picks the mode<br/>and the papers"]:::model
+
+    router -->|"one fact"| quick
+    router -->|"several parts, or arXiv"| research
+    router -->|"compare, or find gaps"| team
+
+    subgraph quick [Quick]
+        direction TB
+        search["Search once<br/>pgvector, reranker,<br/>Neo4j"]:::data --> writer["<b>Answer writer</b>"]:::model
+    end
+
+    subgraph research [Agent]
+        direction TB
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>explore_graph<br/>search_arxiv"]:::data
+    end
+
+    subgraph team [Compare and Gaps]
+        direction TB
+        request["<b>Request reader</b><br/>finds language<br/>and topic"]:::model
+        request --> reader1["<b>Paper reader</b><br/>reads one paper"]:::model
+        request --> reader2["<b>Paper reader</b><br/>reads one paper"]:::model
+        request --> readerN["<b>Paper reader</b><br/>reads one paper"]:::model
+        reader1 & reader2 & readerN --> combiner["<b>Combiner</b><br/>finds what the<br/>notes share"]:::model
+        combiner --> table["Code writes the<br/>table, lists and<br/>source numbers"]:::code
+    end
+
+    quick --> answer([Answer with sources]):::person
+    research --> answer
+    team --> answer
+
+    style quick fill:none,stroke:#94a3b8
+    style research fill:none,stroke:#94a3b8
+    style team fill:none,stroke:#94a3b8
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+Purple is a language model, green is search, grey is code and orange is what the user sends and gets. If the number of papers does not fit Compare or Gaps, nothing is answered yet and the user picks the papers.
+
+| Role | What the model decides | What code decides | File |
+|---|---|---|---|
+| Orchestrator | The mode, which papers the question names, and the language Quick writes in | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
+| Answer writer | The words of the answer | Which passages it sees | `answer.ts` |
+| Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
+| Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
+| Paper reader | Notes about one paper | A note without a real passage is dropped. Five readers run at a time | `paper-tasks.ts` |
+| Combiner | Which notes belong together | The table and the source numbers | `paper-tasks.ts` |
+
+Only the research agent chooses its own steps. The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
+
 ## Answering a question: Quick
+
+```mermaid
+flowchart TD
+    question([Question]):::person --> vector["<b>pgvector</b><br/>50 closest passages"]:::data
+    vector --> rerank["<b>Reranker</b><br/>keeps the best 5"]:::data
+    rerank -->|"5 passages"| numbered["Number the passages"]:::code
+    rerank -->|"start from these 5"| walk
+
+    subgraph walk [Neo4j looks for related passages]
+        direction LR
+        p1["Passage"]:::data --> f1["Finding"]:::data --> shared(["Shared concept<br/>or dataset"]):::data --> f2["Other<br/>finding"]:::data --> p2["Its passage"]:::data
+    end
+
+    walk -->|"up to 3 more"| numbered
+    numbered --> writer["<b>Answer writer</b><br/>uses only these passages"]:::model
+    writer --> answer([Answer, sources with pages,<br/>and the graph behind them]):::person
+
+    style walk fill:none,stroke:#94a3b8
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
 
 1. pgvector finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
 2. Neo4j walks passage → finding → shared concept or dataset → other finding → its passage, and adds up to 3 passages. Sharing something rare counts more than sharing something common.
@@ -28,11 +110,24 @@ Elysia on Bun (8001)
 
 `agent.ts` is a LangGraph loop. `POST /api/chat/agent` streams each step as one JSON object per line. The first search is always the user's own question, and code runs it, not the model.
 
-```text
-           +-- wants tools --> tools --+-- under the limits --> agent
-agent -----+                           +-- limit reached -----> answer --> end
-           +-- has an answer --> end
+```mermaid
+flowchart LR
+    question([Question]):::person -->|"first search,<br/>set by code"| tools["<b>tools</b><br/>up to 3 calls at once"]:::data
+    tools --> limit{"Limit<br/>reached?"}:::code
+    limit -->|"no"| agent["<b>agent</b><br/>search again<br/>or answer"]:::model
+    agent -->|"search again"| tools
+    limit -->|"yes"| last["<b>answer</b><br/>must answer now"]:::model
+    agent -->|"answer"| check["Remove citations<br/>that do not exist"]:::code
+    last --> check
+    check --> done([Answer]):::person
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
+
+`tools`, `agent` and `answer` are the nodes of the LangGraph graph.
 
 | Tool | What it does |
 |---|---|
@@ -54,11 +149,52 @@ agent -----+                           +-- limit reached -----> answer --> end
 
 ## Compare and Gaps
 
-`paper-tasks.ts` is a fixed pipeline, behind `POST /api/chat/task`.
+`paper-tasks.ts` is a fixed pipeline, behind `POST /api/chat/task`. Both modes read the papers in the same way and differ in what they do with the notes.
 
-```text
-request -> language and topic -> one reader per paper, five at a time -> one call combines the notes -> code writes the answer
+```mermaid
+flowchart TD
+    question([Request and chosen papers]):::person --> request["<b>Request reader</b><br/>finds language and topic"]:::model
+    request --> each
+
+    subgraph each [For every paper, five at a time]
+        direction LR
+        find["<b>pgvector</b><br/>about 20 passages<br/>of this paper"]:::data --> reader["<b>Paper reader</b><br/>takes notes"]:::model --> check["Drop notes without<br/>a real passage"]:::code
+    end
+
+    each --> notes["All notes, with their passages"]:::code
+    notes --> compare
+    notes --> gaps
+
+    subgraph compare [Compare]
+        direction TB
+        table["Code writes the table,<br/>one column per paper"]:::code
+        differ["<b>Combiner</b><br/>names what stands out"]:::model
+    end
+
+    subgraph gaps [Gaps]
+        direction TB
+        group["<b>Combiner</b><br/>groups notes into gaps<br/>and suggests studies"]:::model --> list["Code drops gaps<br/>without a note"]:::code
+    end
+
+    compare --> cite["Code adds the source numbers"]:::code
+    gaps --> cite
+    cite --> answer([Answer with sources]):::person
+
+    style each fill:none,stroke:#94a3b8
+    style compare fill:none,stroke:#94a3b8
+    style gaps fill:none,stroke:#94a3b8
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
+
+| | Compare | Gaps |
+|---|---|---|
+| Papers | 2 to 5 | 1 to 20 |
+| What the readers note | Problem, method, data, results and limitations, plus the topic if the user names one | Limitations and future work the authors state themselves |
+| Result | A table and what stands out | Up to six gaps, and up to four ideas for a study |
 
 A reader sees about twenty passages of its paper and returns notes with passage numbers. A note without a real passage is dropped. The table, the lists and the source numbers are written by code, so a citation always points to a passage that was read. If a paper cannot be read, the answer names it.
 

@@ -3,7 +3,7 @@ import { Neo4jError } from 'neo4j-driver'
 import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
 import type { AgentEvent, NumberedSource } from './agent'
-import { type AnswerEvents, answerQuestion, answerWithAgent, answerWithPaperTask } from './answer'
+import { type AutoEvent, answerAutomatically, answerQuestion, answerWithAgent, answerWithPaperTask, numberSources } from './answer'
 import { type StoredAnswer, deleteChat, listChats, readChat, saveTurn } from './chats'
 import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
@@ -174,7 +174,7 @@ function describeError(error: unknown): { status: number; detail: string } {
 }
 
 /** Sends one JSON object per line and saves the answer to the chat. */
-function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AnswerEvents): Response {
+function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<AutoEvent>): Response {
   const stop = new AbortController()
   const signal = AbortSignal.any([request.signal, stop.signal])
   const events = answer(signal)
@@ -185,7 +185,9 @@ function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSi
       try {
         let steps: { id: string }[] = []
         for await (const event of events) {
-          if (event.type !== 'answer') {
+          if (event.type === 'needs_papers') {
+            send({ type: event.type, task: event.task, paper_uids: event.papers.map((p) => p.uid) })
+          } else if (event.type !== 'answer') {
             steps = addToSteps(steps, event)
             send(event)
           } else {
@@ -220,12 +222,25 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
       return withChat(body, {
         role: 'assistant',
         content,
-        citations: sources.map(({ uid, ...s }, i) => citationJson({ ...s, id: uid, number: i + 1 })),
+        citations: numberSources(sources).map(citationJson),
         subgraph: graph,
         created_at: new Date().toISOString(),
       })
     },
     { body: chatBody },
+  )
+  .post(
+    '/auto',
+    ({ body, request }) => {
+      const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
+      return streamEvents(body, request, (signal) => answerAutomatically(body.message, scope, { signal }))
+    },
+    {
+      body: chatBody,
+      detail: {
+        description: 'Chooses quick, agent, compare or gaps for the question and streams the events of `/api/chat/agent`. The first call, `choose_mode`, names the choice. Sends only `needs_papers` when the user has to pick the papers first.',
+      },
+    },
   )
   .post(
     '/agent',

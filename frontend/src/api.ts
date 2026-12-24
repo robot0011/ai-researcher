@@ -1,4 +1,4 @@
-import { AgentStep, ChatMessage, ChatSummary, PaperTask, SavedChat } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, NeedsPapers, PaperTask, SavedChat } from './types.ts'
 
 export interface ChatRequest {
   message: string
@@ -19,6 +19,7 @@ type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
   | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
+  | NeedsPapers
   | { type: 'error'; detail: string }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -49,13 +50,16 @@ export async function askQuick(body: ChatRequest, signal: AbortSignal): Promise<
 
 type OnSteps = (steps: AgentStep[]) => void
 
+export const askAuto = async (body: ChatRequest, signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/chat/auto', body, signal), onSteps)
+
 export const askAgent = async (body: ChatRequest, signal: AbortSignal, onSteps: OnSteps) =>
   readEvents(await post('/api/chat/agent', body, signal), onSteps)
 
 export const runTask = async (body: TaskRequest, signal: AbortSignal, onSteps: OnSteps) =>
   readEvents(await post('/api/chat/task', body, signal), onSteps)
 
-async function readEvents(res: Response, onSteps: OnSteps): Promise<ChatMessage> {
+async function readEvents(res: Response, onSteps: OnSteps): Promise<ChatMessage | NeedsPapers> {
   if (!res.body) throw new Error('The agent sent no response.')
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -71,6 +75,7 @@ async function readEvents(res: Response, onSteps: OnSteps): Promise<ChatMessage>
       const event: AgentEvent = JSON.parse(line)
       if (event.type === 'error') throw new Error(event.detail)
       if (event.type === 'answer') return { ...event, role: 'assistant', steps }
+      if (event.type === 'needs_papers') return event
       if (event.type === 'calls') {
         steps = [...steps, ...event.calls]
       } else {
