@@ -4,7 +4,8 @@
 React + Vite (5173)
       |  /api
 Elysia on Bun (8001)
-      |-- Postgres + pgvector (5433)   libraries, papers, passages and their vectors, chats
+      |-- Postgres (5433)              libraries, papers, passages, chats, a copy of the vectors
+      |-- Qdrant (6333)                vector search over the passages
       |-- Neo4j (7687)                 findings, concepts, datasets, metrics
       |-- OpenRouter                   embeddings, reranker and language model
       `-- arXiv API                    papers outside the library, agent only
@@ -16,7 +17,7 @@ This is the development setup. In the Docker image there is no Vite: the API als
 
 1. `pdf.ts` reads the pages and cuts them into passages at headings and sentence ends. A passage never crosses a page or a section. The bibliography is skipped.
 2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for concepts and findings. Each finding names the passage that states it.
-3. The graph is saved in Neo4j, then the passages in Postgres. The paper is marked `indexed` in the same transaction as its passages, so a half-indexed paper is never searched.
+3. The graph is saved in Neo4j. Then one Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
 4. If any step fails, the paper is marked `failed` with the reason and its graph is removed.
 
 ## The agents
@@ -33,7 +34,7 @@ flowchart TD
 
     subgraph quick [Quick]
         direction TB
-        search["Search once<br/>pgvector, reranker,<br/>Neo4j"]:::data --> writer["<b>Answer writer</b>"]:::model
+        search["Search once<br/>Qdrant, reranker,<br/>Neo4j"]:::data --> writer["<b>Answer writer</b>"]:::model
     end
 
     subgraph research [Agent]
@@ -81,7 +82,7 @@ Only the research agent chooses its own steps. The other roles are one model cal
 
 ```mermaid
 flowchart TD
-    question([Question]):::person --> vector["<b>pgvector</b><br/>50 closest passages"]:::data
+    question([Question]):::person --> vector["<b>Qdrant</b><br/>50 closest passages"]:::data
     vector --> rerank["<b>Reranker</b><br/>keeps the best 5"]:::data
     rerank -->|"5 passages"| numbered["Number the passages"]:::code
     rerank -->|"start from these 5"| walk
@@ -103,7 +104,7 @@ flowchart TD
     classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
 
-1. pgvector finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
+1. Qdrant finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
 2. Neo4j walks passage → finding → shared concept or dataset → other finding → its passage, and adds up to 3 passages. Sharing something rare counts more than sharing something common.
 3. The model answers from those numbered passages only, or says they do not contain the answer.
 4. The response holds the answer, its sources with page numbers, and the part of the graph behind them.
@@ -160,7 +161,7 @@ flowchart TD
 
     subgraph each [For every paper, five at a time]
         direction LR
-        find["<b>pgvector</b><br/>about 20 passages<br/>of this paper"]:::data --> reader["<b>Paper reader</b><br/>takes notes"]:::model --> check["Drop notes without<br/>a real passage"]:::code
+        find["<b>Qdrant</b><br/>about 20 passages<br/>of this paper"]:::data --> reader["<b>Paper reader</b><br/>takes notes"]:::model --> check["Drop notes without<br/>a real passage"]:::code
     end
 
     each --> notes["All notes, with their passages"]:::code

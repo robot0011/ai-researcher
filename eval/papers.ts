@@ -32,6 +32,7 @@ export async function indexSamplePapers({ graph, only = '' }: { graph: boolean; 
   const { db } = await import('../api/src/db')
   const { indexPaper, savePaper } = await import('../api/src/papers')
   const { libraries, papers } = await import('../api/src/schema')
+  const { env } = await import('../api/src/env')
   const [library] = await db.select().from(libraries)
   if (!library) throw new Error('The default library is missing.')
 
@@ -40,7 +41,9 @@ export async function indexSamplePapers({ graph, only = '' }: { graph: boolean; 
   const arxivId = new Map<string, string>()
   const realFetch = globalThis.fetch
   const cache = cachedFetch(realFetch, fileURLToPath(new URL('results/cache', import.meta.url)))
-  globalThis.fetch = Object.assign(cache.fetch, { preconnect: realFetch.preconnect })
+  // Qdrant answers differently each time, so only OpenRouter is kept.
+  const fetch: Send = (input, init) => (String(input).startsWith(env.openRouterUrl) ? cache.fetch(input, init) : realFetch(input, init))
+  globalThis.fetch = Object.assign(fetch, { preconnect: realFetch.preconnect })
   try {
     await Promise.all(Array.from({ length: PAPERS_AT_ONCE }, async () => {
       for (let name = names.shift(); name; name = names.shift()) {

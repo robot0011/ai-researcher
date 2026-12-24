@@ -1,13 +1,13 @@
 # AGENTS.md - Guide for Coding Agents
 
-Research assistant for PDF papers. It finds passages with vector search (Postgres + pgvector), follows a knowledge graph to related passages (Neo4j), and answers with page citations. Everything is TypeScript on Bun.
+Research assistant for PDF papers. It finds passages with vector search (Qdrant), follows a knowledge graph to related passages (Neo4j), and answers with page citations. Everything is TypeScript on Bun.
 
 ## 1. Commands
 
-- `bun install`, then `bun run dev`: starts Postgres, Neo4j, the API (`http://127.0.0.1:8001`, docs on `/openapi`) and the frontend (`http://localhost:5173`).
+- `bun install`, then `bun run dev`: starts Postgres, Qdrant, Neo4j, the API (`http://127.0.0.1:8001`, docs on `/openapi`) and the frontend (`http://localhost:5173`).
 - `docker compose --profile app up --build`: the whole app in Docker on `http://localhost:8080`, for people who only want to use it. The API then serves the built frontend (`api/src/site.ts`). It uses the same databases and papers as `bun run dev`.
 - `bun run check`: typechecks and tests of `api` and `frontend`. Run it after changing code. It needs no network or database.
-- `bun run --cwd api test:db`: tests the API against its own Postgres database and its own Neo4j server, and empties both. Run it after changing `api/src`. Start the databases first, see section 3.
+- `bun run --cwd api test:db`: tests the API against its own Postgres database, Qdrant collection and Neo4j server, and empties all three. Run it after changing `api/src`. Start the databases first, see section 3.
 - GitHub Actions (`.github/workflows/ci.yml`) runs `check`, the frontend build, `test:db` and a start of the Docker image on every push to `main` and every pull request.
 - `bun eval/retrieve.ts && bun eval/score.ts eval/results/typescript.json`: measures retrieval. Run it after changing chunking, embeddings or search. It calls OpenRouter and needs the test databases.
 - `bun eval/answers.ts [mode...]`: answers the 50 `library` questions once in the modes named (`quick`, `agent`, and each with ` without graph`), or in all four. It calls OpenRouter, which costs the user money, so ask only the modes a change affects. It needs the test databases.
@@ -30,10 +30,11 @@ Research assistant for PDF papers. It finds passages with vector search (Postgre
 
 ## 3. Things the code does not make obvious
 
-- Docker runs inside WSL, not Docker Desktop. WSL stops when nothing is attached to it, and the databases stop with it. For database tests and evaluation, keep this running in the foreground: `wsl docker compose --profile test up db graph graph-test`.
+- Docker runs inside WSL, not Docker Desktop. WSL stops when nothing is attached to it, and the databases stop with it. For database tests and evaluation, keep this running in the foreground: `wsl docker compose --profile test up db vectors graph graph-test`.
 - Use `127.0.0.1`, not `localhost`, between services. On Windows, Node resolves `localhost` to IPv6 and the connection is refused.
 - Postgres is on port 5433 because a native Postgres uses 5432 on the main development machine.
-- A passage has the same id in Postgres and Neo4j (`chunkUid` in `api/src/papers.ts`). Delete from Neo4j first, so a failed delete can be repeated.
+- A passage has the same id in Postgres, Qdrant and Neo4j (`chunkUid` in `api/src/papers.ts`). Delete from Neo4j and Qdrant before Postgres, so a failed delete can be repeated.
+- Qdrant (`api/src/vectors.ts`) only finds passages. Their text comes from Postgres, which also keeps a copy of each vector. When the API starts, it copies vectors that Qdrant does not have, so Qdrant can be emptied without paying for embeddings again. pgvector is only the type of that column.
 - A chunk never crosses a page or a section heading, so its page and section are always right. Headings are recognised by font and numbering (`api/src/sections.ts`). Bibliography chunks are skipped.
 - A search takes 50 passages by vector and a reranker keeps five (`findPassages` in `api/src/search.ts`). The score shown is still the vector similarity, so it need not fall from the first source to the last.
 - What is embedded is the paper title, the section and the text. What is stored and shown is only the text.

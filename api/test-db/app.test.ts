@@ -9,17 +9,24 @@ const { app } = await import('../src/app')
 const { closeDatabase, db, prepareDatabase } = await import('../src/db')
 const { closeGraph, prepareGraph } = await import('../src/graph')
 const { env } = await import('../src/env')
-const { reindexPaper } = await import('../src/papers')
+const { reindexPaper, restoreVectors } = await import('../src/papers')
 const { chunks, papers } = await import('../src/schema')
 const { startTracing } = await import('../src/tracing')
+const { countVectors, deletePaperVectors, prepareVectors } = await import('../src/vectors')
 
 process.env.OPENROUTER_API_KEY = 'test'
 
 // Stand-in for OpenRouter: text about cats and text about rockets point in different directions.
 let failWith: string | null = null
+let qdrantIsDown = false
+const realFetch = globalThis.fetch
 let lastPrompt = ''
 let route: object = { mode: 'quick' }
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
+  if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
+    if (qdrantIsDown) throw new TypeError('Unable to connect')
+    return realFetch(url, init)
+  }
   if (failWith) return Response.json({ error: { message: failWith } }, { status: 402 })
   const body = JSON.parse(String(init?.body))
   if (String(url).endsWith('/embeddings')) {
@@ -114,7 +121,7 @@ const traceOf = async (root: string) => {
 const fetchSpy = spyOn(globalThis, 'fetch')
 beforeAll(async () => {
   fetchSpy.mockImplementation(fakeFetch as unknown as typeof fetch)
-  await Promise.all([prepareDatabase(), prepareGraph()])
+  await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
 })
 afterAll(async () => {
   fetchSpy.mockRestore()
@@ -197,6 +204,54 @@ test('indexing again replaces the passages and graph, and a failure keeps the ol
   await reindexPaper(paper!, pdf)
   expect([await passages(), await findings()]).toEqual([['Dogs run far'], 1])
   await call('DELETE', `/api/papers/${body.paper_uid}`)
+})
+
+test('restores passages that Qdrant lost, without paying for embeddings again', async () => {
+  const { body } = await upload(makePdf(['Rockets burn fuel', 'Cats climb trees']))
+  await settled(body.paper_uid)
+  expect(await countVectors(body.paper_uid)).toBe(2)
+  await deletePaperVectors([body.paper_uid])
+  expect(await countVectors(body.paper_uid)).toBe(0)
+
+  failWith = 'must not be called'
+  try {
+    expect(await restoreVectors()).toBe(2)
+    expect(await restoreVectors()).toBe(0)
+  } finally {
+    failWith = null
+  }
+  const answer = await call('POST', '/api/chat/message', { message: 'cats?', paper_uid: body.paper_uid })
+  expect(answer.body.citations[0].text).toBe('Cats climb trees')
+  await call('DELETE', `/api/papers/${body.paper_uid}`)
+  expect(await countVectors(body.paper_uid)).toBe(0)
+})
+
+test('indexing a shorter version again leaves no old vectors behind', async () => {
+  const { body } = await upload(makePdf(['Dogs run', 'Dogs sleep', 'Dogs eat']))
+  await settled(body.paper_uid)
+  const [paper] = await db.select().from(papers).where(eq(papers.uid, body.paper_uid))
+  await reindexPaper(paper!, makePdf(['Cats only']))
+  expect(await countVectors(body.paper_uid)).toBe(1)
+  await call('DELETE', `/api/papers/${body.paper_uid}`)
+})
+
+test('says that Qdrant is down, and keeps a paper whose vectors could not be deleted', async () => {
+  const { body } = await upload(makePdf(['Cats wait']))
+  await settled(body.paper_uid)
+  qdrantIsDown = true
+  try {
+    const answer = await call('POST', '/api/chat/message', { message: 'cats?' })
+    expect([answer.status, answer.body.detail]).toEqual([503, 'The vector database (Qdrant) is not available'])
+    expect((await call('DELETE', `/api/papers/${body.paper_uid}`)).status).toBe(503)
+    const lost = await upload(makePdf(['Cats hide']))
+    expect((await settled(lost.body.paper_uid)).status).toBe('failed')
+    qdrantIsDown = false
+    await call('DELETE', `/api/papers/${lost.body.paper_uid}`)
+  } finally {
+    qdrantIsDown = false
+  }
+  expect((await settled(body.paper_uid)).status).toBe('indexed')
+  expect((await call('DELETE', `/api/papers/${body.paper_uid}`)).status).toBe(200)
 })
 
 test('each finding links only to its own evidence and metric', async () => {

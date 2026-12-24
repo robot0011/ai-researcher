@@ -29,7 +29,7 @@ export const papers = pgTable(
   (t) => [index().on(t.libraryId)],
 )
 
-// No vector index: exact search is fast at this size and never misses a match.
+// Qdrant searches the vectors. The copy here lets it be rebuilt without paying for embeddings again.
 export const chunks = pgTable(
   'chunks',
   {

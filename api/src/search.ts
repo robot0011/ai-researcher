@@ -1,9 +1,10 @@
-import { and, cosineDistance, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
 import { chunkUid } from './papers'
 import { rerank } from './rerank'
 import { chunks, libraries, papers } from './schema'
+import { searchVectors } from './vectors'
 
 export interface SearchScope {
   libraryUid?: string | null
@@ -23,7 +24,9 @@ export async function findPassages(query: string, scope: SearchScope, limit = 5)
 }
 
 export async function searchChunks(queryVector: number[], filter: Filter, limit = 5) {
-  const distance = cosineDistance(chunks.embedding, queryVector)
+  if (filter.chunkUids?.length === 0) return []
+  const found = await searchVectors(queryVector, filter, limit)
+  if (found.length === 0) return []
   const rows = await db
     .select({
       position: chunks.position,
@@ -32,21 +35,21 @@ export async function searchChunks(queryVector: number[], filter: Filter, limit 
       page: chunks.page,
       section: chunks.section,
       text: chunks.text,
-      score: sql<number>`1 - (${distance})`.mapWith(Number),
     })
     .from(chunks)
     .innerJoin(papers, eq(chunks.paperId, papers.id))
-    .innerJoin(libraries, eq(papers.libraryId, libraries.id))
     .where(
       and(
-        filter.libraryUid ? eq(libraries.uid, filter.libraryUid) : undefined,
-        filter.paperUid ? eq(papers.uid, filter.paperUid) : undefined,
-        filter.chunkUids ? inArray(sql`${papers.uid} || '_c' || ${chunks.position}`, filter.chunkUids) : undefined,
+        inArray(papers.uid, [...new Set(found.map((f) => f.paperUid))]),
+        inArray(sql`${papers.uid} || '_c' || ${chunks.position}`, found.map((f) => f.uid)),
       ),
     )
-    .orderBy(distance)
-    .limit(limit)
-  return rows.map(({ position, ...row }) => ({ uid: chunkUid(row.paperUid, position), ...row }))
+  const passages = new Map(rows.map(({ position, ...row }) => [chunkUid(row.paperUid, position), row]))
+  // A passage deleted a moment ago can still be found, but there is nothing left to show.
+  return found.flatMap(({ uid, score }) => {
+    const passage = passages.get(uid)
+    return passage ? [{ uid, ...passage, score }] : []
+  })
 }
 
 export async function listPapers(scope: SearchScope) {

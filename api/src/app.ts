@@ -14,6 +14,7 @@ import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
 import { TASKS } from './paper-tasks'
 import { listPaperUids, listPapers } from './search'
+import { VectorStoreError, deletePaperVectors } from './vectors'
 
 const MAX_UPLOAD = '50m'
 
@@ -56,8 +57,11 @@ const libraryRoutes = new Elysia({ prefix: '/api/libraries', tags: ['Libraries']
   .delete('/:uid', async ({ params }) => {
     if (params.uid === DEFAULT_LIBRARY) return status(400, { detail: 'The default library cannot be deleted' })
     const removed = await listPaperUids({ libraryUid: params.uid })
-    // Neo4j goes first: if it fails, Postgres still lists the papers and the delete can be repeated.
-    if (removed.length > 0) await deletePaperGraph(removed)
+    // Neo4j and Qdrant go first: if one fails, Postgres still lists the papers and the delete can be repeated.
+    if (removed.length > 0) {
+      await deletePaperGraph(removed)
+      await deletePaperVectors(removed)
+    }
     const deleted = await db.delete(libraries).where(eq(libraries.uid, params.uid)).returning({ id: libraries.id })
     if (deleted.length === 0) return status(404, { detail: 'Library not found' })
     await Promise.all(removed.map(deletePaperFile))
@@ -120,6 +124,7 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
   })
   .delete('/:uid', async ({ params }) => {
     await deletePaperGraph([params.uid])
+    await deletePaperVectors([params.uid])
     const deleted = await db.delete(papers).where(eq(papers.uid, params.uid)).returning({ id: papers.id })
     if (deleted.length === 0) return status(404, { detail: 'Paper not found' })
     await deletePaperFile(params.uid)
@@ -170,6 +175,7 @@ const citationJson = (source: NumberedSource) => ({
 function describeError(error: unknown): { status: number; detail: string } {
   if (error instanceof LLMError || error instanceof EmbeddingError || error instanceof RerankError) return { status: 502, detail: error.message }
   if (error instanceof Neo4jError) return { status: 503, detail: 'The graph database (Neo4j) is not available' }
+  if (error instanceof VectorStoreError) return { status: 503, detail: 'The vector database (Qdrant) is not available' }
   return { status: 500, detail: 'Internal server error' }
 }
 

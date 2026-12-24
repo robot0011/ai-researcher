@@ -4,8 +4,9 @@ import { closeDatabase, db, prepareDatabase } from './src/db'
 import { closeGraph, prepareGraph } from './src/graph'
 import { paperFile, reindexPaper } from './src/papers'
 import { papers } from './src/schema'
+import { prepareVectors } from './src/vectors'
 
-await Promise.all([prepareDatabase(), prepareGraph()])
+await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
 for (const paper of await db.select().from(papers).where(eq(papers.status, 'indexed'))) {
   try {
     const result = await reindexPaper(paper, await paperFile(paper.uid).bytes())

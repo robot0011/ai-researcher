@@ -11,6 +11,7 @@ const { answerQuestion, answerWithAgent } = await import('../api/src/answer')
 const { DEFAULT_LIBRARY, closeDatabase, db, prepareDatabase } = await import('../api/src/db')
 const { env } = await import('../api/src/env')
 const { closeGraph, prepareGraph } = await import('../api/src/graph')
+const { prepareVectors } = await import('../api/src/vectors')
 const { chunks, papers } = await import('../api/src/schema')
 
 const AT_ONCE = 12 // OpenRouter holds back money for each open request, and refuses more than the balance covers.
@@ -41,7 +42,7 @@ globalThis.fetch = Object.assign(
   { preconnect: realFetch.preconnect },
 )
 
-await Promise.all([prepareDatabase(), prepareGraph()])
+await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
 const arxivId = await indexSamplePapers({ graph: true })
 const paperIds = new Map((await db.select().from(papers)).map((paper) => [paper.id, arxivId.get(paper.uid) ?? paper.uid]))
 

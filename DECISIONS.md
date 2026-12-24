@@ -81,7 +81,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-008: pgvector Instead of Qdrant
 
-- **Status**: Accepted (December 2026)
+- **Status**: Superseded by ADR-018
 - **Context**: Qdrant's embedded mode is not available from JavaScript, so it would need its own server next to Postgres.
 - **Decision**: Keep vectors in **Postgres with pgvector**, without a vector index for now.
 - **Consequences**:
@@ -194,3 +194,15 @@ This document records the key architectural decisions made during the design and
   * Without examples in the prompt, 8 in 100 questions about one detail in two papers went to Compare, which answers with a whole table.
   * 3 in 100 replies used a wrong key. The router asks once more, and a second bad reply is shown as an error.
   * Quick answered 4 in 100 questions in Chinese, although told to use the language of the question. Repeating the rule did not help. Naming the language did: 0 of 128 through Auto. Quick chosen by hand does not have this fix.
+
+---
+
+## ADR-018: Qdrant for Vector Search, Rebuildable From Postgres
+
+- **Status**: Accepted (December 2026)
+- **Context**: The owner wants the app to be able to grow well beyond 20 papers. The exact search of pgvector reads every passage each time.
+- **Decision**: Search in **Qdrant** (`api/src/vectors.ts`), filtered by library and paper. Postgres keeps the text and a copy of each vector. The API copies missing vectors to Qdrant when it starts, which also moved the existing papers.
+- **Consequences**:
+  * *Pros*: Qdrant builds an HNSW index by itself when a collection grows, and has hybrid search and quantization to try next. Its data can be lost or rebuilt without paying for embeddings.
+  * *Cons*: One more server, and one more thing that stops answers when it is down. Vectors are stored twice. Two stores cannot share a transaction, so the vectors are written last and results are checked against Postgres.
+  * *Not a gain yet*: On 20 papers the top 50 passages are the same as with pgvector for all 50 questions, and a search takes about as long. At this size Qdrant also searches exactly. An HNSW index in pgvector would have been the smaller change.

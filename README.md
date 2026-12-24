@@ -23,14 +23,14 @@ Click a source number and the PDF opens with the passage marked. If the papers d
 ## How it works
 
 ```text
-question -> 50 closest passages (pgvector) -> reranker keeps 5 -> model answers with source numbers
+question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers with source numbers
                                                   |
                                                   `-> related passages through the graph (Neo4j)
 ```
 
 The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are a fixed pipeline instead, because every chosen paper has to be read. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
 
-Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Neo4j, LangGraph.js, Langfuse and React.
+Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, Neo4j, LangGraph.js, Langfuse and React.
 
 ## How good are the answers?
 
@@ -76,8 +76,8 @@ The app has no user accounts, so run it on your own computer and not on a public
 
 ```bash
 bun run check                                                 # types and tests, no network
-docker compose --profile test up -d --wait db graph-test
-bun run --cwd api test:db                                     # real Postgres and Neo4j, fake OpenRouter
+docker compose --profile test up -d --wait db vectors graph-test
+bun run --cwd api test:db                                     # real Postgres, Qdrant and Neo4j, fake OpenRouter
 ```
 
 GitHub Actions runs both on every push to `main` and every pull request, and checks that the Docker image starts. No API key is needed.
