@@ -295,6 +295,23 @@ Panggilan baru, `list-setup`, membaca seluruh paper dan menyebut dataset, retrie
 - `chain-05` (jumlah soal HotpotQA) sengaja dibiarkan: graph menunjukkan papernya, angkanya dicari di teks.
 - Dua kunci jawaban diperjelas sebelum ada jawaban, karena graph menunjukkan pemakaian yang benar tapi sampingan: GraphRAG memakai HotpotQA untuk menghitung entitas (`wide-07`, soal ujian), dan DPR, RAG serta RAPTOR mencoba BM25 (`wide-04`). Menyebutnya sekarang tidak dihitung salah, untuk semua peserta.
 
+### Hasil soal latihan (24 Desember 2026)
+
+17 jawaban yang sama untuk tiap peserta, dari 11 soal `EVAL_SET=graph`, dinilai AI tanpa tahu pesertanya:
+
+| | RAG 5 passage | Agent tanpa graph | Graph agent |
+|---|---|---|---|
+| Benar | 7 | 14 | 13 |
+| Sebagian | 6 | 3 | 4 |
+| Salah | 4 | 0 | 0 |
+| Mengutip semua bukti | 1/16 | 3/16 | 6/16 |
+| Biaya per jawaban | $0,0013 | $0,0021 | $0,0017 |
+
+- Graph **belum terbukti** membuat jawaban lebih benar, padahal soal ini dipakai untuk menyetelnya.
+- Empat jawaban graph agent yang tidak penuh: dua menambahkan REALM ke penguji TriviaQA (angkanya hanya ada di tabel paper lain), satu menambahkan Toolformer ke GSM8K, satu melewatkan Toolformer sebagai pemakai BM25. Yang terakhir tidak memanggil `follow_links`, padahal garisnya ada di graph.
+- Biayanya $0,089, lewat dari batas $0,08, karena penghenti biaya tidak menghitung jawaban yang masih berjalan. Sekarang dihitung.
+- RAG 20 passage sudah dibuat tetapi belum diukur. Soal ujian (`graph-final`) belum dijalankan.
+
 ## File yang berubah
 
 | File | Perubahan |

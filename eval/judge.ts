@@ -4,7 +4,7 @@
 import { type Chunk, type Question, factsOf, holds } from './score'
 
 export type Verdict = 'correct' | 'partial' | 'wrong'
-export type Mode = 'quick' | 'agent' | 'agent without graph'
+export type Mode = 'quick' | 'quick with 20 passages' | 'agent' | 'agent without graph'
 
 /** One tool call of the agent. Times are seconds since the question was asked. */
 export interface Step {

@@ -1,6 +1,7 @@
 // Answers every question and records the cited passages, price and time. Calls OpenRouter.
 //   bun eval/answers.ts [mode...]   asks only these modes, and keeps the recorded answers of the others
-// MAX_COST=0.05 changes how many dollars one run may spend. Answers that are already being written are finished.
+// REPEATS=1 changes how often each question is asked.
+// MAX_COST=0.05 changes how many dollars one run may spend.
 import '../api/test-db/setup'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Answer, Mode, Step } from './judge'
@@ -9,6 +10,9 @@ import { indexSamplePapers } from './papers'
 import { type Chunk, type Question, containsQuote } from './score'
 
 const { answerQuestion, answerWithAgent } = await import('../api/src/answer')
+const { writeAnswer } = await import('../api/src/answer-writer')
+const { generate } = await import('../api/src/llm')
+const { findPassages } = await import('../api/src/search')
 const { DEFAULT_LIBRARY, closeDatabase, db, prepareDatabase } = await import('../api/src/db')
 const { env } = await import('../api/src/env')
 const { closeGraph, prepareGraph } = await import('../api/src/graph')
@@ -17,11 +21,12 @@ const { chunks, papers } = await import('../api/src/schema')
 
 const AT_ONCE = 12 // OpenRouter holds back money for each open request, and refuses more than the balance covers.
 // The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
-const REPEATS = questionSet === 'library' ? 1 : 3
+const REPEATS = Number(process.env.REPEATS ?? (questionSet === 'library' ? 1 : 3))
 const MAX_COST = Number(process.env.MAX_COST ?? 0.15)
 const questions = await loadQuestions()
 // Quick is plain RAG. The agent without the graph shows what the graph itself adds.
-const ALL_MODES: Mode[] = ['quick', 'agent', 'agent without graph']
+// With 20 passages it reads as much as an agent does, so it cannot lose only because it saw less.
+const ALL_MODES: Mode[] = ['quick', 'quick with 20 passages', 'agent', 'agent without graph']
 const chosen = process.argv.slice(2)
 const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
 if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
@@ -69,6 +74,12 @@ async function quick(question: string): Promise<Reply> {
   return { content, sources: sources.filter((_, i) => cited.has(i + 1)) }
 }
 
+async function quickWith20(question: string): Promise<Reply> {
+  const { matches } = await findPassages(question, scope, 20)
+  const { content, cited } = await writeAnswer({ question, passages: matches, generate: (system, user) => generate('generate-answer', system, user) })
+  return { content, sources: matches.filter((_, i) => cited.has(i + 1)) }
+}
+
 async function agent(question: string, graph: boolean): Promise<Reply> {
   const begin = performance.now()
   const now = () => (performance.now() - begin) / 1000
@@ -92,6 +103,7 @@ async function agent(question: string, graph: boolean): Promise<Reply> {
 
 const modes: Record<Mode, (question: string) => Promise<Reply>> = {
   quick,
+  'quick with 20 passages': quickWith20,
   agent: (q) => agent(q, true),
   'agent without graph': (q) => agent(q, false),
 }
@@ -121,13 +133,20 @@ const jobs = Array.from({ length: REPEATS }, (_, i) => i + 1).flatMap((run) =>
 const answers: Answer[] = []
 let next = 0
 let spent = 0
+// An answer shows its price only at the end, so each open one is counted as the dearest so far.
+let open = 0
+let dearest = 0.005
+const mayAsk = () => next < jobs.length && spent + (open + 1) * dearest <= MAX_COST
 await Promise.all(
   Array.from({ length: AT_ONCE }, async () => {
-    while (next < jobs.length && spent < MAX_COST) {
+    while (mayAsk()) {
       const index = next++
+      open++
       const job = jobs[index]!
       const answer = await record(job.q, job.mode, job.run)
+      open--
       spent += answer.cost
+      dearest = Math.max(dearest, answer.cost)
       answers[index] = answer
     }
   }),
