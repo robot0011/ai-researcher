@@ -164,10 +164,16 @@ const settled = async (uid: string) => {
 // Receives what Langfuse would, after the passages are removed.
 const traces = new InMemorySpanExporter()
 const stopTracing = startTracing({ publicKey: 'p', secretKey: 's', baseUrl: 'http://127.0.0.1:1' }, traces)
+// A trace of an earlier test can still arrive after this, so traceOf also skips what started before it.
+let tracesSince = 0
+const forgetTraces = () => {
+  traces.reset()
+  tracesSince = Date.now()
+}
 const traceOf = async (root: string) => {
   for (let i = 0; i < 100; i++) {
     const spans = traces.getFinishedSpans()
-    const top = spans.findLast((s) => s.name === root)
+    const top = spans.findLast((s) => s.name === root && s.startTime[0] * 1000 + s.startTime[1] / 1e6 >= tracesSince)
     if (top) {
       const all = spans.filter((s) => s.spanContext().traceId === top.spanContext().traceId)
       const read = (s: (typeof all)[number], key: string) => s.attributes[`langfuse.observation.${key}`] as string | undefined
@@ -215,7 +221,7 @@ test('traces indexing and a quick answer without the text of the paper', async (
   expect(indexing.tree).toContainEqual(['extract-findings', 'generation', 'index-paper'])
   expect(indexing.sent).not.toContain('Cats sleep all day')
 
-  traces.reset()
+  forgetTraces()
   await call('POST', '/api/chat/message', { message: 'What do cats do?', library_uid: 'lib_default' })
   const { all, top, read, tree, sent } = await traceOf('answer-question')
   expect(tree).toContainEqual(['answer-question', 'chain', undefined])
@@ -415,7 +421,7 @@ test('Quick answers without the graph, and the agent follows it to another paper
   expect(quick.body.citations).toHaveLength(5)
   expect(quick.body.citations.some((c: any) => c.via)).toBe(false)
 
-  traces.reset()
+  forgetTraces()
   const [, first] = await askAgent('cats?', library)
   expect(first.results[0].found).toBe(6)
   const { sent, tree } = await traceOf('run-research-agent')
@@ -441,7 +447,7 @@ test('query_facts finds facts by method, comparison, dataset and metric across p
     ['Corrective-RAG scores 59.8 on PopQA against Self-RAG'])
   const ask = (args: object) => useGraphTool('query_facts', args, library)
 
-  traces.reset()
+  forgetTraces()
   const onPopQA = await ask({ dataset: 'pop-qa' })
   const { sent, tree } = await traceOf('run-research-agent')
   expect(tree).toContainEqual(['query_facts', 'tool', 'run-research-agent'])
@@ -481,7 +487,7 @@ test('an agent that chooses opens the graph only when the plan says so', async (
     const results = events.flatMap((e) => (e.type === 'results' ? e.results : []))
     return calls.map(({ id, tool, input }) => ({ tool, input, ...results.find((r) => r.id === id) }))
   }
-  traces.reset()
+  forgetTraces()
   const list = await run({ kind: 'list', links: [{ name: 'BM25', relation: 'USES' }] })
   expect(list.slice(0, 3)).toMatchObject([{ tool: 'plan_search', input: 'list' }, { tool: 'search_papers', found: 1 }, { tool: 'follow_links', found: 1 }])
   // The trace of an earlier test can still arrive here, so this looks for the one with a plan.
@@ -500,7 +506,7 @@ test('follow_links shows what is connected to a name, each with a passage that n
     ['Searcher uses BM25', 'Others made BeirQA before Searcher', 'Searcher is tried on BeirQA'])
   const ask = (args: object) => useGraphTool('follow_links', args, library)
 
-  traces.reset()
+  forgetTraces()
   const users = await ask({ name: 'bm-25', relation: 'USES' })
   const { sent, tree } = await traceOf('run-research-agent')
   expect(tree).toContainEqual(['follow_links', 'tool', 'run-research-agent'])
@@ -546,7 +552,7 @@ test('the graph of an older version is reported, not searched, and can still be 
 test('reads more passages than it shows, and the reranker picks the ones it shows', async () => {
   const library = (await call('POST', '/api/libraries', { name: 'Many' })).body.library_uid
   await settled((await upload(makePdf([...Array.from({ length: 8 }, (_, i) => `Cats number ${i}`), 'The best rockets']), library)).body.paper_uid)
-  traces.reset()
+  forgetTraces()
   const answer = await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library })
   // The vector search alone puts the passage about rockets last of nine.
   expect(answer.body.citations[0].text).toBe('The best rockets')
@@ -590,7 +596,7 @@ test('the agent streams its steps and cites only sources it found in the library
   const hidden = await upload(makePdf(['Secret cats']), other)
   await settled(hidden.body.paper_uid)
 
-  traces.reset()
+  forgetTraces()
   const [first, firstResults, calls, results, answer] = await askAgent('What do cats do?')
   expect(first.calls.map((c: any) => [c.tool, c.input])).toEqual([['search_papers', 'What do cats do?']])
   expect(firstResults.results.map((r: any) => [r.found, r.added])).toEqual([[2, 2]])
@@ -674,7 +680,7 @@ test('completes a follow-up from the chat in every mode, shows it, and saves wha
   const chat: string = first.at(-1).chat_uid
   expect(first[0].calls[0].tool).toBe('choose_mode')
 
-  traces.reset()
+  forgetTraces()
   const auto = await ask('auto', 'and what do they like?', chat)
   expect(auto.slice(0, 2)).toEqual(shown)
   expect(auto[2].calls[0].tool).toBe('choose_mode')
@@ -717,7 +723,7 @@ test('compares papers of one library, keeps the answer in the chat, and sends no
   }))
   const read = async (response: Response) => (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
 
-  traces.reset()
+  forgetTraces()
   const events = await read(await send('compare', uids))
   const answer = events.at(-1)
   expect(answer).toMatchObject({ type: 'answer', cost: 0.004 })
@@ -782,7 +788,7 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   expect((await ask()).at(-1)).toMatchObject({ kind: 'literature', citations: [{ reason: 'Explains cats.' }] })
   route = { mode: 'chat' }
   quickReply = 'Halo!'
-  traces.reset()
+  forgetTraces()
   const greeting = await ask()
   quickReply = 'Cats sleep [1].'
   expect(greeting.slice(0, 2)).toEqual(chosen('chat'))
@@ -811,7 +817,7 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   await add('Cats sleep long')
   await add('Rockets fly far')
   route = { mode: 'quick' }
-  traces.reset()
+  forgetTraces()
   const quick = await ask()
   expect(quick.slice(0, 2)).toEqual(chosen('quick'))
   expect(quick).toHaveLength(3)
@@ -875,7 +881,7 @@ test('suggests papers from arXiv for a question, and adds a chosen one to the li
     }))
     return (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
   }
-  traces.reset()
+  forgetTraces()
   const [calls, results, answer] = await find()
   expect(calls.calls).toMatchObject([{ tool: 'search_arxiv', input: 'cats sleep' }])
   expect(results.results).toMatchObject([{ found: 1, added: 1 }])
@@ -917,7 +923,7 @@ test('the agent does not run on an empty library', async () => {
 })
 
 test('shows why indexing or answering failed', async () => {
-  traces.reset()
+  forgetTraces()
   failWith = 'no credits'
   try {
     const { body } = await upload(makePdf(['Some text']))

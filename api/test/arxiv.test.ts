@@ -1,7 +1,8 @@
-import { afterEach, expect, spyOn, test } from 'bun:test'
+import { afterAll, afterEach, expect, spyOn, test } from 'bun:test'
 import { ArxivError, buildArxivQuery, downloadArxivPdf, isArxivId, parseArxiv } from '../src/arxiv'
 
 const fetchSpy = spyOn(globalThis, 'fetch')
+afterAll(() => fetchSpy.mockRestore())
 afterEach(() => { fetchSpy.mockReset() })
 const answerWith = (reply: () => Response) => fetchSpy.mockImplementation((async () => reply()) as unknown as typeof fetch)
 
