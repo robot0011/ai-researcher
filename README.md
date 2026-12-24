@@ -59,15 +59,16 @@ The code does not rely on the model alone: agent tools can only read, the model 
 
 ## Run it
 
-You need [Bun](https://bun.sh), Docker (on Windows, inside WSL) and an [OpenRouter](https://openrouter.ai) key.
+You need Docker (on Windows, inside WSL) and an [OpenRouter](https://openrouter.ai) key.
 
 ```bash
-bun install
 cp .env.example .env   # then fill in OPENROUTER_API_KEY
-bun run dev
+docker compose --profile app up --build
 ```
 
-Open http://localhost:5173. The API docs are on http://127.0.0.1:8001/openapi.
+Open http://localhost:8080. The API docs are on http://localhost:8080/openapi.
+
+To work on the code, install [Bun](https://bun.sh) and run `bun install`, then `bun run dev`. The app is then on http://localhost:5173 and restarts when you change a file. Both ways use the same papers.
 
 The app has no user accounts, so run it on your own computer and not on a public server.
 
@@ -79,7 +80,7 @@ docker compose --profile test up -d --wait db graph-test
 bun run --cwd api test:db                                     # real Postgres and Neo4j, fake OpenRouter
 ```
 
-GitHub Actions runs both on every push to `main` and every pull request. No API key is needed.
+GitHub Actions runs both on every push to `main` and every pull request, and checks that the Docker image starts. No API key is needed.
 
 ## License
 

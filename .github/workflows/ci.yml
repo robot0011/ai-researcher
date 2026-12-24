@@ -31,3 +31,14 @@ jobs:
       - run: bun run --cwd api test:db
       - if: failure()
         run: docker compose --profile test logs
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose --profile app up --build --detach --wait
+      - run: curl --fail --silent http://127.0.0.1:8080/api/papers
+      - run: curl --fail --silent http://127.0.0.1:8080/ | grep '<div id="root">'
+      - if: failure()
+        run: docker compose --profile app logs

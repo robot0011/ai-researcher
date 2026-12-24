@@ -5,9 +5,10 @@ Research assistant for PDF papers. It finds passages with vector search (Postgre
 ## 1. Commands
 
 - `bun install`, then `bun run dev`: starts Postgres, Neo4j, the API (`http://127.0.0.1:8001`, docs on `/openapi`) and the frontend (`http://localhost:5173`).
+- `docker compose --profile app up --build`: the whole app in Docker on `http://localhost:8080`, for people who only want to use it. The API then serves the built frontend (`api/src/site.ts`). It uses the same databases and papers as `bun run dev`.
 - `bun run check`: typechecks and tests of `api` and `frontend`. Run it after changing code. It needs no network or database.
 - `bun run --cwd api test:db`: tests the API against its own Postgres database and its own Neo4j server, and empties both. Run it after changing `api/src`. Start the databases first, see section 3.
-- GitHub Actions (`.github/workflows/ci.yml`) runs `check`, the frontend build and `test:db` on every push to `main` and every pull request.
+- GitHub Actions (`.github/workflows/ci.yml`) runs `check`, the frontend build, `test:db` and a start of the Docker image on every push to `main` and every pull request.
 - `bun eval/retrieve.ts && bun eval/score.ts eval/results/typescript.json`: measures retrieval. Run it after changing chunking, embeddings or search. It calls OpenRouter and needs the test databases.
 - `bun eval/answers.ts [mode...]`: answers the 50 `library` questions once in the modes named (`quick`, `agent`, and each with ` without graph`), or in all four. It calls OpenRouter, which costs the user money, so ask only the modes a change affects. It needs the test databases.
 - `eval/papers.ts` keeps what OpenRouter returned for each sample paper in `eval/results/cache`, so indexing is paid for once. Changing chunking, the embedded text, the extraction prompt or a model pays again, about $0.08 for all papers.

@@ -10,6 +10,8 @@ Elysia on Bun (8001)
       `-- arXiv API                    papers outside the library, agent only
 ```
 
+This is the development setup. In the Docker image there is no Vite: the API also serves the built frontend, on port 8080.
+
 ## Adding a paper
 
 1. `pdf.ts` reads the pages and cuts them into passages at headings and sentence ends. A passage never crosses a page or a section. The bibliography is skipped.

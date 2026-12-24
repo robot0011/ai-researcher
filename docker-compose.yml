@@ -49,6 +49,32 @@ services:
       timeout: 5s
       retries: 20
 
+  # The whole app in one container. `bun run dev` starts the app without it.
+  app:
+    build: .
+    profiles: ["app"]
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      API_PORT: "8001"
+      API_DATABASE_URL: postgresql://postgres:postgres@db:5432/ai_researcher
+      API_NEO4J_URL: bolt://graph:7687
+      API_NEO4J_USER: neo4j
+      API_NEO4J_PASSWORD: researcher
+      API_UPLOAD_DIR: /app/api/data/uploads
+    ports:
+      - "127.0.0.1:8080:8001"
+    volumes:
+      # The same folder as `bun run dev` uses, so both show the same papers.
+      - ./api/data/uploads:/app/api/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      graph:
+        condition: service_healthy
+
 volumes:
   db_data:
   graph_data:
