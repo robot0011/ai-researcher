@@ -10,26 +10,28 @@ Ask questions about your own research papers and check every answer on the page 
 
 | Mode | Use it to |
 |---|---|
-| **Agent** | Ask a question. It plans its own searches in your papers, a knowledge graph and arXiv, and shows each step. |
+| **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
+| **Agent** | Ask a question. It plans its own searches in your papers and a knowledge graph, and shows each step. |
 | **Quick** | Ask a simple question. It searches once and answers. |
 | **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
+| **Find papers** | Get up to five papers from arXiv on a topic, each with a reason, and add the ones you want. |
 
-Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so.
+Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so. In Auto mode it then explains the topic briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the library, and then you can ask the question again.
 
 ![A table that compares three papers](docs/images/compare.jpg)
 
 ## How it works
 
 ```text
-question -> 50 closest passages (pgvector) -> reranker keeps 5 -> model answers with source numbers
-                                                  |
-                                                  `-> related passages through the graph (Neo4j)
+question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers with source numbers
 ```
+
+In Agent mode, the graph (Neo4j) adds related passages to this and answers questions such as "which methods were tested on PopQA?" across papers.
 
 The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are a fixed pipeline instead, because every chosen paper has to be read. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
 
-Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Neo4j, LangGraph.js, Langfuse and React.
+Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, Neo4j, LangGraph.js, Langfuse and React.
 
 ## How good are the answers?
 
@@ -47,8 +49,31 @@ What these numbers do not show:
 
 - Claude wrote most of the questions and graded the answers. No person has checked the grades.
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
-- The graph has not clearly improved the answers. In an earlier test on three papers, Quick was right 138 times with it and 140 times without it, out of 177.
+- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions.
 - The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
+
+### Does the graph help?
+
+17 questions were kept aside and asked once, after the code was finished (December 2026). Their answers are spread over several papers, such as "which papers test on Natural Questions?", or are only found through another paper.
+
+| | Plain RAG | Agent without graph | Agent with graph | Agent that chooses |
+|---|---|---|---|---|
+| Correct | 5 of 17 | 11 of 17 | **15 of 17** | 13 of 17 |
+| Correct, after a second look | 5 of 17 | 12 of 17 | **14 of 17** | 12 of 17 |
+| Lists over the library | 1 of 8 | 5 of 8 | **6 of 8** | 5 of 8 |
+| Cost per answer | **$0.0015** | $0.0020 | $0.0018 | $0.0016 |
+
+- **An agent is clearly better than plain RAG on these questions.**
+- **The agent with the graph came first, but its lead over the same agent without a graph is small enough to be luck.** After the second look, it won four questions and lost two.
+- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so the app does not use it. The agent in the app always has the graph and decides for itself when to open it.
+- On 30 questions about one fact, all three older versions were right 29 times. The graph adds nothing there.
+
+About the numbers:
+
+- The first row holds the grades of a model that did not know the methods. Claude then read the six questions on which the agents differed, and corrected one that was graded wrongly in favour of the graph. That second look was not blind.
+- One answer key was made more lenient for all methods before anyone answered: a side use of HotpotQA in the GraphRAG paper may be named or left out.
+- 20 papers is a small library, and an agent can search most of it. Whether the graph matters more in a larger one has not been measured.
+- Plain RAG reads 5 passages and an agent reads more. Plain RAG with 20 passages is built but not measured.
 
 ## Prompt injection
 
@@ -58,15 +83,16 @@ The code does not rely on the model alone: agent tools can only read, the model 
 
 ## Run it
 
-You need [Bun](https://bun.sh), Docker (on Windows, inside WSL) and an [OpenRouter](https://openrouter.ai) key.
+You need Docker (on Windows, inside WSL) and an [OpenRouter](https://openrouter.ai) key.
 
 ```bash
-bun install
 cp .env.example .env   # then fill in OPENROUTER_API_KEY
-bun run dev
+docker compose --profile app up --build
 ```
 
-Open http://localhost:5173. The API docs are on http://127.0.0.1:8001/openapi.
+Open http://localhost:8080. The API docs are on http://localhost:8080/openapi.
+
+To work on the code, install [Bun](https://bun.sh) and run `bun install`, then `bun run dev`. The app is then on http://localhost:5173 and restarts when you change a file. Both ways use the same papers.
 
 The app has no user accounts, so run it on your own computer and not on a public server.
 
@@ -74,11 +100,11 @@ The app has no user accounts, so run it on your own computer and not on a public
 
 ```bash
 bun run check                                                 # types and tests, no network
-docker compose --profile test up -d --wait db graph-test
-bun run --cwd api test:db                                     # real Postgres and Neo4j, fake OpenRouter
+docker compose --profile test up -d --wait db vectors graph-test
+bun run --cwd api test:db                                     # real Postgres, Qdrant and Neo4j, fake OpenRouter
 ```
 
-GitHub Actions runs both on every push to `main` and every pull request. No API key is needed.
+GitHub Actions runs both on every push to `main` and every pull request, and checks that the Docker image starts. No API key is needed.
 
 ## License
 

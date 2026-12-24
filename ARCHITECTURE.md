@@ -4,75 +4,269 @@
 React + Vite (5173)
       |  /api
 Elysia on Bun (8001)
-      |-- Postgres + pgvector (5433)   libraries, papers, passages and their vectors, chats
+      |-- Postgres (5433)              libraries, papers, passages, chats, a copy of the vectors
+      |-- Qdrant (6333)                vector search over the passages
       |-- Neo4j (7687)                 findings, concepts, datasets, metrics
-      |-- OpenRouter                   embeddings, reranker and language model
-      `-- arXiv API                    papers outside the library, agent only
+      |-- OpenRouter                   embeddings, reranker, language model and web search
+      `-- arXiv API                    papers outside the library, literature agent only
 ```
+
+This is the development setup. In the Docker image there is no Vite: the API also serves the built frontend, on port 8080.
 
 ## Adding a paper
 
 1. `pdf.ts` reads the pages and cuts them into passages at headings and sentence ends. A passage never crosses a page or a section. The bibliography is skipped.
-2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for concepts and findings. Each finding names the passage that states it.
-3. The graph is saved in Neo4j, then the passages in Postgres. The paper is marked `indexed` in the same transaction as its passages, so a half-indexed paper is never searched.
+2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for entities, relations and findings. A second call checks the findings: one that cannot be quoted from its passage is dropped. A last call lists the datasets, retrievers and parts of the experiments, each with a quote. The passage that holds the quote is stored on the link.
+3. One paper at a time, a model call names the family and task of each method, using the names the library already has. The graph is then saved in Neo4j. Then one Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
 4. If any step fails, the paper is marked `failed` with the reason and its graph is removed.
+
+## The agents
+
+In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. The router, Quick, Compare and Gaps are workflows: code fixes their steps. Only the research agent and the literature agent choose their own.
+
+```mermaid
+flowchart TD
+    question([Question]):::person --> memory["<b>Short memory</b><br/>completes a follow-up<br/>from the chat"]:::model
+    memory --> router["<b>Router</b><br/>picks the mode<br/>and the papers"]:::model
+
+    router -->|"one fact"| quick
+    router -->|"several parts"| research
+    router -->|"compare, or find gaps"| team
+    router -->|"asks for new papers"| literature
+    router -->|"greeting, or about the app"| chat
+
+    subgraph quick [Quick]
+        direction TB
+        search["Search once<br/>Qdrant, reranker"]:::data -->|"5 passages"| writer["<b>Answer writer</b>"]:::model
+    end
+
+    subgraph research [Agent]
+        direction TB
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph<br/>follow_links"]:::data
+    end
+
+    subgraph team [Compare and Gaps]
+        direction TB
+        request["<b>Request reader</b><br/>finds language<br/>and topic"]:::model
+        request --> reader1["<b>Paper reader</b><br/>reads one paper"]:::model
+        request --> reader2["<b>Paper reader</b><br/>reads one paper"]:::model
+        request --> readerN["<b>Paper reader</b><br/>reads one paper"]:::model
+        reader1 & reader2 & readerN --> combiner["<b>Combiner</b><br/>finds what the<br/>notes share"]:::model
+        combiner --> table["Code writes the<br/>table, lists and<br/>source numbers"]:::code
+    end
+
+    subgraph literature [Find papers]
+        direction TB
+        scout["<b>Literature agent</b><br/>suggests papers,<br/>never answers"]:::model <-->|"up to 3 searches"| arxiv["arXiv<br/>titles and abstracts"]:::data
+    end
+
+    subgraph chat [Chat]
+        direction TB
+        talk["<b>Chat reply</b><br/>no search,<br/>states no facts"]:::model
+    end
+
+    quick --> answer([Answer with sources]):::person
+    research --> answer
+    team --> answer
+    answer -->|"not in the library"| explain["<b>Web explainer</b><br/>one web search,<br/>a short explanation"]:::model
+    explain --> explained([Explanation with links,<br/>and a button to Find papers]):::person
+    literature --> suggestions([Up to 5 papers<br/>with reasons]):::person
+    suggestions -->|"user adds one"| library["Paper joins the library,<br/>ready to ask again"]:::code
+
+    style quick fill:none,stroke:#94a3b8
+    style research fill:none,stroke:#94a3b8
+    style team fill:none,stroke:#94a3b8
+    style literature fill:none,stroke:#94a3b8
+    style chat fill:none,stroke:#94a3b8
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+Purple is a language model, green is search, grey is code and orange is what the user sends and gets. If the number of papers does not fit Compare or Gaps, nothing is answered yet and the user picks the papers.
+
+| Role | What the model decides | What code decides | File |
+|---|---|---|---|
+| Short memory | The full question behind a follow-up | Which turns it sees. The user sees the completed question, and words from the papers never go to the web | `follow-up.ts` |
+| Router | The mode, which papers the question names, and the language of Quick, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
+| Answer writer | The words of the answer | Which passages it sees. It has no tools and cannot search | `answer-writer.ts` |
+| Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
+| Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
+| Paper reader | Notes about one paper | A note without a real passage is dropped. Five readers run at a time | `paper-tasks.ts` |
+| Combiner | Which notes belong together | The table and the source numbers | `paper-tasks.ts` |
+| Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 5 papers. Only the user adds one | `literature.ts` |
+| Web explainer | The words of the explanation | One search. A link that the search did not return is removed | `web.ts` |
+| Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it. A question sent here by mistake goes on to Quick | `small-talk.ts` |
+
+The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
 
 ## Answering a question: Quick
 
-1. pgvector finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
-2. Neo4j walks passage → finding → shared concept or dataset → other finding → its passage, and adds up to 3 passages. Sharing something rare counts more than sharing something common.
-3. The model answers from those numbered passages only, or says they do not contain the answer.
-4. The response holds the answer, its sources with page numbers, and the part of the graph behind them.
+```mermaid
+flowchart TD
+    question([Question]):::person --> vector["<b>Qdrant</b><br/>50 closest passages"]:::data
+    vector --> rerank["<b>Reranker</b><br/>keeps the best 5"]:::data
+    rerank -->|"5 passages"| numbered["Number the passages"]:::code
+    numbered --> writer["<b>Answer writer</b><br/>uses only these passages"]:::model
+    writer --> answer([Answer, sources with pages,<br/>and the graph behind them]):::person
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+1. Qdrant finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
+2. Quick hands the numbered passages to the answer writer (`answer-writer.ts`). It answers from those only, or says they do not contain the answer.
+3. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The graph is only shown: it does not add passages. Quick is the RAG without a graph that the agent is compared with.
 
 ## Answering a question: Agent
 
 `agent.ts` is a LangGraph loop. `POST /api/chat/agent` streams each step as one JSON object per line. The first search is always the user's own question, and code runs it, not the model.
 
-```text
-           +-- wants tools --> tools --+-- under the limits --> agent
-agent -----+                           +-- limit reached -----> answer --> end
-           +-- has an answer --> end
+```mermaid
+flowchart LR
+    question([Question]):::person -->|"first search,<br/>set by code"| tools["<b>tools</b><br/>up to 3 calls at once"]:::data
+    tools --> limit{"Limit<br/>reached?"}:::code
+    limit -->|"no"| agent["<b>agent</b><br/>search again<br/>or answer"]:::model
+    agent -->|"search again"| tools
+    limit -->|"yes"| last["<b>answer</b><br/>must answer now"]:::model
+    agent -->|"answer"| check["Remove citations<br/>that do not exist"]:::code
+    last --> check
+    check --> done([Answer]):::person
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
+
+`tools`, `agent` and `answer` are the nodes of the LangGraph graph.
 
 | Tool | What it does |
 |---|---|
-| `search_papers` | The same search as Quick, for facts and methods |
-| `explore_graph` | Findings about one concept or dataset across papers, with their metrics |
-| `search_arxiv` | Titles and abstracts of papers outside the library |
+| `search_papers` | The same search as Quick, plus up to 3 passages that the graph links to the ones it found |
+| `query_facts` | Results by method, comparison, dataset or metric, across papers |
+| `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
+| `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |
+
+**When it uses the graph.** The graph tools are always there, and the model decides when to call them. `search-plan.ts` lets a separate model call decide that first. It was measured, was no better, and the app does not use it. See "Does the graph help?" in the [README](README.md).
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 
-**Failures.** The agent works around arXiv being down and shows it as a failed step. A failing model or database ends the run with an error.
+**Failures.** A failing model or database ends the run with an error.
 
 **Prompt injection.** The prompt tells the model that sources are data, but the code does not rely on that:
 
 - The request fixes the library. No tool lets the model choose another one.
 - No tool writes, deletes or opens a web address.
-- An arXiv query is cut to a few plain words, which limits what could leak through it.
 - Source text is escaped, so it cannot close its own tag.
 - Citations of sources that do not exist are removed, and answers never show images.
 
+## When the library has no answer
+
+In Auto mode, a topic that the library does not cover is explained in a few sentences from the web (`web.ts`), instead of only saying that nothing was found. The answer is marked as not from the user's papers, and the button below it starts the literature agent.
+
+1. Quick or Agent looks in the library first and marks its answer as not found.
+2. One model call searches the web once, through OpenRouter, and explains the topic with links.
+3. Code turns the links into source numbers and removes every link that the search did not return.
+
+This is skipped when the question names a paper or the user focused on one, because the web cannot say what that paper holds. If the search fails, the step shows the reason and the first answer stays. Only the question is sent, never text from the papers.
+
+## Finding papers on arXiv
+
+The literature agent starts in three ways: Auto sends it a request such as "find papers about X", the user chooses the mode Find papers, or the user clicks the button under an answer. The button stands out when the model marked its answer as not in the library, or cited nothing. `literature.ts` runs the same LangGraph loop as the research agent, with its own prompt and one tool.
+
+```mermaid
+flowchart LR
+    question([Request, or question<br/>without an answer]):::person --> agent["<b>Literature agent</b><br/>chooses words,<br/>reads abstracts"]:::model
+    agent <-->|"up to 3 searches"| arxiv["arXiv"]:::data
+    agent --> list([Up to 5 papers,<br/>each with a reason]):::person
+    list -->|"user adds one"| download["Code downloads<br/>the PDF"]:::code
+    download --> library["Added like<br/>an upload"]:::data
+    library -->|"user asks about it"| answer([Answer with pages]):::person
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+- The agent never answers the question, because it reads only abstracts.
+- It cannot download anything. The download address is built by code from a checked arXiv id, redirects are refused, and the file must be a PDF of at most 50 MB.
+- A query is cut to eight plain words, which limits what could leak through it. Searches run one at a time.
+- If every search fails, the user sees an error and not an empty list.
+
 ## Compare and Gaps
 
-`paper-tasks.ts` is a fixed pipeline, behind `POST /api/chat/task`.
+`paper-tasks.ts` is a fixed pipeline, behind `POST /api/chat/task`. Both modes read the papers in the same way and differ in what they do with the notes.
 
-```text
-request -> language and topic -> one reader per paper, five at a time -> one call combines the notes -> code writes the answer
+```mermaid
+flowchart TD
+    question([Request and chosen papers]):::person --> request["<b>Request reader</b><br/>finds language and topic"]:::model
+    request --> each
+
+    subgraph each [For every paper, five at a time]
+        direction LR
+        find["<b>Qdrant</b><br/>about 20 passages<br/>of this paper"]:::data --> reader["<b>Paper reader</b><br/>takes notes"]:::model --> check["Drop notes without<br/>a real passage"]:::code
+    end
+
+    each --> notes["All notes, with their passages"]:::code
+    notes --> compare
+    notes --> gaps
+
+    subgraph compare [Compare]
+        direction TB
+        table["Code writes the table,<br/>one column per paper"]:::code
+        differ["<b>Combiner</b><br/>names what stands out"]:::model
+    end
+
+    subgraph gaps [Gaps]
+        direction TB
+        group["<b>Combiner</b><br/>groups notes into gaps<br/>and suggests studies"]:::model --> list["Code drops gaps<br/>without a note"]:::code
+    end
+
+    compare --> cite["Code adds the source numbers"]:::code
+    gaps --> cite
+    cite --> answer([Answer with sources]):::person
+
+    style each fill:none,stroke:#94a3b8
+    style compare fill:none,stroke:#94a3b8
+    style gaps fill:none,stroke:#94a3b8
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
+
+| | Compare | Gaps |
+|---|---|---|
+| Papers | 2 to 5 | 1 to 20 |
+| What the readers note | Problem, method, data, results and limitations, plus the topic if the user names one | Limitations and future work the authors state themselves |
+| Result | A table and what stands out | Up to six gaps, and up to four ideas for a study |
 
 A reader sees about twenty passages of its paper and returns notes with passage numbers. A note without a real passage is dropped. The table, the lists and the source numbers are written by code, so a citation always points to a passage that was read. If a paper cannot be read, the answer names it.
 
 ## Chats
 
-Every answered question is saved in Postgres with its sources (`chats.ts`). The model does not get earlier questions of the chat.
+Every answered question is saved in Postgres with its sources (`chats.ts`).
+
+The app has a short memory (`follow-up.ts`). Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
+
+Earlier answers only explain what the user means. They are never a source, so every claim still has a page or a link. There is no long memory: a new chat knows nothing of older chats. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
 
 ## Graph
 
 ```text
-(Paper)-[:PROPOSES]->(Concept)          (Paper)-[:EVALUATES_ON]->(Dataset)
-(Paper)-[:FINDS]->(Finding)             (Finding)-[:EVIDENCED_BY]->(Chunk)
-(Finding)-[:ABOUT]->(Concept)           (Finding)-[:TESTED_ON]->(Dataset)
-(Finding)-[:REPORTS_METRIC]->(Metric)   (Concept)-[:RELATES_TO]->(Concept)
+(Paper)-[:HAS_SECTION]->(Section)-[:HAS_PASSAGE]->(Chunk)
+(Paper)-[:FINDS]->(Finding)-[:EVIDENCED_BY]->(Chunk)
+(Paper)-[:MENTIONS]->(Entity)
+(Finding)-[:ABOUT|COMPARED_TO|TESTED_ON]->(Entity)      (Finding)-[:REPORTS_METRIC]->(Metric)
+(Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON]->(Entity)
 ```
 
-Concepts and datasets are shared between papers. Everything else belongs to one paper.
+`ontology.ts` holds the semantic model: an entity is a method, model, task, dataset or concept, and each relation is allowed only between certain kinds. Different names for one thing get one entity. Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper. A relation from the list of what the experiments used also stores the passage it was read in, so `follow_links` can cite the right page. For the others, `follow_links` looks for a passage that names both ends, and leaves the link out if there is none.
+
+From a passage, the graph reaches another through an entity both findings share, or through two methods of one family. Sharing something rare counts more than sharing something common.

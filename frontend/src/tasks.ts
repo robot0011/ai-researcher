@@ -1,4 +1,4 @@
-import type { ChatMode, PaperTask } from './types.ts'
+import type { AgentStep, ChatMode, PaperTask } from './types.ts'
 
 interface TaskInfo {
   /** The same limits as in `api/src/paper-tasks.ts`, which has the last word. */
@@ -16,6 +16,24 @@ export const TASKS: Record<PaperTask, TaskInfo> = {
     title: 'Compare papers side by side', intro: 'Pick two to five papers below. You get one table, and every cell shows where it comes from.' },
   gaps: { min: 1, max: 20, request: 'Find research gaps in these papers', placeholder: 'Which topic should the gaps be about? (optional)',
     title: 'Find what is still missing', intro: 'Pick the papers to read. You get the gaps their authors admit, and ideas for what to study next.' },
+}
+
+export const MODES: { id: ChatMode; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto', hint: 'Reads your question and chooses one of the other modes for it.' },
+  { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers and the graph. Slower.' },
+  { id: 'quick', label: 'Quick', hint: 'One search in your papers, then an answer.' },
+  { id: 'compare', label: 'Compare', hint: 'Reads two to five papers and puts them side by side in a table.' },
+  { id: 'gaps', label: 'Gaps', hint: 'Collects what the papers admit is missing, and suggests what to study next.' },
+  { id: 'literature', label: 'Find papers', hint: 'Suggests papers on arXiv that you can add to the library.' },
+]
+
+/** Only Auto chooses to chat, so it has no button. */
+export const modeLabel = (mode: string) => mode === 'chat' ? 'Chat' : MODES.find((m) => m.id === mode)?.label ?? mode
+
+/** The name of the mode that Auto chose last, because Chat can hand over a question. Null when the user chose it. */
+export function autoChoice(steps: AgentStep[]): string | null {
+  const step = steps.filter((s) => s.tool === 'choose_mode').at(-1)
+  return step ? modeLabel(step.input) : null
 }
 
 export const isTask = (mode: ChatMode): mode is PaperTask => mode in TASKS

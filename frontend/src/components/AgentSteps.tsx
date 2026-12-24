@@ -1,12 +1,22 @@
 import React from 'react'
 import { AgentStep } from '../types.ts'
-import { BookOpen, Combine, FileText, Globe, Loader2, Network, TriangleAlert, Wrench } from 'lucide-react'
+import { modeLabel } from '../tasks.ts'
+import { BookOpen, Combine, FileText, Globe, Loader2, MessagesSquare, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
+
+const PLANS: Record<string, string> = { text: 'the text', list: 'the graph and the text', chain: 'the graph and the text' }
+const CHOICES: Record<string, (input: string) => string | undefined> = { read_chat: (input) => input, choose_mode: modeLabel, plan_search: (input) => PLANS[input] }
 
 const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string }> = {
+  read_chat: { label: 'Understood as', icon: MessagesSquare },
+  choose_mode: { label: 'Auto chose', icon: Route },
+  plan_search: { label: 'Looks up in', icon: Route },
   search_papers: { label: 'Searched papers', icon: BookOpen },
+  query_facts: { label: 'Looked up results', icon: Table2 },
   explore_graph: { label: 'Explored graph', icon: Network },
+  follow_links: { label: 'Followed links', icon: Waypoints },
   read_paper: { label: 'Read', icon: FileText, unit: 'notes' },
   combine_notes: { label: 'Combined', icon: Combine, unit: 'points' },
+  search_web: { label: 'Searched the web', icon: Globe },
   search_arxiv: { label: 'Searched arXiv', icon: Globe },
 }
 
@@ -35,8 +45,8 @@ export const AgentSteps: React.FC<{ steps: AgentStep[] }> = ({ steps }) => (
             style={{ width: 13, height: 13, flexShrink: 0, marginTop: 2, color: step.error ? '#fbbf24' : 'var(--accent-cyan)' }}
           />
           <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-            {tool.label}: <span style={{ color: 'var(--text-secondary)' }}>{step.input}</span>{' '}
-            <span style={{ color: 'var(--text-dim)' }}>({describeResult(step)})</span>
+            {tool.label}: <span style={{ color: 'var(--text-secondary)' }}>{CHOICES[step.tool]?.(step.input) ?? step.input}</span>
+            {!CHOICES[step.tool] && <span style={{ color: 'var(--text-dim)' }}> ({describeResult(step)})</span>}
           </span>
         </li>
       )

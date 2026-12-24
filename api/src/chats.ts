@@ -36,6 +36,23 @@ export async function saveTurn({ libraryUid, chatUid, question, answer }: Turn):
   })
 }
 
+const HINT_MESSAGES = 3
+const HINT_LENGTH = 200
+
+/** The start of the last questions of a chat, oldest first. Empty for a new chat, or one of another library. */
+export async function recentQuestions(chatUid?: string | null, libraryUid?: string | null): Promise<string[]> {
+  if (!chatUid || !libraryUid) return []
+  const turns = await db
+    .select({ question: chatTurns.question })
+    .from(chatTurns)
+    .innerJoin(chats, eq(chatTurns.chatId, chats.id))
+    .innerJoin(libraries, eq(chats.libraryId, libraries.id))
+    .where(and(eq(chats.uid, chatUid), eq(libraries.uid, libraryUid)))
+    .orderBy(desc(chatTurns.id))
+    .limit(HINT_MESSAGES)
+  return turns.reverse().map((turn) => turn.question.replace(/\s+/g, ' ').slice(0, HINT_LENGTH))
+}
+
 export const listChats = (libraryUid: string) =>
   db
     .select({ uid: chats.uid, title: chats.title, updatedAt: chats.updatedAt })

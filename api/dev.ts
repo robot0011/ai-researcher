@@ -1,4 +1,4 @@
-// Starts Postgres, Neo4j, the API and the frontend together. Ctrl+C stops all of them.
+// Starts Postgres, Qdrant, Neo4j, the API and the frontend together. Ctrl+C stops all of them.
 import { fileURLToPath } from 'node:url'
 import { env } from './src/env'
 
@@ -8,18 +8,18 @@ const run = (cmd: string[], extra: { cwd?: string; env?: Record<string, string |
 
 // WSL shuts down when nothing is attached to it, so compose stays in the foreground.
 const docker = process.platform === 'win32' ? ['wsl.exe', '-e', 'docker'] : ['docker']
-const children = [run([...docker, 'compose', 'up', 'db', 'graph'])]
+const children = [run([...docker, 'compose', 'up', 'db', 'vectors', 'graph'])]
 const stop = () => { for (const child of children) child.kill() }
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
 
 const ready = async () => {
   const check = Bun.spawn(
-    [...docker, 'inspect', '-f', '{{.State.Health.Status}}', 'ai_researcher_db', 'ai_researcher_graph'],
+    [...docker, 'inspect', '-f', '{{.State.Health.Status}}', 'ai_researcher_db', 'ai_researcher_vectors', 'ai_researcher_graph'],
     { stdio: ['ignore', 'pipe', 'ignore'] },
   )
   const states = (await new Response(check.stdout).text()).trim().split(/\s+/)
-  return states.length === 2 && states.every((state) => state === 'healthy')
+  return states.length === 3 && states.every((state) => state === 'healthy')
 }
 const deadline = Date.now() + 90_000
 while (!(await ready())) {

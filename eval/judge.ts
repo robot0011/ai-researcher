@@ -4,7 +4,7 @@
 import { type Chunk, type Question, factsOf, holds } from './score'
 
 export type Verdict = 'correct' | 'partial' | 'wrong'
-export type Mode = 'quick' | 'quick without graph' | 'agent' | 'agent without graph'
+export type Mode = 'quick' | 'quick with 20 passages' | 'agent' | 'agent that chooses' | 'agent without graph'
 
 /** One tool call of the agent. Times are seconds since the question was asked. */
 export interface Step {
@@ -159,7 +159,7 @@ if (import.meta.main) {
   })
   await Bun.write(resultFile('judged.json'), JSON.stringify(rows, null, 1))
 
-  const groups = { 'all questions': '', 'one fact': 'one- rag- ref- grg-', 'several facts': 'multi-', 'not in the papers': 'none-' }
+  const groups = { 'all questions': '', 'one fact': 'one- rag- ref- grg-', 'several facts': 'multi-', 'across papers': 'cross-', 'all papers': 'wide-', 'through another paper': 'chain-', 'not in the papers': 'none-' }
   for (const [name, prefixes] of Object.entries(groups)) {
     console.log(`${name} (${questionSet})`)
     const chosen = summarize(rows.filter((r) => prefixes.split(' ').some((p) => r.id.startsWith(p))))

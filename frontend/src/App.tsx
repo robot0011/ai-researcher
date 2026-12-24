@@ -1,7 +1,8 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper } from './types.ts'
-import { askAgent, askQuick, deleteChat, listChats, readChat, runTask } from './api.ts'
+import { addFromArxiv, askAgent, askAuto, askQuick, deleteChat, findPapers, listChats, readChat, runTask } from './api.ts'
+import { arxivId } from './literature.ts'
 import { isTask } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
 import { PaperList } from './components/PaperList.tsx'
@@ -27,7 +28,9 @@ export default function App() {
   const [openSource, setOpenSource] = useState<Citation | null>(null)
   const [activeLibraryUid, setActiveLibraryUid] = useState<string>('lib_default')
   const [selectedPaperUid, setSelectedPaperUid] = useState<string | null>(null)
-  const [chatMode, setChatMode] = useState<ChatMode>('agent')
+  const [chatMode, setChatMode] = useState<ChatMode>('auto')
+  const [pickingForAuto, setPickingForAuto] = useState(false)
+  const [input, setInput] = useState('')
   const [taskPapers, setTaskPapers] = useState<string[]>([])
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([])
   const requestRef = useRef<AbortController | null>(null)
@@ -35,6 +38,7 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [pickedAnswer, setPickedAnswer] = useState<number | null>(null)
   const [chatUid, setChatUid] = useState<string | null>(null)
+  const [addedPapers, setAddedPapers] = useState<Record<string, string>>({})
 
   const { data: libraries = [], refetch: refetchLibraries } = useQuery<Library[]>({
     queryKey: ['libraries'],
@@ -66,15 +70,26 @@ export default function App() {
   })
 
   const chatMutation = useMutation({
-    mutationFn: async ({ text, signal }: { text: string; signal: AbortSignal }) => {
+    mutationFn: async ({ text, mode, paperUid, signal }: { text: string; mode: ChatMode; paperUid: string | null; signal: AbortSignal }) => {
       const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
-      if (isTask(chatMode)) return runTask({ ...shared, task: chatMode, paper_uids: pickedPapers }, signal, setLiveSteps)
-      const body = { ...shared, paper_uid: selectedPaperUid }
-      return chatMode === 'agent' ? askAgent(body, signal, setLiveSteps) : askQuick(body, signal)
+      if (mode === 'literature') return findPapers({ ...shared, paper_uid: null }, signal, setLiveSteps)
+      if (isTask(mode)) return runTask({ ...shared, task: mode, paper_uids: pickedPapers }, signal, setLiveSteps)
+      const body = { ...shared, paper_uid: paperUid }
+      if (mode === 'quick') return askQuick(body, signal)
+      return (mode === 'auto' ? askAuto : askAgent)(body, signal, setLiveSteps)
     },
     onSettled: () => refetchChats(),
-    onSuccess: (answer, { signal }) => {
+    onSuccess: (answer, { text, signal }) => {
       if (signal.aborted) return
+      if ('task' in answer) {
+        // Nothing was answered, so the question goes back to where it can be sent again.
+        setMessages((prev) => prev.slice(0, -1))
+        setInput(text)
+        setTaskPapers(answer.paper_uids)
+        setChatMode(answer.task)
+        setPickingForAuto(true)
+        return
+      }
       showChat(answer.chat_uid ?? null)
       setMessages((prev) => [...prev, answer])
     },
@@ -107,7 +122,30 @@ export default function App() {
     cancelRequest()
   }
 
+  const handleModeChange = (mode: ChatMode) => {
+    setChatMode(mode)
+    setPickingForAuto(false)
+  }
+
   const handleSendMessage = (text: string) => {
+    ask(text, chatMode, selectedPaperUid)
+    setInput('')
+    if (pickingForAuto) handleModeChange('auto')
+  }
+
+  // The new paper is not the one the chat was focused on, so the whole library is asked.
+  const handleAskAgain = (text: string) => {
+    setSelectedPaperUid(null)
+    ask(text, 'auto', null)
+  }
+
+  const handleAddPaper = async (suggestion: Citation) => {
+    const { paper_uid } = await addFromArxiv(arxivId(suggestion), activeLibraryUid)
+    setAddedPapers((all) => ({ ...all, [suggestion.chunk_uid]: paper_uid }))
+    await Promise.all([refetchLibraries(), refetchPapers()])
+  }
+
+  const ask = (text: string, mode: ChatMode, paperUid: string | null) => {
     openRef.current = null
     setPickedAnswer(null)
     setMessages((prev) => [
@@ -120,7 +158,7 @@ export default function App() {
     ])
     setLiveSteps([])
     requestRef.current = new AbortController()
-    chatMutation.mutate({ text, signal: requestRef.current.signal })
+    chatMutation.mutate({ text, mode, paperUid, signal: requestRef.current.signal })
   }
 
   const handleStartNewSession = () => {
@@ -327,12 +365,20 @@ export default function App() {
               pickedPapers={pickedPapers}
               onPickPapers={setTaskPapers}
               onClearPaperFilter={() => setSelectedPaperUid(null)}
+              input={input}
+              onInputChange={setInput}
               onSendMessage={handleSendMessage}
-              isLoading={chatMutation.isPending}
+              runningMode={chatMutation.isPending ? chatMutation.variables.mode : null}
               mode={chatMode}
-              onModeChange={setChatMode}
+              pickingForAuto={pickingForAuto}
+              onModeChange={handleModeChange}
               liveSteps={liveSteps}
               onStop={handleStop}
+              papers={papers}
+              addedPapers={addedPapers}
+              onFindPapers={(question) => ask(question, 'literature', null)}
+              onAddPaper={handleAddPaper}
+              onAskAgain={handleAskAgain}
               graphShownFor={panelOpen && tab === 'graph' ? shownAnswer : null}
               onShowGraph={(index) => {
                 setPickedAnswer(index)

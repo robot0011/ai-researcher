@@ -3,21 +3,32 @@ import { Neo4jError } from 'neo4j-driver'
 import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
 import type { AgentEvent, NumberedSource } from './agent'
-import { type AnswerEvents, answerQuestion, answerWithAgent, answerWithPaperTask } from './answer'
+import { type AutoEvent, answerAutomatically, answerQuestion, answerWithAgent, answerWithPaperTask, numberSources } from './answer'
+import { ArxivError, downloadArxivPdf, isArxivId, isPdf } from './arxiv'
 import { type StoredAnswer, deleteChat, listChats, readChat, saveTurn } from './chats'
 import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
 import { RerankError } from './rerank'
+import { type CompleteQuestion, chatStep, readInChat } from './follow-up'
 import { deletePaperGraph, readPaperGraph } from './graph'
+import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
 import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
 import { TASKS } from './paper-tasks'
 import { listPaperUids, listPapers } from './search'
+import { VectorStoreError, deletePaperVectors } from './vectors'
 
-const MAX_UPLOAD = '50m'
+const MAX_UPLOAD_MB = 50
 
-const isPdf = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes.subarray(0, 1024)).includes('%PDF-')
+const findLibrary = async (uid: string) => (await db.select({ id: libraries.id }).from(libraries).where(eq(libraries.uid, uid)))[0]
+
+/** Saves the paper and reads it in the background. */
+async function addPaper(libraryId: number, name: string, pdf: Uint8Array) {
+  const paper = await savePaper(libraryId, name, pdf)
+  indexPaper(paper, pdf).catch((error) => console.error('Could not record the indexing failure:', error))
+  return { paper_uid: paper.uid, status: paper.status }
+}
 
 const libraryJson = (library: typeof libraries.$inferSelect, paperCount: number) => ({
   id: library.id,
@@ -56,8 +67,11 @@ const libraryRoutes = new Elysia({ prefix: '/api/libraries', tags: ['Libraries']
   .delete('/:uid', async ({ params }) => {
     if (params.uid === DEFAULT_LIBRARY) return status(400, { detail: 'The default library cannot be deleted' })
     const removed = await listPaperUids({ libraryUid: params.uid })
-    // Neo4j goes first: if it fails, Postgres still lists the papers and the delete can be repeated.
-    if (removed.length > 0) await deletePaperGraph(removed)
+    // Neo4j and Qdrant go first: if one fails, Postgres still lists the papers and the delete can be repeated.
+    if (removed.length > 0) {
+      await deletePaperGraph(removed)
+      await deletePaperVectors(removed)
+    }
     const deleted = await db.delete(libraries).where(eq(libraries.uid, params.uid)).returning({ id: libraries.id })
     if (deleted.length === 0) return status(404, { detail: 'Library not found' })
     await Promise.all(removed.map(deletePaperFile))
@@ -98,16 +112,24 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
     async ({ body }) => {
       const pdf = await body.file.bytes()
       if (!isPdf(pdf)) return status(400, { detail: 'Only PDF files are supported' })
-      const [library] = await db
-        .select({ id: libraries.id })
-        .from(libraries)
-        .where(eq(libraries.uid, body.library_uid ?? DEFAULT_LIBRARY))
+      const library = await findLibrary(body.library_uid ?? DEFAULT_LIBRARY)
       if (!library) return status(404, { detail: 'Library not found' })
-      const paper = await savePaper(library.id, body.file.name, pdf)
-      indexPaper(paper, pdf).catch((error) => console.error('Could not record the indexing failure:', error))
-      return { paper_uid: paper.uid, status: paper.status }
+      return addPaper(library.id, body.file.name, pdf)
     },
-    { body: t.Object({ file: t.File({ maxSize: MAX_UPLOAD }), library_uid: t.Optional(t.String()) }) },
+    { body: t.Object({ file: t.File({ maxSize: `${MAX_UPLOAD_MB}m` }), library_uid: t.Optional(t.String()) }) },
+  )
+  .post(
+    '/arxiv',
+    async ({ body }) => {
+      if (!isArxivId(body.arxiv_id)) return status(400, { detail: 'This is not an arXiv id' })
+      const library = await findLibrary(body.library_uid)
+      if (!library) return status(404, { detail: 'Library not found' })
+      return addPaper(library.id, arxivName(body.arxiv_id), await downloadArxivPdf(body.arxiv_id, MAX_UPLOAD_MB * 1024 * 1024))
+    },
+    {
+      body: t.Object({ arxiv_id: t.String({ maxLength: 40 }), library_uid: t.String() }),
+      detail: { description: 'Downloads a paper from arXiv and reads it like an uploaded one.' },
+    },
   )
   .get('/:uid/file', async ({ params }) => {
     // The path is built from the stored id, never from the request.
@@ -120,6 +142,7 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
   })
   .delete('/:uid', async ({ params }) => {
     await deletePaperGraph([params.uid])
+    await deletePaperVectors([params.uid])
     const deleted = await db.delete(papers).where(eq(papers.uid, params.uid)).returning({ id: papers.id })
     if (deleted.length === 0) return status(404, { detail: 'Paper not found' })
     await deletePaperFile(params.uid)
@@ -154,7 +177,7 @@ function addToSteps(steps: { id: string }[], event: StepEvent) {
   return steps.map((s) => ({ ...s, ...results.get(s.id) }))
 }
 
-const citationJson = (source: NumberedSource) => ({
+const citationJson = (source: NumberedSource & { reason?: string }) => ({
   number: source.number,
   chunk_uid: source.id,
   paper_uid: source.paperUid,
@@ -165,16 +188,31 @@ const citationJson = (source: NumberedSource) => ({
   score: source.score,
   via: source.via,
   url: source.url,
+  reason: source.reason,
 })
 
 function describeError(error: unknown): { status: number; detail: string } {
-  if (error instanceof LLMError || error instanceof EmbeddingError || error instanceof RerankError) return { status: 502, detail: error.message }
+  if (error instanceof LLMError || error instanceof EmbeddingError || error instanceof RerankError || error instanceof ArxivError) return { status: 502, detail: error.message }
   if (error instanceof Neo4jError) return { status: 503, detail: 'The graph database (Neo4j) is not available' }
+  if (error instanceof VectorStoreError) return { status: 503, detail: 'The vector database (Qdrant) is not available' }
   return { status: 500, detail: 'Internal server error' }
 }
 
+const readMessage = (body: ChatTurn, signal?: AbortSignal) => readInChat(body.message, { chatUid: body.chat_uid, libraryUid: body.library_uid }, signal)
+
+/** Completes a follow-up such as "and the newest version?" from the chat, shows how it was understood, and then answers it. */
+async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read: CompleteQuestion) => AsyncGenerator<AutoEvent>): AsyncGenerator<AutoEvent> {
+  const read = await readMessage(body, signal)
+  if (read.changed) {
+    const step = chatStep(read.question)
+    yield { type: 'calls', calls: [step] }
+    yield { type: 'results', results: [{ id: step.id, found: 1, added: 1 }] }
+  }
+  for await (const event of answer(read)) yield event.type === 'answer' ? { ...event, cost: event.cost + read.cost } : event
+}
+
 /** Sends one JSON object per line and saves the answer to the chat. */
-function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AnswerEvents): Response {
+function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<AutoEvent>): Response {
   const stop = new AbortController()
   const signal = AbortSignal.any([request.signal, stop.signal])
   const events = answer(signal)
@@ -185,7 +223,9 @@ function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSi
       try {
         let steps: { id: string }[] = []
         for await (const event of events) {
-          if (event.type !== 'answer') {
+          if (event.type === 'needs_papers') {
+            send({ type: event.type, task: event.task, paper_uids: event.papers.map((p) => p.uid) })
+          } else if (event.type !== 'answer') {
             steps = addToSteps(steps, event)
             send(event)
           } else {
@@ -213,30 +253,56 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
   .post(
     '/message',
     async ({ body }) => {
-      const { content, sources, graph } = await answerQuestion(body.message, {
+      const read = await readMessage(body)
+      const { content, sources, graph, missing } = await answerQuestion(read.question, {
         libraryUid: body.library_uid,
         paperUid: body.paper_uid,
       })
       return withChat(body, {
         role: 'assistant',
         content,
-        citations: sources.map(({ uid, ...s }, i) => citationJson({ ...s, id: uid, number: i + 1 })),
+        citations: numberSources(sources).map(citationJson),
         subgraph: graph,
+        missing,
+        ...(read.changed && { steps: [{ ...chatStep(read.question), found: 1, added: 1 }] }),
         created_at: new Date().toISOString(),
       })
     },
     { body: chatBody },
   )
   .post(
+    '/auto',
+    ({ body, request }) => {
+      const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
+      return streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb })))
+    },
+    {
+      body: chatBody,
+      detail: {
+        description: 'Chooses quick, agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Sends only `needs_papers` when the user has to pick the papers first.',
+      },
+    },
+  )
+  .post(
     '/agent',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamEvents(body, request, (signal) => answerWithAgent(body.message, scope, { signal }))
+      return streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => answerWithAgent(read.question, scope, { signal })))
     },
     {
       body: chatBody,
       detail: {
         description: 'Streams one JSON object per line: `calls` and `results` for each round of tools, then `answer` or `error`.',
+      },
+    },
+  )
+  .post(
+    '/literature',
+    ({ body, request }) => streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => suggestPapers(read.question, { libraryUid: body.library_uid }, { signal }))),
+    {
+      body: chatBody,
+      detail: {
+        description: 'Suggests papers on arXiv for a question, without answering it. Streams the events of `/api/chat/agent`. The answer has `kind: "literature"`, and each citation is one paper with a `reason`.',
       },
     },
   )

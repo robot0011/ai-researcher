@@ -1,5 +1,7 @@
 // Answers every question and records the cited passages, price and time. Calls OpenRouter.
 //   bun eval/answers.ts [mode...]   asks only these modes, and keeps the recorded answers of the others
+// REPEATS=1 changes how often each question is asked.
+// MAX_COST=0.05 changes how many dollars one run may spend.
 import '../api/test-db/setup'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Answer, Mode, Step } from './judge'
@@ -8,16 +10,23 @@ import { indexSamplePapers } from './papers'
 import { type Chunk, type Question, containsQuote } from './score'
 
 const { answerQuestion, answerWithAgent } = await import('../api/src/answer')
+const { writeAnswer } = await import('../api/src/answer-writer')
+const { generate } = await import('../api/src/llm')
+const { findPassages } = await import('../api/src/search')
 const { DEFAULT_LIBRARY, closeDatabase, db, prepareDatabase } = await import('../api/src/db')
 const { env } = await import('../api/src/env')
 const { closeGraph, prepareGraph } = await import('../api/src/graph')
+const { prepareVectors } = await import('../api/src/vectors')
 const { chunks, papers } = await import('../api/src/schema')
 
 const AT_ONCE = 12 // OpenRouter holds back money for each open request, and refuses more than the balance covers.
 // The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
-const REPEATS = questionSet === 'library' ? 1 : 3
+const REPEATS = Number(process.env.REPEATS ?? (questionSet === 'library' ? 1 : 3))
+const MAX_COST = Number(process.env.MAX_COST ?? 0.15)
 const questions = await loadQuestions()
-const ALL_MODES: Mode[] = ['quick', 'quick without graph', 'agent', 'agent without graph']
+// Quick is plain RAG. The agent without the graph shows what the graph itself adds.
+// With 20 passages it reads as much as an agent does, so it cannot lose only because it saw less.
+const ALL_MODES: Mode[] = ['quick', 'quick with 20 passages', 'agent', 'agent that chooses', 'agent without graph']
 const chosen = process.argv.slice(2)
 const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
 if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
@@ -41,7 +50,7 @@ globalThis.fetch = Object.assign(
   { preconnect: realFetch.preconnect },
 )
 
-await Promise.all([prepareDatabase(), prepareGraph()])
+await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
 const arxivId = await indexSamplePapers({ graph: true })
 const paperIds = new Map((await db.select().from(papers)).map((paper) => [paper.id, arxivId.get(paper.uid) ?? paper.uid]))
 
@@ -59,13 +68,19 @@ for (const q of questions) {
 const scope = { libraryUid: DEFAULT_LIBRARY }
 type Reply = { content: string; steps?: Step[]; sources: { paperUid?: string; page?: number; text: string; url?: string }[] }
 
-async function quick(question: string, graph: boolean): Promise<Reply> {
-  const { content, sources } = await answerQuestion(question, scope, { graph })
+async function quick(question: string): Promise<Reply> {
+  const { content, sources } = await answerQuestion(question, scope)
   const cited = new Set([...content.matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) => m[1]!.split(',').map(Number)))
   return { content, sources: sources.filter((_, i) => cited.has(i + 1)) }
 }
 
-async function agent(question: string, graph: boolean): Promise<Reply> {
+async function quickWith20(question: string): Promise<Reply> {
+  const { matches } = await findPassages(question, scope, 20)
+  const { content, cited } = await writeAnswer({ question, passages: matches, generate: (system, user) => generate('generate-answer', system, user) })
+  return { content, sources: matches.filter((_, i) => cited.has(i + 1)) }
+}
+
+async function agent(question: string, graph: boolean | 'choose'): Promise<Reply> {
   const begin = performance.now()
   const now = () => (performance.now() - begin) / 1000
   const steps: Step[] = []
@@ -87,9 +102,10 @@ async function agent(question: string, graph: boolean): Promise<Reply> {
 }
 
 const modes: Record<Mode, (question: string) => Promise<Reply>> = {
-  quick: (q) => quick(q, true),
-  'quick without graph': (q) => quick(q, false),
+  quick,
+  'quick with 20 passages': quickWith20,
   agent: (q) => agent(q, true),
+  'agent that chooses': (q) => agent(q, 'choose'),
   'agent without graph': (q) => agent(q, false),
 }
 
@@ -117,19 +133,30 @@ const jobs = Array.from({ length: REPEATS }, (_, i) => i + 1).flatMap((run) =>
 )
 const answers: Answer[] = []
 let next = 0
+let spent = 0
+// An answer shows its price only at the end, so each open one is counted as the dearest so far.
+let open = 0
+let dearest = 0.005
+const mayAsk = () => next < jobs.length && spent + (open + 1) * dearest <= MAX_COST
 await Promise.all(
   Array.from({ length: AT_ONCE }, async () => {
-    while (next < jobs.length) {
+    while (mayAsk()) {
       const index = next++
+      open++
       const job = jobs[index]!
-      answers[index] = await record(job.q, job.mode, job.run)
+      const answer = await record(job.q, job.mode, job.run)
+      open--
+      spent += answer.cost
+      dearest = Math.max(dearest, answer.cost)
+      answers[index] = answer
     }
   }),
 )
 const recorded = resultFile('answers.json')
-const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).filter((a) => !asked.includes(a.mode)) : []
+const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).filter((a) => ALL_MODES.includes(a.mode) && !asked.includes(a.mode)) : []
 await Bun.write(recorded, JSON.stringify([...kept, ...answers], null, 1))
 const failed = answers.filter((a) => a.error)
 console.log(`${answers.length} answers, ${failed.length} failed, $${answers.reduce((sum, a) => sum + a.cost, 0).toFixed(3)}`)
+if (next < jobs.length) console.log(`STOPPED after $${MAX_COST}: ${jobs.length - next} questions were not asked.`)
 for (const a of failed) console.log(`  ${a.key}: ${a.error}`)
 await Promise.all([closeDatabase(), closeGraph()])

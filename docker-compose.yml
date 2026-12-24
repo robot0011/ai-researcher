@@ -16,6 +16,22 @@ services:
       timeout: 5s
       retries: 5
 
+  vectors:
+    image: qdrant/qdrant:v1.21.0
+    container_name: ai_researcher_vectors
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - vector_data:/qdrant/storage
+    healthcheck:
+      # The image has no curl or wget.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
   graph:
     image: neo4j:5-community
     container_name: ai_researcher_graph
@@ -49,6 +65,36 @@ services:
       timeout: 5s
       retries: 20
 
+  # The whole app in one container. `bun run dev` starts the app without it.
+  app:
+    build: .
+    profiles: ["app"]
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      API_PORT: "8001"
+      API_DATABASE_URL: postgresql://postgres:postgres@db:5432/ai_researcher
+      API_QDRANT_URL: http://vectors:6333
+      API_NEO4J_URL: bolt://graph:7687
+      API_NEO4J_USER: neo4j
+      API_NEO4J_PASSWORD: researcher
+      API_UPLOAD_DIR: /app/api/data/uploads
+    ports:
+      - "127.0.0.1:8080:8001"
+    volumes:
+      # The same folder as `bun run dev` uses, so both show the same papers.
+      - ./api/data/uploads:/app/api/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      vectors:
+        condition: service_healthy
+      graph:
+        condition: service_healthy
+
 volumes:
   db_data:
+  vector_data:
   graph_data:

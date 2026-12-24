@@ -61,7 +61,7 @@ test('the first search runs before the model is asked, and counts as a round', a
   const queries: string[] = []
   const { callModel, seen } = script(ask('own words'))
   const { answer, events } = await collect({
-    callModel, limits: { rounds: 2, cost: 1 }, firstCall: { name: 'search', args: { query: 'Q?' } },
+    callModel, limits: { rounds: 2, cost: 1 }, firstCalls: [{ name: 'search', args: { query: 'Q?' } }],
     tools: [search(async ({ query }) => { queries.push(query); return { sources: [source(query)] } })],
   })
   expect(queries).toEqual(['Q?', 'own words'])
@@ -69,6 +69,17 @@ test('the first search runs before the model is asked, and counts as a round', a
   expect(events[0]).toMatchObject({ type: 'calls', calls: [{ tool: 'search', input: 'Q?' }] })
   expect(events.map((e) => e.type)).toEqual(['calls', 'results', 'calls', 'results', 'answer'])
   expect(answer.stopped).toBe('rounds')
+})
+
+test('several first calls run together in one round', async () => {
+  const { callModel, seen } = script(new AIMessage('Done [2].'))
+  const { answer, events } = await collect({
+    callModel, firstCalls: ['a', 'b'].map((query) => ({ name: 'search', args: { query } })),
+    tools: [search(async ({ query }) => ({ sources: [source(query)] }))],
+  })
+  expect(events[0]).toMatchObject({ type: 'calls', calls: [{ input: 'a' }, { input: 'b' }] })
+  expect(seen).toHaveLength(1)
+  expect(answer.sources.map((s) => s.id)).toEqual(['b'])
 })
 
 test('stops searching once the cost limit is passed', async () => {
@@ -114,4 +125,18 @@ test('text from a source cannot close its own tag, and invented citations are re
 
 test('an empty reply is an error, not an empty answer', async () => {
   expect(collect({ callModel: script(new AIMessage('')).callModel, tools: [] })).rejects.toThrow('empty')
+})
+
+test('reads the mark for an answer that is not in the library, and never shows it', async () => {
+  const run = async (reply: string) => (await collect({ callModel: script(ask('a'), new AIMessage(reply)).callModel, tools: [search(async () => ({ sources: [source('a')] }))] })).answer
+  expect(await run('It is not here [1].\n\n**NOT_IN_LIBRARY**')).toMatchObject({ content: 'It is not here [1].', missing: true })
+  expect(await run('Yes [1].')).toMatchObject({ content: 'Yes [1].', missing: false })
+  await expect(run('NOT_IN_LIBRARY')).rejects.toThrow('empty')
+})
+
+test('a step shows only the names that the model filled in', async () => {
+  const call = new AIMessage({ content: '', tool_calls: [{ id: '1', name: 'search', args: { query: 'PopQA', metric: null } }] })
+  const { callModel } = script(call, new AIMessage('Done.'))
+  const { events } = await collect({ callModel, tools: [search(async () => ({ sources: [] }))] })
+  expect(events[0]).toMatchObject({ calls: [{ input: 'PopQA' }] })
 })

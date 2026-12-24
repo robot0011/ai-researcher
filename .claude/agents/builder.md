@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Implements a well-defined feature or fix in this repo, API (Elysia, Drizzle, pgvector, Neo4j) and frontend (React) together. Use when the wanted behaviour is clear and the work spans several files. Give it the goal, known file paths and what done looks like. Not for one-line edits or open design questions.
+description: Implements a well-defined feature or fix in this repo, API (Elysia, Drizzle, Qdrant, Neo4j) and frontend (React) together. Use when the wanted behaviour is clear and the work spans several files. Give it the goal, known file paths and what done looks like. Not for one-line edits or open design questions.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: sonnet
 ---

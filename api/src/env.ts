@@ -8,8 +8,13 @@ export function positiveNumber(name: string, fallback: number): number {
 }
 
 export const env = {
+  host: process.env.API_HOST || '127.0.0.1',
+  /** Folder of the built frontend. Empty in development, where Vite serves it. */
+  siteDir: process.env.API_SITE_DIR || '',
   port: Number(process.env.API_PORT || 8001),
   databaseUrl: process.env.API_DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5433/ai_researcher',
+  qdrantUrl: process.env.API_QDRANT_URL || 'http://127.0.0.1:6333',
+  qdrantCollection: process.env.API_QDRANT_COLLECTION || 'passages',
   neo4jUrl: process.env.API_NEO4J_URL || 'bolt://127.0.0.1:7687',
   neo4jUser: process.env.API_NEO4J_USER || 'neo4j',
   neo4jPassword: process.env.API_NEO4J_PASSWORD || 'researcher',

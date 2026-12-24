@@ -19,7 +19,7 @@ jobs:
       - run: bun run check
       - run: bun run build
 
-  # Real Postgres and Neo4j, and a fake OpenRouter, so no API key is needed.
+  # Real Postgres, Qdrant and Neo4j, and a fake OpenRouter, so no API key is needed.
   database-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -27,7 +27,18 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: docker compose --profile test up --detach --wait db graph-test
+      - run: docker compose --profile test up --detach --wait db vectors graph-test
       - run: bun run --cwd api test:db
       - if: failure()
         run: docker compose --profile test logs
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose --profile app up --build --detach --wait
+      - run: curl --fail --silent http://127.0.0.1:8080/api/papers
+      - run: curl --fail --silent http://127.0.0.1:8080/ | grep '<div id="root">'
+      - if: failure()
+        run: docker compose --profile app logs

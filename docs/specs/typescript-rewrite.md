@@ -13,7 +13,8 @@ Satu aplikasi TypeScript yang menunjukkan RAG, AI agent, dan evaluasi, untuk mel
 | API | Elysia di Bun | Tipe data aman, OpenAPI otomatis, satu bahasa dengan frontend |
 | Agent | LangGraph.js | Alur, state, dan batas langkah terlihat jelas |
 | Baca PDF | unpdf | Jumlah kata selisih di bawah 1% dari pembaca lama pada 3 paper contoh |
-| Database | Postgres + pgvector, lewat Drizzle | Paper dan pencarian vektor di satu tempat, menggantikan Qdrant |
+| Database | Postgres, lewat Drizzle | Paper, potongan, dan chat |
+| Pencarian vektor | Qdrant, sejak 24 Desember 2026. Sebelumnya pgvector | Lihat ADR-018 |
 | Graph | Neo4j Community | Database graph sungguhan. Paket KùzuDB untuk JavaScript sudah tidak didukung |
 | Model | OpenRouter, termasuk `qwen/qwen3-embedding-8b` | Sudah terbukti untuk pertanyaan Indonesia ke teks Inggris |
 | Evaluasi | Dataset dan metrik di repo, dicatat ke Langfuse Cloud | Tetap bisa jalan tanpa Langfuse |
@@ -60,7 +61,7 @@ Yang diperbaiki saat pindah ke TypeScript:
 
 ## Cara graph dipakai saat menjawab
 
-1. pgvector mencari 5 potongan yang paling mirip dengan pertanyaan.
+1. Pencarian vektor mengambil 5 potongan yang paling mirip dengan pertanyaan.
 2. Neo4j menelusuri potongan → temuan → konsep atau dataset yang sama → temuan lain → potongannya, dan menambah paling banyak 3 sumber.
 3. Hal yang jarang disebut bernilai lebih tinggi daripada hal yang disebut di mana-mana.
 
@@ -173,6 +174,18 @@ Satu panggilan kecil menentukan bahasa dan topik permintaan. Lalu satu pembaca u
 - Di lima tabel dari 19 paper, 153 dari 153 angka ada di potongan yang dikutip. Ini tidak membuktikan bahwa arti tiap angka benar.
 - Mutu celah riset belum diukur, hanya dibaca. Satu kali jalan bisa memilih celah yang berbeda dari berikutnya.
 - Celah hanya berlaku untuk paper yang dibaca. arXiv belum diperiksa untuk melihat apakah celahnya sudah diisi.
+
+### Mode Auto
+
+Satu panggilan model kecil memilih Quick, Agent, Compare, atau Gaps, mengenali paper yang disebut, dan menentukan bahasa. Kode memeriksa pilihannya, lalu menjalankan mode itu tanpa perubahan. Kalau jumlah paper tidak cocok, pengguna diminta memilih.
+
+- Mode tepat di 26/26 soal coba dan 18/18 soal akhir. Paper yang dikenali tepat 11/11 dan 7/7. Soal dan jawabannya ditulis Claude.
+- Biaya sekitar $0,00006 dan 1 detik per pertanyaan.
+- Dari 50 soal library, 34 masuk Quick dan 16 masuk Agent. Mutu jawaban Quick di 20 paper belum diukur.
+
+### Pindah ke Qdrant
+
+Di 20 paper (2.031 potongan) dan 50 soal, 50 potongan teratas dari Qdrant sama persis dengan pgvector (2.500 dari 2.500). Bukti di 5 teratas tetap 29/30 dan 6/14. Satu pencarian butuh sekitar 44 ms, sebelumnya 53 ms, belum termasuk mengambil teksnya dari Postgres. Jadi di ukuran ini belum ada keuntungan yang terasa.
 
 ## Tidak dikerjakan
 

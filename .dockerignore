@@ -1,0 +1,11 @@
+# Only what the Dockerfile copies. Keys and papers must never get into the image.
+*
+!package.json
+!bun.lock
+!api/package.json
+!api/src
+!api/drizzle
+!frontend
+frontend/node_modules
+frontend/dist
+**/.env*

@@ -81,7 +81,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-008: pgvector Instead of Qdrant
 
-- **Status**: Accepted (December 2026)
+- **Status**: Superseded by ADR-018
 - **Context**: Qdrant's embedded mode is not available from JavaScript, so it would need its own server next to Postgres.
 - **Decision**: Keep vectors in **Postgres with pgvector**, without a vector index for now.
 - **Consequences**:
@@ -179,3 +179,89 @@ This document records the key architectural decisions made during the design and
   * Readers that chose the language themselves wrote one column in Chinese. The language is now decided once.
   * Asked to write in Indonesian, the model also translated the names of the kinds of notes, and those notes were dropped silently. Kinds are now numbers, and a reply without one usable note is an error.
   * Introductions describe what earlier work lacked, which was reported as an open gap. The gap task no longer reads them on purpose.
+
+---
+
+## ADR-017: Auto Is a Router, Not an Agent That Calls Agents
+
+- **Status**: Accepted (December 2026)
+- **Context**: The user had to know the difference between Agent, Quick, Compare and Gaps before asking anything.
+- **Decision**: One small model call (`api/src/route.ts`) names the mode, the papers and the language of the question. Code checks the reply and runs the chosen mode unchanged. If the number of papers does not fit, the user picks them. Auto is the default, its choice is shown and saved with the answer, and the other modes can still be chosen by hand.
+- **Consequences**:
+  * *Pros*: The mode was right for 26 of 26 trial questions and for 18 of 18 kept for the end. It costs about $0.00006 and one second. The tested pipelines did not change, and a question takes one path, so its cost stays predictable.
+  * *Cons*: Claude wrote these questions and their expected modes, and the prompt was adjusted on the trial ones. A question that needs two modes gets one. About two thirds of the `library` questions go to Quick, whose answers have not been measured on 20 papers.
+- **Learned from trials with the real model**:
+  * Without examples in the prompt, 8 in 100 questions about one detail in two papers went to Compare, which answers with a whole table.
+  * 3 in 100 replies used a wrong key. The router asks once more, and a second bad reply is shown as an error.
+  * Quick answered 4 in 100 questions in Chinese, although told to use the language of the question. Repeating the rule did not help. Naming the language did: 0 of 128 through Auto. Quick chosen by hand does not have this fix.
+
+---
+
+## ADR-018: Qdrant for Vector Search, Rebuildable From Postgres
+
+- **Status**: Accepted (December 2026)
+- **Context**: The owner wants the app to be able to grow well beyond 20 papers. The exact search of pgvector reads every passage each time.
+- **Decision**: Search in **Qdrant** (`api/src/vectors.ts`), filtered by library and paper. Postgres keeps the text and a copy of each vector. The API copies missing vectors to Qdrant when it starts, which also moved the existing papers.
+- **Consequences**:
+  * *Pros*: Qdrant builds an HNSW index by itself when a collection grows, and has hybrid search and quantization to try next. Its data can be lost or rebuilt without paying for embeddings.
+  * *Cons*: One more server, and one more thing that stops answers when it is down. Vectors are stored twice. Two stores cannot share a transaction, so the vectors are written last and results are checked against Postgres.
+  * *Not a gain yet*: On 20 papers the top 50 passages are the same as with pgvector for all 50 questions, and a search takes about as long. At this size Qdrant also searches exactly. An HNSW index in pgvector would have been the smaller change.
+
+---
+
+## ADR-019: A Separate Agent Finds Papers, and Only the User Adds Them
+
+- **Status**: Accepted (December 2026), as a prototype
+- **Context**: When the library has no answer, the user had to leave the app to find a paper. The research agent could search arXiv, but it mixed abstracts of unread papers into answers that otherwise cite pages.
+- **Decision**: A second agent (`api/src/literature.ts`) suggests papers and does not answer. The research agent loses its arXiv tool. The two meet only in the library: one suggests what to add, the other reads it. Code downloads a paper after the user clicks. Only arXiv is searched for now. Auto sends requests for new papers to it, and it can be chosen by hand or with the button under an answer.
+- **Consequences**:
+  * *Pros*: Every library answer rests on text the app has read. No text from arXiv can start a download. Both agents share one loop, so the limits are the same code.
+  * *Cons*: arXiv matches words, so a paper that uses other terms is missed, and most fields are thin there. Auto sometimes sends a question about the user's own papers here: one of 64 in the last two trial runs.
+  * *Measured*: In the last run, all 10 trial questions gave a list with a paper on the topic, for about $0.001 and 6 seconds each. The prompt was adjusted on these same questions and the check only looks at titles, so this shows that it works, not how good it is.
+- **Learned from trials with the real model**:
+  * Told to use the language of the question, it wrote four of six English lists in Chinese. The language is now named by a separate small call.
+  * Auto first sent "find where my papers discuss reranking" to arXiv. The prompt now says what counts as the library, which made this rare but did not end it.
+  * arXiv ranks a word anywhere in a record like one in the title. Asking for both brought back the main survey on graph neural networks and the original LoRA paper.
+  * Counting citations does not show that the library has no answer: the agent often cites what it found instead. With a mark in the reply, the button was right for 48 of 48 answers. Before, it was right for 14 of 24 answers of the research agent.
+
+---
+
+## ADR-020: Greetings Get a Reply Without a Search, but No Facts
+
+- **Status**: Accepted (December 2026)
+- **Context**: Auto sent every message to a search. A greeting would be answered with five passages and a note that the library does not cover it.
+- **Decision**: Auto can choose `chat`: one model call without passages or tools (`api/src/small-talk.ts`). It is a path of the router and not an agent, because it has no steps to choose. It may talk about the app but not state facts, so that every fact still comes with a page. An empty library now goes through the router too.
+- **Consequences**:
+  * *Pros*: A greeting costs about $0.0001. A new user with an empty library is told how to start, and can ask for papers right away.
+  * *Cons*: A message such as "explain that more" that the memory of the chat cannot complete gets a request for the topic.
+  * *Measured*: The mode was right for 40 of 40 trial questions and for 26 of 28 kept for the end. The two misses were a request to write code, which went to chat, and a question about "my papers", which went to arXiv.
+- **Learned from trials with the real model**: "Halo" was read as English 12 of 12 times. One example in the prompt fixed it.
+- **Changed after the first real use**: "versi ros2 terakhir apa hayo?" went to chat because of its playful tone, and the reply asked the user to send the question again. The router now has an example of a playful question. Because a router will be wrong again, chat can also hand a question over: it replies `NEEDS_SEARCH`, and the app goes on with Quick and shows both choices. In the same chat, "hi" after five Indonesian messages got an English reply, so the language of an English message of one or two words now comes from the three messages before it. Code decides when, because the same rule in the prompt of the router made it misread whole sentences. Measured after that: the router was right for 43 or 44 of 45 trial questions in each run, and which ones it missed changed. It sent this same question to chat again, but chat handed it over 4 of 4 times. It also handed over the request to write code, and kept replying to greetings.
+
+---
+
+## ADR-021: Explain a Topic From the Web When the Library Lacks It
+
+- **Status**: Accepted (December 2026), as a prototype
+- **Context**: Someone who asks "what is ROS 2?" without a paper about it was told that the library does not cover it and was offered papers. That is too early: they first want to know what it is.
+- **Decision**: In Auto mode, one web search through OpenRouter gives a short explanation with links, after the library was searched and had no answer. It is marked as not from the user's papers, and a button leads to the literature agent. It is a fixed step and not an agent.
+- **Consequences**:
+  * *Pros*: The explanation can be checked, because code keeps only links that the search returned. Answers from the library do not change, and the evaluation of Quick and Agent does not use the web.
+  * *Cons*: It costs $0.0075, about ten times an answer from the library, and takes 4 to 14 seconds more. The question goes to a search company. A web page is a weaker source than a paper, and its text can try to instruct the model.
+  * *Limits*: The user goes on with a button.
+  * *Measured*: Four of four trial topics were explained with links, and two of two questions about the library were left alone. This is a check that it works, not a measure of quality.
+- **Alternatives**: Google closed its search API to new customers and ends it on 1 January 2027. DuckDuckGo has no official API for search results. Explaining from the model's memory is free, but nobody could check it.
+
+---
+
+## ADR-022: A Short Memory That Completes the Question, Not the Answer
+
+- **Status**: Accepted (December 2026)
+- **Context**: Every message was read on its own. After "what is ROS 2?", the message "and the newest version?" could not be understood, and the user was asked to type the full question.
+- **Decision**: Before a message is answered, one model call completes it from the last three turns of the chat (`api/src/follow-up.ts`). The completed question then takes the normal way. A completed question is kept with its answer, so the topic survives several short messages in a row.
+- **Consequences**:
+  * *Pros*: Every mode gets the memory without a change to its prompt. The user sees how the message was understood. An old answer cannot become a source, so a mistake in it is not repeated as a fact.
+  * *Cons*: One more model call for each message after the first, about $0.00004. A wrong completion gives an answer to another question.
+  * *Privacy*: The web search gets no word that only an answer about the papers holds. This check is strict and can also stop a harmless question.
+  * *Measured*: 16 of 16 trial messages were right in two runs, after one mistake was fixed in the prompt. The trial set was used for that fix, so this shows that it works and not how often it fails.
+- **Alternatives**: Giving the whole chat to the model that answers is simpler, but it could then answer from its own earlier words, without a page. A long memory over several chats is not needed for questions about papers.

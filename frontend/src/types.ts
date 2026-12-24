@@ -58,6 +58,8 @@ export interface Citation {
   section?: string | null
   score?: number
   url?: string
+  /** Why a paper on arXiv was suggested. */
+  reason?: string
   via?: string[]
 }
 
@@ -72,12 +74,23 @@ export interface AgentStep {
 
 export type PaperTask = 'compare' | 'gaps'
 
-export type ChatMode = 'quick' | 'agent' | PaperTask
+export type ChatMode = 'auto' | 'quick' | 'agent' | 'literature' | PaperTask
+
+/** Auto chose a task, but the user has to pick the papers. */
+export interface NeedsPapers {
+  type: 'needs_papers'
+  task: PaperTask
+  paper_uids: string[]
+}
 
 export interface ChatMessage {
   id?: number
   role: 'user' | 'assistant'
   content: string
+  /** Suggested papers, a reply to a greeting, or an explanation from the web, instead of an answer from the library. */
+  kind?: 'literature' | 'chat' | 'web'
+  /** The library does not answer this question. */
+  missing?: boolean
   subgraph?: SubgraphData
   citations?: Citation[]
   steps?: AgentStep[]
