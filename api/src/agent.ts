@@ -91,7 +91,7 @@ export function describeSource(s: NumberedSource): string {
 }
 
 const describeCalls = (calls: NonNullable<AIMessage['tool_calls']>) =>
-  calls.map((c, i) => ({ id: c.id ?? String(i), tool: c.name, input: Object.values(c.args).join(', ').slice(0, 200) }))
+  calls.map((c, i) => ({ id: c.id ?? String(i), tool: c.name, input: Object.values(c.args).filter(Boolean).join(', ').slice(0, 200) }))
 
 export async function* runAgent({ question, paperTitles, tools, callModel, limits, firstCall, signal }: AgentOptions): AsyncGenerator<AgentEvent> {
   const limitReached = (state: typeof State.State) =>

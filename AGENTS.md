@@ -10,7 +10,7 @@ Research assistant for PDF papers. It finds passages with vector search (Qdrant)
 - `bun run --cwd api test:db`: tests the API against its own Postgres database, Qdrant collection and Neo4j server, and empties all three. Run it after changing `api/src`. Start the databases first, see section 3.
 - GitHub Actions (`.github/workflows/ci.yml`) runs `check`, the frontend build, `test:db` and a start of the Docker image on every push to `main` and every pull request.
 - `bun eval/retrieve.ts && bun eval/score.ts eval/results/typescript.json`: measures retrieval. Run it after changing chunking, embeddings or search. It calls OpenRouter and needs the test databases.
-- `bun eval/answers.ts [mode...]`: answers the 50 `library` questions once in the modes named (`quick`, `agent`, and each with ` without graph`), or in all four. It calls OpenRouter, which costs the user money, so ask only the modes a change affects. It needs the test databases.
+- `bun eval/answers.ts [mode...]`: answers the 50 `library` questions once in the modes named (`quick`, `agent`, `agent without graph`), or in all three. Quick is plain RAG and does not use the graph. It calls OpenRouter, which costs the user money, so ask only the modes a change affects. It needs the test databases.
 - `eval/papers.ts` keeps what OpenRouter returned for each sample paper in `eval/results/cache`, so indexing is paid for once. Changing chunking, the embedded text, the extraction prompt or a model pays again, about $0.08 for all papers.
 - Grading never uses OpenRouter. Run `bun eval/judge.ts prepare [mode...]`, start one `grader` agent for each part file it writes, then run `bun eval/judge.ts [mode...]` for the scores. Grades are kept, so an answer is graded once. `bun eval/langfuse.ts` sends the graded answers to Langfuse, without passage text.
 - Evaluation uses the `library` set by default: 50 questions from random passages of the 20 papers in `sample_papers`, asked once to save the user's tokens. Use `EVAL_SET=dev` (59 older questions about three papers, three times) only when the user agrees. One run is rough: the same agent differed by four of 30 between runs. `EVAL_SET=final` uses the 34 questions kept for the last measurement: never read their results one by one, and never choose an idea by them.
@@ -21,7 +21,7 @@ Research assistant for PDF papers. It finds passages with vector search (Qdrant)
 ## 2. Rules
 
 - **Failures must be visible.** LLM and embedding failures raise `LLMError` or `EmbeddingError`. Never replace a failure with canned or default text.
-- Text from PDFs and output from the model are untrusted. Prompts treat passages as data, and `parseExtraction` drops anything malformed.
+- Text from PDFs and output from the model are untrusted. Prompts treat passages as data, and `parseKnowledge` drops anything malformed or outside the semantic model.
 - Agent tools only read. The request sets the library, never the model. Every limit in `api/src/agent.ts` has a test.
 - With Langfuse keys in `.env`, the API sends a trace of every question and upload (`api/src/tracing.ts`). Passage text and extracted findings must never be sent: tests in `api/test-db/` check this. Trace names are used by dashboards, so do not rename them.
 - When API behaviour changes, write the test first and see it fail. Tests in `api/test/` must not use the network or a database. Tests in `api/test-db/` use real databases and a fake OpenRouter.
@@ -38,7 +38,9 @@ Research assistant for PDF papers. It finds passages with vector search (Qdrant)
 - A chunk never crosses a page or a section heading, so its page and section are always right. Headings are recognised by font and numbering (`api/src/sections.ts`). Bibliography chunks are skipped.
 - A search takes 50 passages by vector and a reranker keeps five (`findPassages` in `api/src/search.ts`). The score shown is still the vector similarity, so it need not fall from the first source to the last.
 - What is embedded is the paper title, the section and the text. What is stored and shown is only the text.
-- After changing `EMBEDDING_MODEL` or chunking, run `bun run --cwd api reindex` with the databases running. It reads every stored paper again and calls OpenRouter.
+- `api/src/ontology.ts` is the semantic model of the graph: kinds, relations and which name means which entity. Papers are placed in the graph one at a time, because each must see the names of the one before it.
+- The API warns at start when Neo4j holds a graph from before the semantic model. That graph is not searched until its papers are indexed again.
+- After changing `EMBEDDING_MODEL`, chunking or extraction, run `bun run --cwd api reindex` with the databases running. It reads every stored paper again and calls OpenRouter.
 - Compare and Gaps (`api/src/paper-tasks.ts`) are a fixed pipeline: one reader for each paper, then one call that combines the notes. The models return only notes, and code writes the table and the source numbers. The paper limits are repeated in `frontend/src/tasks.ts`, and a test compares them.
 - Auto (`api/src/route.ts`, `POST /api/chat/auto`) only chooses: one model call names the mode, papers and language, code checks them, and the chosen mode runs unchanged. If the number of papers does not fit the task, it sends `needs_papers`, saves nothing, and the frontend asks the user to pick. The choice is a separate trace, `choose-mode`, so the traces of the answers keep their names.
 - Every answered question is saved in Postgres (`api/src/chats.ts`), with its sources as they were shown. The model does not get earlier questions of the chat.

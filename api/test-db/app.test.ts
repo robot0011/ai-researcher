@@ -3,11 +3,12 @@ import { makePdf } from './make-pdf'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { readdir, rm } from 'node:fs/promises'
 import { eq } from 'drizzle-orm'
+import neo4j from 'neo4j-driver'
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-base'
 
 const { app } = await import('../src/app')
 const { closeDatabase, db, prepareDatabase } = await import('../src/db')
-const { closeGraph, prepareGraph } = await import('../src/graph')
+const { closeGraph, countOutdatedPapers, prepareGraph } = await import('../src/graph')
 const { env } = await import('../src/env')
 const { reindexPaper, restoreVectors } = await import('../src/papers')
 const { chunks, papers } = await import('../src/schema')
@@ -22,6 +23,9 @@ let qdrantIsDown = false
 const realFetch = globalThis.fetch
 let lastPrompt = ''
 let route: object = { mode: 'quick' }
+let graphCall: [string, object] = ['explore_graph', { topic: 'animals' }]
+let placementFails = false
+let placedWith = ''
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
     if (qdrantIsDown) throw new TypeError('Unable to connect')
@@ -44,7 +48,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     const call = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
     const message = body.messages.filter((m: any) => m.role === 'tool').length > 1
       ? { role: 'assistant', content: 'Cats sleep [1]. Invented [9].' }
-      : { role: 'assistant', content: null, tool_calls: [call('a', 'search_papers', { query: 'cats' }), call('b', 'explore_graph', { topic: 'zoo' })] }
+      : { role: 'assistant', content: null, tool_calls: [call('a', 'search_papers', { query: 'cats' }), call('b', ...graphCall)] }
     return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
   }
   const system: string = body.messages[0].content
@@ -61,14 +65,33 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (/"points"|"ideas"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ points: [{ text: 'Both differ', notes: [1, 2] }], gaps: [{ title: 'Gap', text: 'Missing', notes: [1] }] }) } }], usage: { cost: 0.001 } })
   }
-  if (body.response_format) {
-    const passages: string[] = body.messages[1].content.split('\n\n')
-    return Response.json({ choices: [{ message: { content: JSON.stringify({
-      concepts: [{ name: 'Animals', description: 'Living things' }],
-      findings: passages.map((p, i) => ({
-        claim: `Claim: ${p}`, passage: i + 1, concepts: ['Animals'], datasets: ['Zoo'], metrics: [{ name: 'speed', value: i + 1 }],
-      })),
-    }) } }] })
+  const json = (value: object) => Response.json({ choices: [{ message: { content: JSON.stringify(value) } }], usage: { cost: 0.0001 } })
+  const user: string = body.messages[1].content
+  if (/"entities": \[/.test(system)) {
+    const passages = user.split('\n\n').slice(1).map((p) => p.replace(/^\[\d+\] /, ''))
+    const facts = passages.map((p) => p.match(/(\S+) scores ([\d.]+) on (\S+) against (\S+)/))
+    return json({
+      entities: [
+        ...(facts.every(Boolean) ? [] : [{ name: 'Animals', kind: 'concept', description: 'Living things' }]),
+        ...[...user.matchAll(/([A-Z][\w-]+(?: [A-Z][\w-]+)*) \(([A-Z]+)\)/g)].map(([name]) => ({ name, kind: 'method' })),
+      ],
+      findings: passages.map((p, i) => {
+        const [, subject, value, dataset, against] = facts[i] ?? []
+        return subject
+          ? { kind: 'result', claim: `Claim: ${p}`, passage: i + 1, subject, compared_with: [against], datasets: [dataset], metrics: [{ name: 'accuracy', value }] }
+          : { claim: `Claim: ${p}`, passage: i + 1, subject: 'Animals' }
+      }),
+    })
+  }
+  if (/"checks": \[/.test(system)) {
+    const items = [...user.matchAll(/Item (\d+)\nPassage: (.*)\nClaim: .*\nNoted: (.*)/g)]
+    return json({ checks: items.map(([, item, passage, noted]) => ({ item, quote: /doubtful/.test(passage!) ? null : passage, ...JSON.parse(noted!) })) })
+  }
+  if (/"places": \[/.test(system)) {
+    if (placementFails) return Response.json({ error: { message: 'no place' } }, { status: 402 })
+    placedWith = user
+    const items = [...user.matchAll(/^(\d+)\. (\S+)/gm)]
+    return json({ places: items.map(([, item, name]) => ({ item, family: /RAG/.test(name!) ? 'Retrieval method' : null, task: 'Question answering' })) })
   }
   lastPrompt = body.messages[1].content
   return Response.json({ choices: [{ message: { content: 'Cats sleep [1].' } }], usage: { prompt_tokens: 20, completion_tokens: 4, cost: 0.002 } })
@@ -254,33 +277,171 @@ test('says that Qdrant is down, and keeps a paper whose vectors could not be del
   expect((await call('DELETE', `/api/papers/${body.paper_uid}`)).status).toBe(200)
 })
 
-test('each finding links only to its own evidence and metric', async () => {
-  const { nodes, edges } = (await call('GET', '/api/graph?library_uid=lib_default')).body
-  const labels = nodes.map((n: any) => n.label).sort()
-  expect(labels).toEqual(['Concept', 'Dataset', 'Evidence', 'Evidence', 'Finding', 'Finding', 'Metric', 'Metric', 'Paper'])
-  const cats = nodes.find((n: any) => n.label === 'Finding' && n.properties.claim.includes('Cats'))
-  const linked = (type: string) => edges.filter((e: any) => e.source === cats.id && e.type === type)
-    .map((e: any) => nodes.find((n: any) => n.id === e.target).properties)
-  expect(linked('EVIDENCED_BY')).toEqual([expect.objectContaining({ page: 2, text: 'Cats sleep all day' })])
-  expect(linked('REPORTS_METRIC')).toEqual([expect.objectContaining({ name: 'speed', value: '2' })])
-  expect(nodes.find((n: any) => n.label === 'Concept').properties.description).toBe('Living things')
+const inLibrary = async (name: string, ...documents: string[][]) => {
+  const library = (await call('POST', '/api/libraries', { name })).body.library_uid as string
+  const uids: string[] = []
+  for (const pages of documents) {
+    const { body } = await upload(makePdf(pages), library)
+    expect((await settled(body.paper_uid)).status).toBe('indexed')
+    uids.push(body.paper_uid)
+  }
+  return { library, uids, remove: () => call('DELETE', `/api/libraries/${library}`) }
+}
+const graphOf = async (library: string) => (await call('GET', `/api/graph?library_uid=${library}`)).body as {
+  nodes: { id: string; label: string; properties: any }[]
+  edges: { source: string; target: string; type: string }[]
+}
+/** Lets the agent call one graph tool, and returns what the model was told and what the answer could cite. */
+const useGraphTool = async (tool: string, args: object, library: string) => {
+  graphCall = [tool, args]
+  try {
+    const events = await askAgent('cats?', library)
+    return { told: lastPrompt, result: events.find((e) => e.results?.some((r: any) => r.id === 'b')).results.find((r: any) => r.id === 'b') }
+  } finally {
+    graphCall = ['explore_graph', { topic: 'animals' }]
+  }
+}
+
+test('stores a finding as a fact, with its own evidence, dataset, comparison and metric', async () => {
+  const { library, remove } = await inLibrary('Facts', ['Self-RAG scores 54.9 on PopQA against GPT-4', 'Self-RAG scores 72.4 on PubHealth against Alpaca'])
+  const { nodes, edges } = await graphOf(library)
+  const finding = nodes.find((n) => n.label === 'Finding' && n.properties.claim.includes('PopQA'))!
+  const linked = (type: string) => edges.filter((e) => e.source === finding.id && e.type === type).map((e) => nodes.find((n) => n.id === e.target)!.properties)
+  expect(finding.properties.kind).toBe('result')
+  expect(linked('ABOUT')).toEqual([expect.objectContaining({ name: 'Self-RAG', kind: 'method' })])
+  expect(linked('COMPARED_TO').map((n) => n.name)).toEqual(['GPT-4'])
+  expect(linked('TESTED_ON')).toEqual([expect.objectContaining({ name: 'PopQA', kind: 'dataset' })])
+  expect(linked('EVIDENCED_BY')).toEqual([expect.objectContaining({ page: 1 })])
+  expect(linked('REPORTS_METRIC')).toEqual([expect.objectContaining({ name: 'accuracy', value: '54.9' })])
+  const between = edges.filter((e) => e.source.startsWith('entity:')).map((e) => [e.source, e.type, e.target])
+  expect(between).toContainEqual(['entity:selfrag', 'EVALUATED_ON', 'entity:popqa'])
+  expect(between).toContainEqual(['entity:selfrag', 'IS_A', 'entity:retrievalmethod'])
+  expect(between).toContainEqual(['entity:selfrag', 'SOLVES', 'entity:questionanswering'])
+  await remove()
+  expect((await graphOf('lib_default')).nodes.map((n) => n.label).sort()).toEqual(['Entity', 'Evidence', 'Evidence', 'Finding', 'Finding', 'Paper'])
 })
 
-test('follows a shared concept to a passage in another paper, inside the library only', async () => {
-  const library = (await call('POST', '/api/libraries', { name: 'Linked' })).body.library_uid
-  const many = await upload(makePdf(Array.from({ length: 5 }, (_, i) => `Cats number ${i}`)), library)
-  await settled(many.body.paper_uid)
-  const other = await upload(makePdf(['Rockets fly far']), library)
-  await settled(other.body.paper_uid)
+test('a finding that its passage does not support is not stored', async () => {
+  const { library, remove } = await inLibrary('Doubts', ['Cats purr', 'A doubtful sentence'])
+  expect((await graphOf(library)).nodes.filter((n) => n.label === 'Finding').map((n) => n.properties.claim)).toEqual(['Claim: Cats purr'])
+  await remove()
+})
 
-  const answer = await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library })
-  expect(answer.body.citations).toHaveLength(6)
-  expect(answer.body.citations[5]).toMatchObject({ paper_uid: other.body.paper_uid, text: 'Rockets fly far' })
-  expect(answer.body.citations[5].via.sort()).toEqual(['Animals', 'Zoo'])
-  expect(answer.body.citations[0].via).toBeUndefined()
+test('a later paper sees the families of its own library, and an abbreviation it explains joins what was stored apart', async () => {
+  const { library, remove } = await inLibrary('Names', ['RAG scores 40.3 on PopQA against GPT-4'])
+  expect(placedWith).not.toContain('- Retrieval method')
+  const form = await upload(makePdf(['Retrieval-Augmented Generation (RAG) is old. RAG scores 41.5 on TriviaQA against Alpaca']), library)
+  await settled(form.body.paper_uid)
+  expect(placedWith).toContain('- Retrieval method')
+  const { nodes, edges } = await graphOf(library)
+  const rag = nodes.filter((n) => n.label === 'Entity' && /RAG|Retrieval-Aug/.test(n.properties.name))
+  expect(rag).toHaveLength(1)
+  expect(edges.filter((e) => e.type === 'ABOUT' && e.target === rag[0]!.id)).toHaveLength(2)
 
-  await call('DELETE', `/api/libraries/${library}`)
-  expect((await call('GET', '/api/graph')).body.nodes).toHaveLength(9)
+  const other = await inLibrary('Elsewhere', ['Self-RAG scores 1.5 on PopQA against GPT-4'])
+  expect(placedWith).not.toContain('- Retrieval method')
+  await other.remove()
+  await remove()
+})
+
+test('entities that turn out to be one are joined, with everything linked to them', async () => {
+  const { library, remove } = await inLibrary('Joined', ['RAG scores 40.3 on PopQA against GPT-4'], ['Retrieval-Augmented-Generation scores 41.5 on PopQA against GPT-4'],
+    ['Retrieval-Augmented Generation (RAG) is old. RAG scores 42.5 on PopQA against GPT-4'])
+  const { nodes, edges } = await graphOf(library)
+  const rag = nodes.filter((n) => n.label === 'Entity' && /RAG|Retrieval-Aug/.test(n.properties.name))
+  expect(rag).toHaveLength(1)
+  expect(edges.filter((e) => e.type === 'ABOUT' && e.target === rag[0]!.id)).toHaveLength(3)
+  expect(edges.filter((e) => e.type === 'IS_A' && e.source === rag[0]!.id)).toHaveLength(1)
+  await remove()
+})
+
+test('a paper whose methods could not be placed fails visibly and leaves nothing behind', async () => {
+  placementFails = true
+  try {
+    const { body } = await upload(makePdf(['Self-RAG scores 54.9 on PopQA against GPT-4']))
+    expect(await settled(body.paper_uid)).toMatchObject({ status: 'failed', error_message: expect.stringContaining('no place') })
+    expect((await call('GET', `/api/graph?paper_uid=${body.paper_uid}`)).body.nodes).toEqual([])
+    await call('DELETE', `/api/papers/${body.paper_uid}`)
+  } finally {
+    placementFails = false
+  }
+  // The next paper is not held up by the failed one.
+  await (await inLibrary('After', ['Self-RAG scores 54.9 on PopQA against GPT-4'])).remove()
+})
+
+test('Quick answers without the graph, and the agent follows it to another paper of the library', async () => {
+  const { library, uids, remove } = await inLibrary('Linked', Array.from({ length: 5 }, (_, i) => `Cats number ${i}`), ['Rockets fly far'])
+  const quick = await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library })
+  expect(quick.body.citations).toHaveLength(5)
+  expect(quick.body.citations.some((c: any) => c.via)).toBe(false)
+
+  traces.reset()
+  const [, first] = await askAgent('cats?', library)
+  expect(first.results[0].found).toBe(6)
+  const { sent, tree } = await traceOf('run-research-agent')
+  expect(tree).toContainEqual(['follow-graph', 'retriever', 'search_papers'])
+  expect(sent).not.toContain('Cats number 3')
+  expect(uids).toHaveLength(2)
+  await remove()
+})
+
+test('the agent also follows two methods of one family, but never into another library', async () => {
+  const hidden = await inLibrary('Hidden', ['Fancy-RAG scores 99.9 on SecretQA against Alpaca'])
+  const { library, remove } = await inLibrary('Family', ['Cat-RAG scores 54.9 on PopQA against GPT-4', 'Cats 1', 'Cats 2', 'Cats 3', 'Cats 4'], ['Rocket-RAG scores 72.4 on PubHealth against Alpaca'])
+  const [, first] = await askAgent('cats?', library)
+  expect(first.results[0].found).toBe(6)
+  await remove()
+  await hidden.remove()
+})
+
+test('query_facts finds facts by method, comparison, dataset and metric across papers', async () => {
+  const hidden = await inLibrary('Hidden facts', ['Fancy-RAG scores 99.9 on PopQA against GPT-4'])
+  const { library, remove } = await inLibrary('Queries',
+    ['Self-RAG scores 54.9 on PopQA against GPT-4', 'Self-RAG scores 72.4 on PubHealth against Alpaca'],
+    ['Corrective-RAG scores 59.8 on PopQA against Self-RAG'])
+  const ask = (args: object) => useGraphTool('query_facts', args, library)
+
+  traces.reset()
+  const onPopQA = await ask({ dataset: 'pop-qa' })
+  const { sent, tree } = await traceOf('run-research-agent')
+  expect(tree).toContainEqual(['query_facts', 'tool', 'run-research-agent'])
+  expect(sent).not.toContain('Claim: ')
+  expect(onPopQA.result).toMatchObject({ found: 2 })
+  expect(onPopQA.told).toContain('accuracy = 54.9')
+  expect(onPopQA.told).toContain('accuracy = 59.8')
+  expect(onPopQA.told).not.toContain('99.9')
+  expect((await ask({ subject: 'Self-RAG', dataset: 'PubHealth' })).result.found).toBe(1)
+  // Either side of a comparison can be named first, and a family stands for its members.
+  expect((await ask({ subject: 'Self-RAG', compared_with: 'Corrective-RAG' })).result.found).toBe(1)
+  expect((await ask({ subject: 'Retrieval method', metric: 'accuracy' })).result.found).toBe(3)
+  const unknown = await ask({ subject: 'Unicorns' })
+  expect(unknown.result.found).toBe(0)
+  expect(unknown.told).toContain('PopQA')
+  expect(unknown.told).not.toContain('Fancy')
+  const nothing = await ask({})
+  expect(nothing.result.error).toContain('Invalid arguments')
+  await remove()
+  await hidden.remove()
+})
+
+test('explore_graph covers the members of a family', async () => {
+  const { library, remove } = await inLibrary('Explore', ['Self-RAG scores 54.9 on PopQA against GPT-4'], ['Corrective-RAG scores 59.8 on PopQA against Self-RAG'])
+  expect((await useGraphTool('explore_graph', { topic: 'retrieval methods' }, library)).result.found).toBe(2)
+  await remove()
+})
+
+test('the graph of an older version is reported, not searched, and can still be deleted', async () => {
+  const { library, uids, remove } = await inLibrary('Old', ['Cats nap'])
+  const driver = neo4j.driver(env.neo4jUrl, neo4j.auth.basic(env.neo4jUser, env.neo4jPassword))
+  const count = async () => (await driver.executeQuery('MATCH (n:Concept|Dataset) RETURN count(n) AS n')).records[0]!.get('n').toNumber()
+  await driver.executeQuery(
+    `MATCH (p:Paper {uid: $uid})-[:FINDS]->(f:Finding)
+     CREATE (p)-[:PROPOSES]->(c:Concept {key: 'napping', name: 'Napping'}), (f)-[:ABOUT]->(c), (p)-[:EVALUATES_ON]->(:Dataset {key: 'beds', name: 'Beds'})`, { uid: uids[0] })
+  expect(await countOutdatedPapers()).toBe(1)
+  expect((await useGraphTool('explore_graph', { topic: 'napping' }, library)).result.found).toBe(0)
+  await remove()
+  expect([await count(), await countOutdatedPapers()]).toEqual([0, 0])
+  await driver.close()
 })
 
 test('reads more passages than it shows, and the reranker picks the ones it shows', async () => {
@@ -296,7 +457,8 @@ test('reads more passages than it shows, and the reranker picks the ones it show
   expect(sent).not.toContain('The best rockets')
 
   const [, results] = await askAgent('cats?', library)
-  expect(results.results[0].found).toBe(5)
+  // Five from the search, and three more that the graph links to them.
+  expect(results.results[0].found).toBe(8)
   await call('DELETE', `/api/libraries/${library}`)
 })
 
@@ -329,10 +491,11 @@ test('the agent streams its steps and cites only sources it found in the library
   const hidden = await upload(makePdf(['Secret cats']), other)
   await settled(hidden.body.paper_uid)
 
+  traces.reset()
   const [first, firstResults, calls, results, answer] = await askAgent('What do cats do?')
   expect(first.calls.map((c: any) => [c.tool, c.input])).toEqual([['search_papers', 'What do cats do?']])
   expect(firstResults.results.map((r: any) => [r.found, r.added])).toEqual([[2, 2]])
-  expect(calls.calls.map((c: any) => [c.tool, c.input])).toEqual([['search_papers', 'cats'], ['explore_graph', 'zoo']])
+  expect(calls.calls.map((c: any) => [c.tool, c.input])).toEqual([['search_papers', 'cats'], ['explore_graph', 'animals']])
   expect(results.results.map((r: any) => [r.found, r.added, r.error])).toEqual([[2, 0, undefined], [2, 0, undefined]])
   expect(answer).toMatchObject({ type: 'answer', content: 'Cats sleep [1]. Invented.', cost: 0.002, stopped: null })
   expect(answer.citations).toHaveLength(1)

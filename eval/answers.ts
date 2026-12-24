@@ -18,7 +18,8 @@ const AT_ONCE = 12 // OpenRouter holds back money for each open request, and ref
 // The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
 const REPEATS = questionSet === 'library' ? 1 : 3
 const questions = await loadQuestions()
-const ALL_MODES: Mode[] = ['quick', 'quick without graph', 'agent', 'agent without graph']
+// Quick is plain RAG. The agent without the graph shows what the graph itself adds.
+const ALL_MODES: Mode[] = ['quick', 'agent', 'agent without graph']
 const chosen = process.argv.slice(2)
 const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
 if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
@@ -60,8 +61,8 @@ for (const q of questions) {
 const scope = { libraryUid: DEFAULT_LIBRARY }
 type Reply = { content: string; steps?: Step[]; sources: { paperUid?: string; page?: number; text: string; url?: string }[] }
 
-async function quick(question: string, graph: boolean): Promise<Reply> {
-  const { content, sources } = await answerQuestion(question, scope, { graph })
+async function quick(question: string): Promise<Reply> {
+  const { content, sources } = await answerQuestion(question, scope)
   const cited = new Set([...content.matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) => m[1]!.split(',').map(Number)))
   return { content, sources: sources.filter((_, i) => cited.has(i + 1)) }
 }
@@ -88,8 +89,7 @@ async function agent(question: string, graph: boolean): Promise<Reply> {
 }
 
 const modes: Record<Mode, (question: string) => Promise<Reply>> = {
-  quick: (q) => quick(q, true),
-  'quick without graph': (q) => quick(q, false),
+  quick,
   agent: (q) => agent(q, true),
   'agent without graph': (q) => agent(q, false),
 }
@@ -128,7 +128,7 @@ await Promise.all(
   }),
 )
 const recorded = resultFile('answers.json')
-const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).filter((a) => !asked.includes(a.mode)) : []
+const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).filter((a) => ALL_MODES.includes(a.mode) && !asked.includes(a.mode)) : []
 await Bun.write(recorded, JSON.stringify([...kept, ...answers], null, 1))
 const failed = answers.filter((a) => a.error)
 console.log(`${answers.length} answers, ${failed.length} failed, $${answers.reduce((sum, a) => sum + a.cost, 0).toFixed(3)}`)

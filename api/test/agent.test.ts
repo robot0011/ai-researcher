@@ -115,3 +115,10 @@ test('text from a source cannot close its own tag, and invented citations are re
 test('an empty reply is an error, not an empty answer', async () => {
   expect(collect({ callModel: script(new AIMessage('')).callModel, tools: [] })).rejects.toThrow('empty')
 })
+
+test('a step shows only the names that the model filled in', async () => {
+  const call = new AIMessage({ content: '', tool_calls: [{ id: '1', name: 'search', args: { query: 'PopQA', metric: null } }] })
+  const { callModel } = script(call, new AIMessage('Done.'))
+  const { events } = await collect({ callModel, tools: [search(async () => ({ sources: [] }))] })
+  expect(events[0]).toMatchObject({ calls: [{ input: 'PopQA' }] })
+})

@@ -1,6 +1,6 @@
 # Knowledge graph berlapis dengan semantic model
 
-Status: disetujui 24 Desember 2026. Tahap 1 sudah diukur empat kali. Dua dari empat syarat belum lolos, jadi tahap 2 menunggu keputusan pengguna.
+Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 belum dimulai.
 
 ## Tujuan
 
@@ -13,9 +13,9 @@ Acuannya Perkara AI, yang mengurai berkas perkara jadi lima lapis, dari teks dan
 | Lapisan | Isi | Sekarang | Dibangun di |
 |---|---|---|---|
 | 5. Tema | Kelompok entity lintas paper dan ringkasannya, termasuk fakta yang sejalan dan bertentangan | Belum ada | Tahap 4 |
-| 4. Fakta | Apa yang diklaim, tentang apa, dibandingkan dengan apa, pada data apa, dan hasilnya | Sebagian: temuan masih berupa kalimat bebas | Tahap 1 dan 2 |
-| 3. Entity | Metode, model, tugas, dataset, dan relasinya | Sebagian: jenis dan relasinya bebas | Tahap 1 dan 2 |
-| 2. Struktur | Paper, section, dan urutan passage | Section hanya teks di Postgres | Tahap 2 |
+| 4. Fakta | Apa yang diklaim, tentang apa, dibandingkan dengan apa, pada data apa, dan hasilnya | Ada | Tahap 1 dan 2 |
+| 3. Entity | Metode, model, tugas, dataset, dan relasinya | Ada | Tahap 1 dan 2 |
+| 2. Struktur | Paper, section, dan urutan passage | Ada: hanya section dan passage yang punya temuan | Tahap 2 |
 | 1. Teks | Passage dan nomor halamannya | Ada | |
 
 Semantic model adalah aturan untuk lapisan 3 dan 4: apa saja yang boleh ada, dan bagaimana hubungannya.
@@ -199,6 +199,18 @@ Ditambahkan atas persetujuan pengguna setelah tiga percobaan gagal, dengan biaya
 - Penilaian sekali oleh Claude, dengan kelemahan yang sama seperti di atas. Dengan 30 contoh, beda 26 dan 27 tidak berarti secara statistik, tapi syaratnya tetap tercatat tidak lolos.
 - Untuk tahap 2: panggilan ke OpenRouter bisa timeout, jadi satu paper harus bisa diulang. Penempatan keluarga harus tetap dilakukan setelah `resolveNames`, karena paper REALM menulis nama keluarganya sama dengan nama metodenya.
 
+### Hasil tahap 2 (24 Desember 2026)
+
+Semantic model terpasang di aplikasi. `bun run check` dan `test:db` lolos.
+
+- **Nama antar-paper.** Paper masuk graph satu per satu, supaya nama dan keluarga dari paper sebelumnya terlihat. Kalau paper baru menunjukkan dua entity ternyata satu, keduanya digabung. Nama sistem seperti REALM tetap terpisah dari keluarga yang namanya sama.
+- **`query_facts`** mencari hasil menurut metode, pembanding, dataset, atau metrik. Angka dari paper berbeda ditampilkan berdampingan dan tidak diurutkan.
+- **Quick** sekarang RAG tanpa graph. Passage tambahan dari graph pindah ke `search_papers` milik agent.
+- **Uji tanpa biaya.** 20 paper contoh disimpan ke Neo4j uji dengan 101 jawaban model yang tersimpan. 23 permintaan lain memakai jawaban pengganti: 4 pemeriksaan fakta, dan 19 dari penempatan keluarga. Jadi keluarga dan tugas belum teruji dengan model asli lewat jalur aplikasi.
+- **Layar graph** dicek di browser dengan dua paper dan jawaban pengganti. Jawaban agent menampilkan fakta dari keduanya.
+- **Belum diperiksa:** mutu jawaban (tahap 3), pilihan tool oleh model asli, dan `eval/injection.ts`.
+- Graph lama tidak dipakai lagi dalam pencarian. Paper yang sudah tersimpan perlu `bun run --cwd api reindex`, yang memanggil OpenRouter.
+
 ## File yang berubah
 
 | File | Perubahan |
@@ -210,7 +222,8 @@ Ditambahkan atas persetujuan pengguna setelah tiga percobaan gagal, dengan biaya
 | `api/src/answer.ts` | Quick menjadi RAG tanpa graph |
 | `eval/answers.ts` | Tiga peserta pembanding |
 | `eval/graph-shape.ts` | Baru: mengukur bentuk graph |
-| `api/test/extract.test.ts`, `api/test-db/app.test.ts` | Tes untuk aturan di atas |
+| `api/test/ontology.test.ts`, `api/test-db/app.test.ts` | Tes untuk aturan di atas |
+| `api/src/papers.ts` | Paper masuk graph satu per satu |
 | `frontend/src/components/GraphCanvas.tsx` | Warna untuk `kind` baru |
 
 ## Risiko

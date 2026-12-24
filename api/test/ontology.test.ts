@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { RELATIONS, buildPrompt, checkFindings, entityKey, parseKnowledge, placeInLibrary, resolveNames } from '../src/ontology'
+import { type KnownEntity, RELATIONS, buildPrompt, checkFindings, entityKey, matchToKnown, parseKnowledge, placeInLibrary, resolveNames, searchKeys, toKey } from '../src/ontology'
 
 const passages = [{ uid: 'p_c0', page: 1, text: 'one' }, { uid: 'p_c1', page: 7, text: 'On PopQA, Self-RAG reaches 54.9% and RAG 40.3%. HOTPOTQA is harder.' }]
 const parse = (reply: unknown) => parseKnowledge(JSON.stringify(reply), passages)
@@ -210,4 +210,51 @@ test('a checker reply without checks is a failure, not an empty graph', async ()
 test('ignores accents, also the dotless i that PDFs give for "naïve"', () => {
   expect(entityKey('Na\u0131\u0308ve RAG')).toBe(entityKey('Naive RAG'))
   expect(entityKey('Naïve RAG')).toBe(entityKey('Naive RAG'))
+})
+
+test('gives one key to spellings of the same name, and different keys to different names', () => {
+  expect(toKey('MS-MARCO')).toBe(toKey('MSMARCO'))
+  expect(toKey('Natural Questions (NQ)')).toBe(toKey('Natural questions'))
+  expect(toKey('C++')).not.toBe(toKey('C'))
+  expect(toKey('HumanEval Rust')).not.toBe(toKey('HumanEval'))
+})
+
+const known = (name: string, more: Partial<KnownEntity> = {}): KnownEntity => ({ key: entityKey(name), names: [name], family: false, ...more })
+const named = (...names: string[]) => parse({ entities: names.map((name) => ({ name, kind: 'method' })) })
+
+test('a new paper uses the key that the library already has, whichever name it was stored under', () => {
+  const { graph, merges } = matchToKnown(named('Retrieval-Augmented Generation (RAG)'), [known('RAG')])
+  expect(graph.entities.map((e) => e.key)).toEqual(['rag'])
+  expect(merges).toEqual([])
+})
+
+test('a paper that explains an abbreviation joins two entities that were stored apart', () => {
+  const { graph, merges } = matchToKnown(named('Retrieval-Augmented Generation (RAG)'), [known('RAG'), known('Retrieval-Augmented Generation')])
+  expect(graph.entities.map((e) => e.key)).toEqual(['rag'])
+  expect(merges).toEqual([{ from: 'retrievalaugmentedgeneration', to: 'rag' }])
+})
+
+test('a system named after its family stays apart from the family, in either order', () => {
+  const family = known('retrieval-augmented language model', { family: true })
+  const realm = 'Retrieval-Augmented Language Model (REALM)'
+  expect(matchToKnown(named(realm), [family]).graph.entities.map((e) => e.key)).toEqual(['realm'])
+  const stored = known('REALM', { names: [realm] })
+  expect(matchToKnown(named('REALM'), [stored, family])).toMatchObject({ graph: { entities: [{ key: 'realm' }] }, merges: [] })
+  // RAG is nothing but the initials of its family, so that is one thing.
+  const rag = known('retrieval-augmented generation', { family: true })
+  expect(matchToKnown(named('Retrieval-Augmented Generation (RAG)'), [rag]).graph.entities.map((e) => e.key)).toEqual([rag.key])
+})
+
+test('an entity is found by all its names, and keeps the names of every spelling', () => {
+  const [entity] = named('Dense Passage Retriever (DPR)', 'DPR').entities
+  expect(entity!.names).toEqual(['Dense Passage Retriever (DPR)', 'DPR'])
+  expect(searchKeys(entity!).sort()).toEqual(['densepassageretriever', 'dpr'])
+})
+
+test('a model can belong to a family, which is stored as a method', () => {
+  const { relations } = parse({
+    entities: [{ name: 'GPT-3', kind: 'model' }, { name: 'Language model', kind: 'method' }],
+    relations: [{ source: 'GPT-3', type: 'IS_A', target: 'Language model' }],
+  })
+  expect(relations).toHaveLength(1)
 })

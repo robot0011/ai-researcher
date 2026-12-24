@@ -187,7 +187,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
               {task && indexedCount > 0
                 ? TASKS[task].intro
                 : indexedCount > 0
-                ? 'Answers combine knowledge graph traversal and vector retrieval with verifiable page citations.'
+                ? 'Answers come from your papers, with page citations you can check.'
                 : 'Drop a research PDF in the Papers panel on the left. Once indexed, you can ask questions here.'}
             </p>
 

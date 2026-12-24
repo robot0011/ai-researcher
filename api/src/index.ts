@@ -1,7 +1,7 @@
 import { app } from './app'
 import { prepareDatabase } from './db'
 import { env } from './env'
-import { prepareGraph } from './graph'
+import { countOutdatedPapers, prepareGraph } from './graph'
 import { failInterruptedPapers, restoreVectors } from './papers'
 import { serveSite } from './site'
 import { startTracing, tracingAccount } from './tracing'
@@ -18,6 +18,8 @@ await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
 await failInterruptedPapers()
 const restored = await restoreVectors()
 if (restored > 0) console.log(`Copied ${restored} vectors from Postgres to Qdrant`)
+const outdated = await countOutdatedPapers()
+if (outdated > 0) console.warn(`The graph of ${outdated} papers is from an older version and is not searched. Run: bun run --cwd api reindex`)
 if (env.siteDir) app.use(await serveSite(env.siteDir))
 // Writing an answer can take longer than the 10 second default.
 app.listen({ hostname: env.host, port: env.port, idleTimeout: 150 })

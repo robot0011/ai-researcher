@@ -1,20 +1,18 @@
 // Measures how well the knowledge graph connects the sample papers. Calls OpenRouter, but needs no database.
-//   bun eval/graph-shape.ts           compares the graph of the app with the semantic model
+//   bun eval/graph-shape.ts           describes the graph the app would make of them
 //   bun eval/graph-shape.ts sample 7  also writes 30 findings and 30 relations to check by hand, another 30 for another number
 // MAX_COST=0.05 changes how many dollars one run may spend.
 // Replies are kept in eval/results/cache, so only a new prompt is paid for.
 import { fileURLToPath } from 'node:url'
 import { Glob } from 'bun'
-import { type Passage, extractGraph } from '../api/src/extract'
+import { extractKnowledge } from '../api/src/extract'
 import { LLMError, generateText } from '../api/src/llm'
-import { type Knowledge, type Vocabulary, buildPrompt, checkFindings, parseKnowledge, placeInLibrary, resolveNames } from '../api/src/ontology'
+import { type Knowledge, type KnownEntity, type Vocabulary, matchToKnown, placeInLibrary } from '../api/src/ontology'
 import { chunkBlocks, readPaper } from '../api/src/pdf'
 import { cachedFetch } from './papers'
 
 const MAX_COST = Number(process.env.MAX_COST ?? 0.1)
-const PASSAGES_PER_REQUEST = 40
 const PAPERS_AT_ONCE = 4
-const FINDINGS_PER_CHECK = 10
 
 export interface PaperNames {
   /** What the findings of a paper are about. */
@@ -34,32 +32,6 @@ export function namesOf({ findings, relations }: Knowledge): PaperNames {
   const names = new Set(findings.flatMap((f) => [...(f.subject ? [f.subject] : []), ...f.comparedWith, ...f.datasets]))
   const broader = relations.filter((r) => (r.type === 'IS_A' || r.type === 'SOLVES') && names.has(r.source)).map((r) => r.target)
   return { names, broader: new Set(broader) }
-}
-
-async function extractKnowledge(title: string, passages: Passage[]): Promise<Knowledge> {
-  const batches: Passage[][] = []
-  for (let i = 0; i < passages.length; i += PASSAGES_PER_REQUEST) batches.push(passages.slice(i, i + PASSAGES_PER_REQUEST))
-  const parts = await Promise.all(batches.map(async (batch) => {
-    const numbered = batch.map((p, i) => `[${i + 1}] ${p.text}`).join('\n\n')
-    return parseKnowledge(await generateText('extract-knowledge', buildPrompt(), `Title: ${title}\n\n${numbered}`, { json: true }), batch)
-  }))
-  return {
-    entities: parts.flatMap((p) => p.entities),
-    relations: parts.flatMap((p) => p.relations),
-    findings: parts.flatMap((p) => p.findings),
-  }
-}
-
-async function checkAll(title: string, graph: Knowledge): Promise<Knowledge> {
-  const batches: Knowledge['findings'][] = []
-  for (let i = 0; i < graph.findings.length; i += FINDINGS_PER_CHECK) batches.push(graph.findings.slice(i, i + FINDINGS_PER_CHECK))
-  const parts = await Promise.all(batches.map((findings) =>
-    checkFindings(title, { ...graph, findings }, (system, user) => generateText('check-findings', system, user, { json: true }))))
-  return {
-    entities: parts.flatMap((p) => p.entities),
-    relations: parts.flatMap((p) => p.relations),
-    findings: parts.flatMap((p) => p.findings),
-  }
 }
 
 const count = <T>(items: T[], matches: (item: T) => boolean) => items.filter(matches).length
@@ -100,6 +72,23 @@ function pickRandom<T>(items: T[], amount: number, start: number): T[] {
   })
 }
 
+/** Does in memory what the app does in Neo4j. */
+function addToKnown(known: KnownEntity[], { graph, merges }: ReturnType<typeof matchToKnown>): KnownEntity[] {
+  const all = new Map(known.map((e) => [e.key, e]))
+  const add = (key: string, names: string[], family: boolean) => {
+    const old = all.get(key)
+    all.set(key, { key, names: [...new Set([...(old?.names ?? []), ...names])], family: family || !!old?.family })
+  }
+  for (const { from, to } of merges) {
+    const old = all.get(from)
+    if (old) add(to, old.names, old.family)
+    all.delete(from)
+  }
+  const families = new Set(graph.relations.filter((r) => r.type === 'IS_A').map((r) => r.target))
+  for (const { key, names } of graph.entities) add(key, names, families.has(key))
+  return [...all.values()]
+}
+
 async function measure(sample: number | null) {
   const inFolder = (path: string) => fileURLToPath(new URL(path, import.meta.url))
   const files = [...new Glob('*.pdf').scanSync(inFolder('../sample_papers'))].sort()
@@ -110,17 +99,14 @@ async function measure(sample: number | null) {
   }, inFolder('results/cache'))
   globalThis.fetch = Object.assign(cache.fetch, { preconnect: realFetch.preconnect })
 
-  const read: { file: string; title: string; old: PaperNames; extracted: number; graph: Knowledge }[] = []
+  const read: { file: string; title: string; graph: Knowledge }[] = []
   const failed: string[] = []
   await Promise.all(Array.from({ length: PAPERS_AT_ONCE }, async () => {
     for (let file = files.shift(); file; file = files.shift()) {
       const { title, blocks } = await readPaper(await Bun.file(`${inFolder('../sample_papers')}/${file}`).bytes())
-      const passages = chunkBlocks(blocks).map((c) => ({ uid: `${file}_c${c.index}`, page: c.page, text: c.text }))
+      const passages = chunkBlocks(blocks).map((c) => ({ uid: `${file}_c${c.index}`, page: c.page, section: c.section, text: c.text }))
       try {
-        const old = await extractGraph(passages)
-        const names = new Set(old.findings.flatMap((f) => [...f.concepts, ...f.datasets.map((d) => d.key)]))
-        const extracted = await extractKnowledge(title, passages)
-        read.push({ file, title, old: { names, broader: new Set() }, extracted: extracted.findings.length, graph: await checkAll(title, extracted) })
+        read.push({ file, title, graph: await extractKnowledge(title, passages) })
       } catch (error) {
         if (!(error instanceof LLMError)) throw error
         failed.push(`${file}: ${error.message}`)
@@ -128,21 +114,22 @@ async function measure(sample: number | null) {
     }
   }))
   read.sort((a, b) => a.file.localeCompare(b.file))
-  const graphs = resolveNames(read.map((p) => p.graph))
   // One paper after another, as they would be uploaded.
+  const graphs: Knowledge[] = []
+  let known: KnownEntity[] = []
   let vocabulary: Vocabulary = { families: [], tasks: [] }
-  for (const [i, graph] of graphs.entries()) {
-    const placed = await placeInLibrary(read[i]?.title ?? '', graph, vocabulary, (system, user) =>
-      generateText('place-in-library', system, user, { json: true, think: true }))
-    graphs[i] = placed.graph
+  for (const { title, graph } of read) {
+    const placed = await placeInLibrary(title, graph, vocabulary, (system, user) => generateText('place-in-library', system, user, { json: true, think: true }))
     vocabulary = placed.vocabulary
+    const matched = matchToKnown(placed.graph, known)
+    for (const { from, to } of matched.merges) console.log(`Joined ${from} with ${to}`)
+    graphs.push(matched.graph)
+    known = addToKnown(known, matched)
   }
 
   console.log(`${read.length} papers, ${(read.length * (read.length - 1)) / 2} pairs, $${cache.spent().toFixed(4)} paid`)
   if (failed.length > 0) console.log('FAILED:', failed)
-  console.log('Findings before the check:', read.reduce((sum, p) => sum + p.extracted, 0))
-  console.log('Pairs of papers linked by the graph of the app:', linkedPairs(read.map((p) => p.old)))
-  console.log('With the semantic model:', describeGraph(graphs))
+  console.log(describeGraph(graphs))
 
   console.log(vocabulary)
 

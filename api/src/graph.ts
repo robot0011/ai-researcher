@@ -1,12 +1,14 @@
-import neo4j, { type Node, type Path } from 'neo4j-driver'
+import neo4j, { type ManagedTransaction, type Node, type Path } from 'neo4j-driver'
 import { env } from './env'
-import { type Extraction, toKey } from './extract'
+import { type Knowledge, type KnownEntity, RELATIONS, type RelationType, type Vocabulary, entityKey, searchKeys, toKey } from './ontology'
 
-// (Paper)-[:PROPOSES]->(Concept)       (Paper)-[:EVALUATES_ON]->(Dataset)
-// (Paper)-[:FINDS]->(Finding)          (Finding)-[:EVIDENCED_BY]->(Chunk)
-// (Finding)-[:ABOUT]->(Concept)        (Finding)-[:TESTED_ON]->(Dataset)
-// (Finding)-[:REPORTS_METRIC]->(Metric)   (Concept)-[:RELATES_TO]->(Concept)
-// Concepts and datasets are shared between papers. Everything else belongs to one paper.
+// (Paper)-[:HAS_SECTION]->(Section)-[:HAS_PASSAGE]->(Chunk)
+// (Paper)-[:FINDS]->(Finding)-[:EVIDENCED_BY]->(Chunk)     (Finding)-[:REPORTS_METRIC]->(Metric)
+// (Finding)-[:ABOUT|COMPARED_TO|TESTED_ON]->(Entity)       (Paper)-[:MENTIONS]->(Entity)
+// (Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON {paper_uid}]->(Entity), see ontology.ts
+// Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper.
+
+const RELATION_TYPES = Object.keys(RELATIONS) as RelationType[]
 
 // The driver connects on the first query, so importing this file opens nothing.
 const driver = neo4j.driver(env.neo4jUrl, neo4j.auth.basic(env.neo4jUser, env.neo4jPassword), {
@@ -22,61 +24,108 @@ export interface GraphData {
 }
 
 export async function prepareGraph() {
-  for (const [label, property] of [['Paper', 'uid'], ['Finding', 'uid'], ['Chunk', 'uid'], ['Metric', 'uid'], ['Concept', 'key'], ['Dataset', 'key']]) {
+  for (const [label, property] of [['Paper', 'uid'], ['Finding', 'uid'], ['Chunk', 'uid'], ['Metric', 'uid'], ['Section', 'uid'], ['Entity', 'key']]) {
     await driver.executeQuery(`CREATE CONSTRAINT IF NOT EXISTS FOR (n:${label}) REQUIRE n.${property} IS UNIQUE`)
   }
 }
 
 export const closeGraph = () => driver.close()
 
-export async function savePaperGraph(paper: { uid: string; title: string }, graph: Extraction) {
+/** Counts papers whose graph was made before the semantic model. They have to be indexed again. */
+export async function countOutdatedPapers(): Promise<number> {
+  const { records } = await driver.executeQuery('MATCH (p:Paper) WHERE EXISTS { (p)-->(:Concept|Dataset) } RETURN count(p) AS papers', {}, { routing: neo4j.routing.READ })
+  return records[0]?.get('papers') ?? 0
+}
+
+export async function readKnownEntities(): Promise<KnownEntity[]> {
+  const { records } = await driver.executeQuery(
+    'MATCH (n:Entity) RETURN n.key AS key, n.names AS names, EXISTS { (n)<-[:IS_A]-() } AS family ORDER BY key', {}, { routing: neo4j.routing.READ })
+  return records.map((r) => ({ key: r.get('key'), names: r.get('names'), family: r.get('family') }))
+}
+
+/** The families and tasks that these papers already use. */
+export async function readVocabulary(paperUids: string[]): Promise<Vocabulary> {
+  const { records } = await driver.executeQuery(
+    `MATCH (:Entity)-[r:IS_A|SOLVES]->(n:Entity) WHERE r.paper_uid IN $papers
+     RETURN DISTINCT type(r) AS type, n.name AS name ORDER BY name`, { papers: paperUids }, { routing: neo4j.routing.READ })
+  const names = (type: RelationType) => records.filter((r) => r.get('type') === type).map((r) => r.get('name') as string)
+  return { families: names('IS_A'), tasks: names('SOLVES') }
+}
+
+/** `merges` joins entities of the graph that turned out to be one. */
+export async function savePaperGraph(paper: { uid: string; title: string }, graph: Knowledge, merges: { from: string; to: string }[] = []) {
   const findings = graph.findings.map((f, i) => ({ ...f, uid: `${paper.uid}_f${i}` }))
+  const sections = [...new Set(findings.flatMap((f) => f.evidence.section ?? []))]
   const params = {
     paper,
-    concepts: graph.concepts,
-    relations: graph.relations,
-    findings: findings.map(({ uid, claim, evidence }) => ({ uid, claim, evidence: { ...evidence } })),
-    about: findings.flatMap((f) => f.concepts.map((key) => ({ finding: f.uid, key }))),
-    datasets: findings.flatMap((f) => f.datasets.map((d) => ({ finding: f.uid, ...d }))),
-    metrics: findings.flatMap((f) => f.metrics.map((m, i) => ({ finding: f.uid, uid: `${f.uid}_m${i}`, ...m }))),
+    entities: graph.entities.map((e) => ({ ...e, aliases: searchKeys(e) })),
+    findings: findings.map(({ uid, kind, claim, evidence }) => ({ uid, kind, claim, evidence: { uid: evidence.uid, page: evidence.page, text: evidence.text } })),
+    sections: sections.map((title, i) => ({
+      uid: `${paper.uid}_s${i}`, title, chunks: findings.filter((f) => f.evidence.section === title).map((f) => f.evidence.uid),
+    })),
+    about: findings.flatMap((f) => (f.subject ? [{ finding: f.uid, key: f.subject }] : [])),
+    compared: findings.flatMap((f) => f.comparedWith.map((key) => ({ finding: f.uid, key }))),
+    tested: findings.flatMap((f) => f.datasets.map((key) => ({ finding: f.uid, key }))),
+    metrics: findings.flatMap((f) => f.metrics.map((m, i) => ({ finding: f.uid, uid: `${f.uid}_m${i}`, key: toKey(m.name), ...m }))),
   }
   const session = driver.session()
   try {
     await session.executeWrite(async (tx) => {
+      for (const merge of merges) await joinEntities(tx, merge)
       await tx.run('MERGE (p:Paper {uid: $paper.uid}) SET p.title = $paper.title', params)
       await tx.run(
-        `MATCH (p:Paper {uid: $paper.uid}) UNWIND $concepts AS c
-         MERGE (n:Concept {key: c.key}) ON CREATE SET n.name = c.name
-         MERGE (p)-[r:PROPOSES]->(n) SET r.description = c.description`, params)
+        `MATCH (p:Paper {uid: $paper.uid}) UNWIND $entities AS e
+         MERGE (n:Entity {key: e.key}) ON CREATE SET n.name = e.name, n.kind = e.kind, n.names = [], n.aliases = []
+         SET n.names = n.names + [x IN e.names WHERE NOT x IN n.names], n.aliases = n.aliases + [x IN e.aliases WHERE NOT x IN n.aliases],
+             n.kind = CASE WHEN e.kind = 'dataset' THEN e.kind ELSE n.kind END
+         MERGE (p)-[r:MENTIONS]->(n) SET r.description = e.description`, params)
       await tx.run(
         `MATCH (p:Paper {uid: $paper.uid}) UNWIND $findings AS f
          MERGE (e:Chunk {uid: f.evidence.uid}) ON CREATE SET e.paper_uid = p.uid, e.page = f.evidence.page, e.text = f.evidence.text
-         CREATE (p)-[:FINDS]->(:Finding {uid: f.uid, paper_uid: p.uid, claim: f.claim})-[:EVIDENCED_BY]->(e)`, params)
+         CREATE (p)-[:FINDS]->(:Finding {uid: f.uid, paper_uid: p.uid, kind: f.kind, claim: f.claim})-[:EVIDENCED_BY]->(e)`, params)
       await tx.run(
-        `UNWIND $about AS a MATCH (f:Finding {uid: a.finding}), (c:Concept {key: a.key}) MERGE (f)-[:ABOUT]->(c)`, params)
-      await tx.run(
-        `MATCH (p:Paper {uid: $paper.uid}) UNWIND $datasets AS d MATCH (f:Finding {uid: d.finding})
-         MERGE (n:Dataset {key: d.key}) ON CREATE SET n.name = d.name
-         MERGE (f)-[:TESTED_ON]->(n) MERGE (p)-[:EVALUATES_ON]->(n)`, params)
+        `MATCH (p:Paper {uid: $paper.uid}) UNWIND $sections AS s
+         CREATE (p)-[:HAS_SECTION]->(n:Section {uid: s.uid, paper_uid: p.uid, title: s.title})
+         WITH n, s UNWIND s.chunks AS uid MATCH (e:Chunk {uid: uid}) MERGE (n)-[:HAS_PASSAGE]->(e)`, params)
+      for (const [type, links] of [['ABOUT', params.about], ['COMPARED_TO', params.compared], ['TESTED_ON', params.tested]] as const) {
+        await tx.run(`UNWIND $links AS l MATCH (f:Finding {uid: l.finding}), (n:Entity {key: l.key}) MERGE (f)-[:${type}]->(n)`, { links })
+      }
       await tx.run(
         `UNWIND $metrics AS m MATCH (f:Finding {uid: m.finding})
-         CREATE (f)-[:REPORTS_METRIC]->(:Metric {uid: m.uid, paper_uid: $paper.uid, name: m.name, value: m.value})`, params)
-      await tx.run(
-        `UNWIND $relations AS r MATCH (a:Concept {key: r.source}), (b:Concept {key: r.target})
-         MERGE (a)-[:RELATES_TO {type: r.type, paper_uid: $paper.uid}]->(b)`, params)
+         CREATE (f)-[:REPORTS_METRIC]->(:Metric {uid: m.uid, paper_uid: $paper.uid, key: m.key, name: m.name, value: m.value})`, params)
+      for (const type of RELATION_TYPES) {
+        await tx.run(
+          `UNWIND $relations AS r MATCH (a:Entity {key: r.source}), (b:Entity {key: r.target}) MERGE (a)-[:${type} {paper_uid: $paper.uid}]->(b)`,
+          { paper, relations: graph.relations.filter((r) => r.type === type) })
+      }
     })
   } finally {
     await session.close()
   }
 }
 
+async function joinEntities(tx: ManagedTransaction, merge: { from: string; to: string }) {
+  const pair = 'MATCH (old:Entity {key: $from}), (kept:Entity {key: $to})'
+  for (const type of ['MENTIONS', 'ABOUT', 'COMPARED_TO', 'TESTED_ON']) {
+    await tx.run(`${pair} MATCH (x)-[r:${type}]->(old) MERGE (x)-[new:${type}]->(kept) ON CREATE SET new = properties(r)`, merge)
+  }
+  for (const type of RELATION_TYPES) {
+    await tx.run(`${pair} MATCH (old)-[r:${type}]->(x) WHERE x <> kept MERGE (kept)-[:${type} {paper_uid: r.paper_uid}]->(x)`, merge)
+    await tx.run(`${pair} MATCH (x)-[r:${type}]->(old) WHERE x <> kept MERGE (x)-[:${type} {paper_uid: r.paper_uid}]->(kept)`, merge)
+  }
+  await tx.run(
+    `${pair} SET kept.names = kept.names + [x IN old.names WHERE NOT x IN kept.names], kept.aliases = kept.aliases + [x IN old.aliases WHERE NOT x IN kept.aliases]
+     DETACH DELETE old`, merge)
+}
+
 export async function deletePaperGraph(paperUids: string[]) {
   const session = driver.session()
   try {
     await session.executeWrite(async (tx) => {
-      await tx.run('MATCH (n:Paper|Finding|Chunk|Metric) WHERE n.uid IN $uids OR n.paper_uid IN $uids DETACH DELETE n', { uids: paperUids })
-      await tx.run('MATCH (:Concept)-[r:RELATES_TO]->(:Concept) WHERE r.paper_uid IN $uids DELETE r', { uids: paperUids })
-      await tx.run('MATCH (n:Concept|Dataset) WHERE NOT (n)<--(:Paper) DETACH DELETE n')
+      await tx.run('MATCH (n:Paper|Finding|Chunk|Metric|Section) WHERE n.uid IN $uids OR n.paper_uid IN $uids DETACH DELETE n', { uids: paperUids })
+      // Concept and Dataset are from before the semantic model.
+      await tx.run('MATCH (:Entity|Concept)-[r]->(:Entity|Concept) WHERE r.paper_uid IN $uids DELETE r', { uids: paperUids })
+      await tx.run('MATCH (n:Entity|Concept|Dataset) WHERE NOT (n)<--(:Paper) DETACH DELETE n')
     })
   } finally {
     await session.close()
@@ -85,7 +134,7 @@ export async function deletePaperGraph(paperUids: string[]) {
 
 const nodeId = (node: Node) => {
   const label = node.labels[0]
-  if (label === 'Concept' || label === 'Dataset') return `${label.toLowerCase()}:${node.properties.key}`
+  if (label === 'Entity' || label === 'Concept' || label === 'Dataset') return `${label.toLowerCase()}:${node.properties.key}`
   return String(node.properties.uid)
 }
 
@@ -95,7 +144,9 @@ function toGraphData(paths: Path[]): GraphData {
   const add = (node: Node) => {
     const id = nodeId(node)
     const label = node.labels[0] === 'Chunk' ? 'Evidence' : (node.labels[0] ?? '')
-    if (!nodes.has(id)) nodes.set(id, { id, label, properties: { ...node.properties } })
+    // Other spellings may come from another library.
+    const { names, aliases, ...properties } = node.properties
+    if (!nodes.has(id)) nodes.set(id, { id, label, properties })
     return id
   }
   for (const path of paths) {
@@ -105,8 +156,8 @@ function toGraphData(paths: Path[]): GraphData {
       const forward = relationship.startNodeElementId === start.elementId
       const [source, target] = forward ? [add(start), add(end)] : [add(end), add(start)]
       edges.set(`${source} ${relationship.type} ${target}`, { source, target, type: relationship.type })
-      const concept = nodes.get(target)
-      if (relationship.type === 'PROPOSES' && concept) concept.properties.description ??= relationship.properties.description
+      const entity = nodes.get(target)
+      if (relationship.type === 'MENTIONS' && entity && relationship.properties.description) entity.properties.description ??= relationship.properties.description
     }
   }
   return { nodes: [...nodes.values()], edges: [...edges.values()] }
@@ -115,9 +166,10 @@ function toGraphData(paths: Path[]): GraphData {
 export async function readPaperGraph(paperUids: string[]): Promise<GraphData> {
   const { records } = await driver.executeQuery(
     `MATCH path = (p:Paper) WHERE p.uid IN $uids RETURN path
-     UNION ALL MATCH path = (p:Paper)-[:PROPOSES|EVALUATES_ON|FINDS]->() WHERE p.uid IN $uids RETURN path
+     UNION ALL MATCH path = (p:Paper)-->() WHERE p.uid IN $uids RETURN path
+     UNION ALL MATCH path = (s:Section)-->() WHERE s.paper_uid IN $uids RETURN path
      UNION ALL MATCH path = (f:Finding)-->() WHERE f.paper_uid IN $uids RETURN path
-     UNION ALL MATCH path = (:Concept)-[r:RELATES_TO]->(:Concept) WHERE r.paper_uid IN $uids RETURN path`,
+     UNION ALL MATCH path = (:Entity)-[r]->(:Entity) WHERE r.paper_uid IN $uids RETURN path`,
     { uids: paperUids },
     { routing: neo4j.routing.READ },
   )
@@ -128,7 +180,7 @@ export async function readPaperGraph(paperUids: string[]): Promise<GraphData> {
 export async function readEvidenceGraph(chunkUids: string[]): Promise<GraphData> {
   const { records } = await driver.executeQuery(
     `MATCH path = (p:Paper)-[:FINDS]->(f:Finding)-->() WHERE EXISTS { (f)-[:EVIDENCED_BY]->(e:Chunk) WHERE e.uid IN $uids } RETURN path
-     UNION ALL MATCH path = (p:Paper)-[:PROPOSES]->(:Concept)<-[:ABOUT]-(f:Finding)<-[:FINDS]-(p)
+     UNION ALL MATCH path = (p:Paper)-[:MENTIONS]->(:Entity)<-[:ABOUT]-(f:Finding)<-[:FINDS]-(p)
        WHERE EXISTS { (f)-[:EVIDENCED_BY]->(e:Chunk) WHERE e.uid IN $uids } RETURN path`,
     { uids: chunkUids },
     { routing: neo4j.routing.READ },
@@ -136,15 +188,22 @@ export async function readEvidenceGraph(chunkUids: string[]): Promise<GraphData>
   return toGraphData(records.map((r) => r.get('path')))
 }
 
-// Walks passage -> finding -> shared concept or dataset -> other finding -> its passage.
-// Sharing something rare counts more than sharing something most findings mention.
+// Walks passage -> finding -> shared entity -> other finding -> its passage, or between two entities of one family.
+// Sharing something rare counts more than sharing something most findings mention, and an entity more than a family.
 export async function findRelatedChunks(chunkUids: string[], paperUids: string[], limit: number) {
   const { records } = await driver.executeQuery(
-    `MATCH (e:Chunk)<-[:EVIDENCED_BY]-(:Finding)-[:ABOUT|TESTED_ON]->(shared)<-[:ABOUT|TESTED_ON]-(:Finding)-[:EVIDENCED_BY]->(other:Chunk)
-     WHERE e.uid IN $uids AND NOT other.uid IN $uids AND other.paper_uid IN $papers
-     WITH DISTINCT other, shared
-     WITH other, shared, COUNT { (shared)<-[:ABOUT|TESTED_ON]-(:Finding) } AS mentions
-     RETURN other.uid AS uid, collect(shared.name) AS via, sum(1.0 / mentions) AS score
+    `CALL {
+       MATCH (e:Chunk)<-[:EVIDENCED_BY]-(:Finding)-[:ABOUT|COMPARED_TO|TESTED_ON]->(shared:Entity)<-[:ABOUT|COMPARED_TO|TESTED_ON]-(:Finding)-[:EVIDENCED_BY]->(other:Chunk)
+       WHERE e.uid IN $uids AND NOT other.uid IN $uids AND other.paper_uid IN $papers
+       WITH DISTINCT other, shared
+       RETURN other, shared, 1.0 / COUNT { (shared)<-[:ABOUT|COMPARED_TO|TESTED_ON]-(:Finding) } AS weight
+       UNION ALL
+       MATCH (e:Chunk)<-[:EVIDENCED_BY]-(:Finding)-[:ABOUT]->(a:Entity)-[r1:IS_A]->(shared:Entity)<-[r2:IS_A]-(b:Entity)<-[:ABOUT]-(:Finding)-[:EVIDENCED_BY]->(other:Chunk)
+       WHERE a <> b AND e.uid IN $uids AND NOT other.uid IN $uids AND other.paper_uid IN $papers AND r1.paper_uid IN $papers AND r2.paper_uid IN $papers
+       WITH DISTINCT other, shared
+       RETURN other, shared, 0.5 / COUNT { (shared)<-[:IS_A]-(:Entity)<-[:ABOUT]-(:Finding) } AS weight
+     }
+     RETURN other.uid AS uid, collect(DISTINCT shared.name) AS via, sum(weight) AS score
      ORDER BY score DESC, uid LIMIT toInteger($limit)`,
     { uids: chunkUids, papers: paperUids, limit },
     { routing: neo4j.routing.READ },
@@ -152,33 +211,102 @@ export async function findRelatedChunks(chunkUids: string[], paperUids: string[]
   return records.map((r) => ({ uid: r.get('uid') as string, via: r.get('via') as string[] }))
 }
 
-// Findings about a concept or dataset, an exact name first. Without a match, the names worth trying.
-export async function findFindings(topic: string, paperUids: string[], limit: number) {
-  const params = { key: toKey(topic), papers: paperUids, limit }
-  const read = { routing: neo4j.routing.READ }
+export interface FactQuery {
+  subject?: string | null
+  compared_with?: string | null
+  dataset?: string | null
+  metric?: string | null
+}
+
+export interface Fact {
+  uid: string
+  claim: string
+  chunkUid: string
+  paperUid: string
+  paper: string
+  page: number
+  subject: string | null
+  comparedWith: string[]
+  datasets: string[]
+  metrics: string[]
+}
+
+/** Entities with this name, or else names that contain it, together with the members of a family of that name. */
+async function matchEntities(name: string, paperUids: string[]): Promise<string[]> {
   const { records } = await driver.executeQuery(
-    `MATCH (n:Concept|Dataset)<-[:ABOUT|TESTED_ON]-(f:Finding)-[:EVIDENCED_BY]->(e:Chunk)
-     WHERE n.key CONTAINS $key AND f.paper_uid IN $papers
-     WITH f, e, min(size(n.key)) AS closeness ORDER BY closeness, f.uid LIMIT toInteger($limit)
-     OPTIONAL MATCH (f)-[:REPORTS_METRIC]->(m:Metric)
-     RETURN f.claim AS claim, e.uid AS chunkUid, closeness, f.uid AS uid, collect(m.name + ' = ' + m.value) AS metrics
-     ORDER BY closeness, uid`,
-    params,
-    read,
+    `MATCH (p:Paper)-[:MENTIONS]->(n:Entity) WHERE p.uid IN $papers AND any(a IN n.aliases WHERE a CONTAINS $key)
+     WITH DISTINCT n, $key IN n.aliases AS exact
+     OPTIONAL MATCH (n)<-[r:IS_A]-(member:Entity) WHERE r.paper_uid IN $papers
+     RETURN n.key AS key, exact, collect(DISTINCT member.key) AS members`,
+    { key: entityKey(name), papers: paperUids },
+    { routing: neo4j.routing.READ },
   )
-  if (records.length > 0) {
-    const findings = records.map((r) => ({
-      claim: r.get('claim') as string,
-      chunkUid: r.get('chunkUid') as string,
-      metrics: r.get('metrics') as string[],
-    }))
-    return { findings, suggestions: [] }
+  const exact = records.filter((r) => r.get('exact'))
+  return [...new Set((exact.length > 0 ? exact : records).flatMap((r) => [r.get('key') as string, ...(r.get('members') as string[])]))]
+}
+
+const MOST_FACTS = 200
+
+async function readFacts(where: string, params: Record<string, unknown>, limit: number): Promise<Fact[]> {
+  const { records } = await driver.executeQuery(
+    `MATCH (p:Paper)-[:FINDS]->(f:Finding)-[:EVIDENCED_BY]->(e:Chunk) WHERE p.uid IN $papers AND ${where}
+     RETURN f.uid AS uid, f.claim AS claim, e.uid AS chunkUid, p.uid AS paperUid, p.title AS paper, e.page AS page,
+       [(f)-[:ABOUT]->(n) | n.name][0] AS subject, [(f)-[:COMPARED_TO]->(n) | n.name] AS comparedWith,
+       [(f)-[:TESTED_ON]->(n) | n.name] AS datasets, [(f)-[:REPORTS_METRIC]->(m) | m.name + ' = ' + m.value] AS metrics
+     ORDER BY size(metrics) > 0 DESC, uid LIMIT ${MOST_FACTS}`,
+    params,
+    { routing: neo4j.routing.READ },
+  )
+  const facts = records.map((r) => r.toObject() as Fact)
+  // Every paper gets a turn, so one long paper cannot hide what the others report.
+  const turn = new Map<string, number>()
+  const ranked = facts.map((fact) => {
+    const place = turn.get(fact.paperUid) ?? 0
+    turn.set(fact.paperUid, place + 1)
+    return { fact, place }
+  })
+  return ranked.sort((a, b) => a.place - b.place).slice(0, limit).map(({ fact }) => fact)
+}
+
+const linksTo = (types: string, keys: string) => `EXISTS { (f)-[:${types}]->(n:Entity) WHERE n.key IN $${keys} }`
+
+/** Facts that match every given name. `unknown` lists the names that no entity has. */
+export async function queryFacts(query: FactQuery, paperUids: string[], limit: number): Promise<{ facts: Fact[]; unknown: string[] }> {
+  const { metric, ...names } = query
+  const keys: Record<string, string[]> = {}
+  const unknown: string[] = []
+  for (const [part, name] of Object.entries(names)) {
+    if (!name) continue
+    keys[part] = await matchEntities(name, paperUids)
+    if (keys[part].length === 0) unknown.push(name)
   }
-  const names = await driver.executeQuery(
-    `MATCH (n:Concept|Dataset)<-[:ABOUT|TESTED_ON]-(f:Finding) WHERE f.paper_uid IN $papers
+  if (unknown.length > 0) return { facts: [], unknown }
+  const where = [
+    keys.subject && keys.compared_with
+      ? `(${linksTo('ABOUT', 'subject')} AND ${linksTo('COMPARED_TO', 'compared_with')} OR ${linksTo('ABOUT', 'compared_with')} AND ${linksTo('COMPARED_TO', 'subject')})`
+      : keys.subject ? linksTo('ABOUT|COMPARED_TO', 'subject') : keys.compared_with && linksTo('COMPARED_TO|ABOUT', 'compared_with'),
+    keys.dataset && linksTo('TESTED_ON', 'dataset'),
+    metric && 'EXISTS { (f)-[:REPORTS_METRIC]->(m:Metric) WHERE m.key CONTAINS $metric }',
+  ].filter(Boolean)
+  if (where.length === 0) return { facts: [], unknown }
+  return { facts: await readFacts(where.join(' AND '), { ...keys, metric: metric && toKey(metric), papers: paperUids }, limit), unknown }
+}
+
+/** Every finding that has something to do with a name. */
+export async function findFindings(topic: string, paperUids: string[], limit: number): Promise<Fact[]> {
+  const topics = await matchEntities(topic, paperUids)
+  if (topics.length === 0) return []
+  return readFacts(`(${linksTo('ABOUT|COMPARED_TO|TESTED_ON', 'topics')} OR EXISTS { (f)-[:ABOUT]->(:Entity)-[r:SOLVES]->(n:Entity) WHERE n.key IN $topics AND r.paper_uid IN $papers })`,
+    { topics, papers: paperUids }, limit)
+}
+
+/** The names that most findings are about. */
+export async function commonNames(paperUids: string[]): Promise<string[]> {
+  const { records } = await driver.executeQuery(
+    `MATCH (n:Entity)<-[:ABOUT|COMPARED_TO|TESTED_ON]-(f:Finding) WHERE f.paper_uid IN $papers
      RETURN n.name AS name, count(f) AS mentions ORDER BY mentions DESC, name LIMIT 25`,
-    params,
-    read,
+    { papers: paperUids },
+    { routing: neo4j.routing.READ },
   )
-  return { findings: [], suggestions: names.records.map((r) => r.get('name') as string) }
+  return records.map((r) => r.get('name') as string)
 }

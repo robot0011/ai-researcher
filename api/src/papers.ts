@@ -1,12 +1,14 @@
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startActiveObservation } from '@langfuse/tracing'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, ne } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
 import { env } from './env'
-import { extractGraph } from './extract'
-import { deletePaperGraph, savePaperGraph } from './graph'
+import { extractKnowledge, retryOnce } from './extract'
+import { deletePaperGraph, readKnownEntities, readVocabulary, savePaperGraph } from './graph'
+import { generateText } from './llm'
+import { type Knowledge, matchToKnown, placeInLibrary } from './ontology'
 import { chunkBlocks, readPaper } from './pdf'
 import { chunks, libraries, papers } from './schema'
 import { deletePaperVectors, findMissing, replacePaperVectors, saveVectors } from './vectors'
@@ -62,9 +64,7 @@ async function readAndStore(paper: NewPaper, pdf: Uint8Array, options: { graph: 
 
 /** Reads a stored paper again. Everything that calls a model comes first, so its failure leaves the old passages in place. */
 export async function reindexPaper(paper: NewPaper, pdf: Uint8Array) {
-  const prepared = await prepare(paper, pdf, { graph: true })
-  await deletePaperGraph([paper.uid])
-  return store(paper, prepared)
+  return store(paper, await prepare(paper, pdf, { graph: true }))
 }
 
 async function prepare(paper: NewPaper, pdf: Uint8Array, options: { graph: boolean }) {
@@ -73,14 +73,35 @@ async function prepare(paper: NewPaper, pdf: Uint8Array, options: { graph: boole
   if (parts.length === 0) throw new Error('No text was found in this PDF. It may be a scan.')
   const [vectors, graph] = await Promise.all([
     embed(parts.map((c) => embeddingText(title, c))),
-    options.graph ? extractGraph(parts.map((c) => ({ uid: chunkUid(paper.uid, c.index), page: c.page, text: c.text }))) : null,
+    options.graph ? extractKnowledge(title, parts.map((c) => ({ uid: chunkUid(paper.uid, c.index), page: c.page, section: c.section, text: c.text }))) : null,
   ])
   return { title: title || paper.title, abstract, totalPages, parts, vectors, graph }
 }
 
+let lastInLine: Promise<unknown> = Promise.resolve()
+
+/** Each paper has to see the names of the one before it, or two papers would add the same entity twice. */
+function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
+  const result = lastInLine.then(run)
+  lastInLine = result.catch(() => {})
+  return result
+}
+
+/** Connects a paper to the rest of the graph in place of what was stored for it before. Returns how many entities and findings it has. */
+async function addToGraph(paper: NewPaper, title: string, extracted: Knowledge): Promise<number> {
+  const library = db.select({ id: papers.libraryId }).from(papers).where(eq(papers.id, paper.id))
+  const others = await db.select({ uid: papers.uid }).from(papers).where(and(inArray(papers.libraryId, library), ne(papers.id, paper.id)))
+  const vocabulary = await readVocabulary(others.map((p) => p.uid))
+  const placed = await retryOnce(() => placeInLibrary(title, extracted, vocabulary, (system, user) =>
+    generateText('place-in-library', system, user, { json: true, think: true })))
+  await deletePaperGraph([paper.uid])
+  const { graph, merges } = matchToKnown(placed.graph, await readKnownEntities())
+  await savePaperGraph({ uid: paper.uid, title }, graph, merges)
+  return graph.entities.length + graph.findings.length
+}
+
 async function store(paper: NewPaper, { title, abstract, totalPages, parts, vectors, graph }: Awaited<ReturnType<typeof prepare>>) {
-  if (graph) await savePaperGraph({ uid: paper.uid, title }, graph)
-  const totalEntities = graph ? graph.concepts.length + graph.findings.length : 0
+  const totalEntities = graph ? await oneAtATime(() => addToGraph(paper, title, graph)) : 0
   await db.transaction(async (tx) => {
     await tx.delete(chunks).where(eq(chunks.paperId, paper.id))
     await tx.insert(chunks).values(

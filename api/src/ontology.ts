@@ -1,5 +1,11 @@
-import { type Passage, toKey } from './extract'
 import { LLMError, parseReply } from './llm'
+
+export interface Passage {
+  uid: string
+  page: number
+  section?: string | null
+  text: string
+}
 
 // The semantic model: what may be in the knowledge graph and how it may be connected.
 // The prompt and the check of the reply are both made from these tables.
@@ -41,7 +47,8 @@ export const FINDING_KINDS = {
 } as const
 
 export interface Knowledge {
-  entities: { key: string; name: string; kind: Kind; description: string }[]
+  /** `names` holds every spelling the paper uses, `name` the one to show. */
+  entities: { key: string; name: string; names: string[]; kind: Kind; description: string }[]
   relations: { source: string; type: RelationType; target: string }[]
   findings: {
     kind: keyof typeof FINDING_KINDS
@@ -106,6 +113,12 @@ const withoutBrackets = (name: string) => name.replace(/\s*\([^)]*\)/g, '').trim
 /** PDFs write "naïve" with a dotless i and a loose accent. */
 const withoutAccents = (name: string) => name.normalize('NFKD').replace(/\p{M}/gu, '').replaceAll('ı', 'i')
 
+// "MS-MARCO" and "MSMARCO", or "Natural Questions (NQ)" and "Natural Questions", are one name.
+export function toKey(name: string): string {
+  const key = name.replace(/\s*\([^)]*\)\s*$/, '').toLowerCase().replace(/[^\p{L}\p{N}+#]/gu, '')
+  return key || name.toLowerCase()
+}
+
 /** Like `toKey`, without anything in brackets, and "language models" is "language model". */
 export const entityKey = (name: string) => toKey(withoutAccents(withoutBrackets(name))).replace(/(?<=\p{L}{3}[^s])s$/u, '')
 
@@ -117,11 +130,21 @@ function stands(short: string, long: string): boolean {
 }
 
 /** Reads "Retrieval-Augmented Generation (RAG)" and "RAG (Retrieval-Augmented Generation)". "HotpotQA (distractor)" has no abbreviation. */
-function abbreviation(name: string): { short: string; long: string } | null {
+function abbreviation(name: string): { short: string; long: string; isInitials: boolean } | null {
   const [, before = '', inside = ''] = name.match(/^(.+?)\s*\(([^)]+)\)/) ?? []
-  if (stands(inside, before)) return { short: entityKey(inside), long: entityKey(before) }
-  if (stands(before, inside)) return { short: entityKey(before), long: entityKey(inside) }
+  const read = (short: string, long: string) => ({ short: entityKey(short), long: entityKey(long), isInitials: isInitials(short, long) })
+  if (stands(inside, before)) return read(inside, before)
+  if (stands(before, inside)) return read(before, inside)
   return null
+}
+
+/** "RAG" is only the initials of a family. "REALM" and "HyDE" are names given to one system. */
+function isInitials(short: string, long: string): boolean {
+  const words = long.split(/[\s-]+/).filter(Boolean)
+  const initials = (list: string[]) => list.map((word) => word[0]).join('').toLowerCase()
+  const letters = short.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+  const main = words.filter((word) => !/^(?:for|from|in|of|the|and|with|to)$/i.test(word))
+  return [words, main].some((list) => initials(list) === letters || `${initials(list)}s` === letters)
 }
 
 /** Says whether a passage names something. Short names must be a word of their own, so that "RAG" is not found in "Self-RAG". */
@@ -137,7 +160,9 @@ const numbersIn = (value: string) => (value.match(/\d+(?:[.,]\d+)*/g) ?? []).map
 
 function isAllowed(type: RelationType, source: Kind | undefined, target: Kind | undefined): boolean {
   const { from, to }: Relation = RELATIONS[type]
-  return !!source && !!target && from.includes(source) && (to === 'same' ? source === target : to.includes(target))
+  // Families of models are stored as methods.
+  const isSame = source === target || (source === 'model' && target === 'method')
+  return !!source && !!target && from.includes(source) && (to === 'same' ? isSame : to.includes(target))
 }
 
 // "Legal dataset" and "Legal" are one thing if both are used.
@@ -152,8 +177,10 @@ function sameName(a: string, b: string): boolean {
   return shared >= 0.8 * Math.max(a.length, b.length)
 }
 
-/** Finds the names that mean the same thing in all papers, and gives each group one key. */
-function groupNames(papers: Knowledge[]): (key: string) => string {
+type Named = Pick<Knowledge['entities'][number], 'key' | 'names'>
+
+/** Finds the names that mean the same thing, and gives each group one key. The long name of a system never joins it to the family of that name. */
+function groupNames(entities: Named[], families: Set<string>): (key: string) => string {
   const groups = new Map<string, string>()
   const find = (key: string): string => {
     const next = groups.get(key)
@@ -163,10 +190,15 @@ function groupNames(papers: Knowledge[]): (key: string) => string {
     groups.set(find(a), find(b))
   }
 
-  const entities = papers.flatMap((p) => p.entities)
+  const spellings = entities.flatMap(({ key, names }) => names.map((name) => {
+    const found = abbreviation(name)
+    return { key, name, found, isOnlyFamily: !!found && !found.isInitials && families.has(found.long) }
+  }))
+  const givenNames = new Set<string>()
   const meanings = new Map<string, string[]>()
-  for (const found of entities.map(({ name }) => abbreviation(name))) {
-    if (found) meanings.set(found.short, [...new Set([...(meanings.get(found.short) ?? []), found.long])])
+  for (const { found, isOnlyFamily } of spellings) {
+    if (found && !found.isInitials && found.short.length >= 4) givenNames.add(found.short)
+    if (found && !isOnlyFamily) meanings.set(found.short, [...new Set([...(meanings.get(found.short) ?? []), found.long])])
   }
   const longForms = new Map<string, string>()
   for (const [short, [first = '', ...others]] of meanings) {
@@ -179,7 +211,13 @@ function groupNames(papers: Knowledge[]): (key: string) => string {
   // "Open-domain QA" and "Open-domain Question Answering" differ in one word, "NaiveRAG" and "Naive RAG" in a space.
   const expand = (words: string[]) => entityKey(words.map((word) => longForms.get(entityKey(word)) ?? SPELLINGS[word.toLowerCase()] ?? toKey(word)).join(' '))
   const names = new Set<string>()
-  for (const { key, name } of entities) {
+  for (const { key: stored, name, found, isOnlyFamily } of spellings) {
+    const key = isOnlyFamily && found && stored === found.long ? found.short : stored
+    if (isOnlyFamily && found) {
+      names.add(key)
+      join(key, found.short)
+      continue
+    }
     const words = withoutBrackets(name).split(/\s+/)
     const whole = expand(words)
     names.add(key).add(whole)
@@ -192,8 +230,8 @@ function groupNames(papers: Knowledge[]): (key: string) => string {
   }
 
   const best = new Map<string, string>()
-  const rank = (key: string) => (names.has(key.replace(GENERAL_ENDING, '')) && GENERAL_ENDING.test(key) ? 0 : key.length)
-  for (const key of [...names, ...longForms.values()].sort()) {
+  const rank = (key: string) => (givenNames.has(key) ? Infinity : names.has(key.replace(GENERAL_ENDING, '')) && GENERAL_ENDING.test(key) ? 0 : key.length)
+  for (const key of [...names, ...longForms.values(), ...givenNames].sort()) {
     const known = best.get(find(key))
     if (known === undefined || rank(key) > rank(known)) best.set(find(key), key)
   }
@@ -202,35 +240,72 @@ function groupNames(papers: Knowledge[]): (key: string) => string {
 
 /** Gives every entity one key in all papers, whichever of its names a paper uses. */
 export function resolveNames(papers: Knowledge[]): Knowledge[] {
-  const resolve = groupNames(papers)
-  return papers.map(({ entities, relations, findings }) => {
-    const merged = new Map<string, Knowledge['entities'][number]>()
-    for (const entity of entities) {
-      const key = resolve(entity.key)
-      const known = merged.get(key)
-      if (!known) merged.set(key, { ...entity, key })
-      else {
-        if (entity.kind === 'dataset') known.kind = 'dataset'
-        if (abbreviation(entity.name) && !abbreviation(known.name)) known.name = entity.name
-      }
-    }
-    const kindOf = (key: string) => merged.get(key)?.kind
-    const unique = new Map(relations
-      .map((r) => ({ source: resolve(r.source), type: r.type, target: resolve(r.target) }))
-      .filter((r) => r.source !== r.target && isAllowed(r.type, kindOf(r.source), kindOf(r.target)))
-      .map((r) => [`${r.source} ${r.type} ${r.target}`, r]))
-    return {
-      entities: [...merged.values()],
-      relations: [...unique.values()],
-      findings: findings.map((f) => ({
-        ...f,
-        subject: f.subject && resolve(f.subject),
-        comparedWith: [...new Set(f.comparedWith.map(resolve))],
-        datasets: [...new Set(f.datasets.map(resolve))],
-      })),
-    }
-  })
+  const resolve = groupNames(papers.flatMap((p) => p.entities), new Set())
+  return papers.map((paper) => withKeys(paper, resolve))
 }
+
+function withKeys({ entities, relations, findings }: Knowledge, resolve: (key: string) => string): Knowledge {
+  const merged = new Map<string, Knowledge['entities'][number]>()
+  for (const entity of entities) {
+    const key = resolve(entity.key)
+    const known = merged.get(key)
+    if (!known) {
+      merged.set(key, { ...entity, key })
+      continue
+    }
+    known.names = [...new Set([...known.names, ...entity.names])]
+    known.description ||= entity.description
+    if (entity.kind === 'dataset') known.kind = 'dataset'
+    if (abbreviation(entity.name) && !abbreviation(known.name)) known.name = entity.name
+  }
+  const kindOf = (key: string) => merged.get(key)?.kind
+  const unique = new Map(relations
+    .map((r) => ({ source: resolve(r.source), type: r.type, target: resolve(r.target) }))
+    .filter((r) => r.source !== r.target && isAllowed(r.type, kindOf(r.source), kindOf(r.target)))
+    .map((r) => [`${r.source} ${r.type} ${r.target}`, r]))
+  return {
+    entities: [...merged.values()],
+    relations: [...unique.values()],
+    findings: findings.map((f) => {
+      const subject = f.subject && resolve(f.subject)
+      return {
+        ...f,
+        subject,
+        comparedWith: [...new Set(f.comparedWith.map(resolve))].filter((key) => key !== subject),
+        datasets: [...new Set(f.datasets.map(resolve))],
+      }
+    }),
+  }
+}
+
+/** An entity that is already in the graph. `family` says that something is a kind of it. */
+export type KnownEntity = Named & { family: boolean }
+
+/** Gives a new paper the keys the graph already uses. `merges` are entities of the graph that this paper shows to be one. */
+export function matchToKnown(graph: Knowledge, known: KnownEntity[]): { graph: Knowledge; merges: { from: string; to: string }[] } {
+  const families = new Set([...known.filter((e) => e.family).map((e) => e.key), ...graph.relations.filter((r) => r.type === 'IS_A').map((r) => r.target)])
+  // The paper may know a system only by the name of its family.
+  const own = (key: string) => {
+    const found = graph.entities.find((e) => e.key === key)?.names.map(abbreviation).find((a) => a && !a.isInitials && a.long === key)
+    return found && families.has(key) ? found.short : key
+  }
+  const separate = withKeys(graph, own)
+  const group = groupNames([...known, ...separate.entities], families)
+  const stored = new Map<string, string>()
+  const merges: { from: string; to: string }[] = []
+  for (const { key } of known) {
+    const first = stored.get(group(key))
+    if (first === undefined) stored.set(group(key), key)
+    else merges.push({ from: key, to: first })
+  }
+  return { graph: withKeys(separate, (key) => stored.get(group(key)) ?? group(key)), merges }
+}
+
+/** Everything an entity can be found by. */
+export const searchKeys = ({ key, names }: Named) => [...new Set([key, ...names.flatMap((name) => {
+  const found = abbreviation(name)
+  return [entityKey(name), ...(found ? [found.short, found.long] : [])]
+})])]
 
 // Model output is untrusted: anything malformed, outside the semantic model or not in the passage it cites is dropped.
 export function parseKnowledge(raw: string, passages: Passage[]): Knowledge {
@@ -245,7 +320,7 @@ export function parseKnowledge(raw: string, passages: Passage[]): Knowledge {
   const add = (rawName: unknown, kind: Kind, description = '') => {
     const name = text(rawName, 80)
     if (!name) return []
-    entities.push({ key: entityKey(name), name, kind, description })
+    entities.push({ key: entityKey(name), name, names: [name], kind, description })
     return [entityKey(name)]
   }
   for (const item of list(data.entities).map(record)) {
@@ -256,7 +331,7 @@ export function parseKnowledge(raw: string, passages: Passage[]): Knowledge {
     isIn(RELATIONS, type) ? [{ source: entityKey(text(source, 80)), type, target: entityKey(text(target, 80)) }] : [])
 
   // A name counts as mentioned when the passage has it, its abbreviation or its long name.
-  const forms = entities.map(({ key, name }) => [key, ...Object.values(abbreviation(name) ?? {})])
+  const forms = entities.map(searchKeys)
   const mentioned = (names: unknown, passage: string) => list(names).filter((name) => {
     const key = entityKey(text(name, 80))
     return [key, ...forms.filter((f) => f.includes(key)).flat()].some((form) => form && mentions(passage, form))
@@ -322,7 +397,7 @@ export async function checkFindings(
     return { ...check, kind: finding.kind, claim: finding.claim, passage: i + 1 }
   })
   return parseKnowledge(JSON.stringify({
-    entities,
+    entities: entities.flatMap(({ name, names, kind, description }) => [name, ...names.filter((n) => n !== name)].map((n) => ({ name: n, kind, description }))),
     relations: graph.relations.filter((r) => !('derived' in RELATIONS[r.type])).map((r) => ({ ...r, source: nameOf(r.source), target: nameOf(r.target) })),
     findings: checked,
   }), findings.map((f) => f.evidence))
@@ -366,7 +441,7 @@ export async function placeInLibrary(
     const target = entityKey(name)
     if (!name || target === item.key) return
     if (!list.some((other) => entityKey(other) === target)) list.push(name)
-    if (!entities.has(target)) entities.set(target, { key: target, name, kind, description: '' })
+    if (!entities.has(target)) entities.set(target, { key: target, name, names: [name], kind, description: '' })
     relations.push({ source: item.key, type, target })
   }
   for (const place of list(reply.places).map(record)) {
