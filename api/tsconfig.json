@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "test-db", "dev.ts", "../eval"]
+  "include": ["src", "test", "test-db", "dev.ts", "reindex.ts", "../eval"]
 }

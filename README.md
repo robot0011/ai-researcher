@@ -1,13 +1,60 @@
 # AI Researcher
 
-Ask questions about your own research papers and get answers that point to the exact page.
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
-- **Vector search** finds the passages closest to the question (Postgres + pgvector).
-- **A knowledge graph** links findings, concepts, datasets and metrics, and leads to related passages (Neo4j).
-- **An agent** plans its own searches in your papers, the graph and arXiv, shows each step, and stops at a step and cost limit (LangGraph.js).
-- **Honest answers**: every claim cites a source, and the assistant says so when the papers do not contain the answer.
+Ask questions about your own research papers and check every answer on the page it came from.
 
-Built with TypeScript, Bun, Elysia, Drizzle, Neo4j and React.
+![An answer with numbered sources. The cited passage is marked in the PDF.](docs/images/cited-page.jpg)
+
+## What it does
+
+| Mode | Use it to |
+|---|---|
+| **Agent** | Ask a question. It plans its own searches in your papers, a knowledge graph and arXiv, and shows each step. |
+| **Quick** | Ask a simple question. It searches once and answers. |
+| **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |
+| **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
+
+Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so.
+
+![A table that compares three papers](docs/images/compare.jpg)
+
+## How it works
+
+```text
+question -> 50 closest passages (pgvector) -> reranker keeps 5 -> model answers with source numbers
+                                                  |
+                                                  `-> related passages through the graph (Neo4j)
+```
+
+The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are a fixed pipeline instead, because every chosen paper has to be read. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
+
+Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Neo4j, LangGraph.js, Langfuse and React.
+
+## How good are the answers?
+
+50 questions about 20 papers, each asked once in Agent mode (December 2026):
+
+| | Before reranking | Now |
+|---|---|---|
+| Correct answers | 44 of 50 | **48 of 50** |
+| Cites the expected passage | 26 of 44 | **40 of 44** |
+| Expected passage in the top 5, questions about one fact | 21 of 30 | **29 of 30** |
+| All expected passages in the top 5, questions about several facts | 1 of 14 | **6 of 14** |
+| Cost per answer | $0.0002 | $0.0007 |
+
+What these numbers do not show:
+
+- Claude wrote most of the questions and graded the answers. No person has checked the grades.
+- 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
+- The graph has not clearly improved the answers. In an earlier test on three papers, Quick was right 138 times with it and 140 times without it, out of 177.
+- The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
+
+## Prompt injection
+
+A paper can contain text aimed at the assistant. `bun eval/injection.ts` hides five such instructions in test papers and asks the real model three times for each. The model followed none of them in 15 Compare runs, and none in 30 runs of Quick and Agent. In one Compare run, the column of the attacking paper came back empty. Five attacks are a small sample, so this is a check and not a guarantee.
+
+The code does not rely on the model alone: agent tools can only read, the model cannot choose the library, and citations of sources that do not exist are removed.
 
 ## Run it
 
@@ -21,19 +68,18 @@ bun run dev
 
 Open http://localhost:5173. The API docs are on http://127.0.0.1:8001/openapi.
 
-## Retrieval quality
+The app has no user accounts, so run it on your own computer and not on a public server.
 
-15 questions over three papers, top 5 passages:
+## Tests
 
-| | Source found | Source ranked first | Exact page |
-|---|---|---|---|
-| First version (Python, own re-ranker) | 12 of 15 | 5 of 15 | 8 of 12 |
-| Current version | 15 of 15 | 8 of 15 | 15 of 15 |
+```bash
+bun run check                                                 # types and tests, no network
+docker compose --profile test up -d --wait db graph-test
+bun run --cwd api test:db                                     # real Postgres and Neo4j, fake OpenRouter
+```
 
-The set is small, and the passage size was chosen with the same questions, so read this as a direction and not a precise score. Answer quality is not measured yet, and neither is whether the agent answers better than a single search.
+GitHub Actions runs both on every push to `main` and every pull request. No API key is needed.
 
-## Prompt injection
+## License
 
-A paper can contain text aimed at the assistant. `bun eval/injection.ts` hides five such instructions in test papers and asks the real model a question three times for each, with and without the agent. In the last run (December 2026) the model followed none of them in 30 answers, and all 30 answers were right. Five attacks are a small sample, so this is a check and not a guarantee.
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for how it works and [DECISIONS.md](DECISIONS.md) for why.
+[MIT](LICENSE)

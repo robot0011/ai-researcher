@@ -1,0 +1,508 @@
+[
+  {
+    "id": "rag-07",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Bagaimana RAG-Sequence memakai dokumen yang ditemukan saat menyusun satu jawaban?",
+    "answer": "RAG-Sequence memakai satu dokumen yang sama untuk menghasilkan seluruh jawaban.",
+    "evidence": [
+      {
+        "page": 3,
+        "quote": "uses the same retrieved document to generate the complete sequence."
+      }
+    ]
+  },
+  {
+    "id": "rag-09",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Mengapa pembuat RAG tidak memperbarui pembuat kode dokumen BERT selama proses pelatihan?",
+    "answer": "Pembaruan enkoder dokumen tidak dilakukan karena sangat mahal dan memerlukan pembaruan indeks dokumen secara berkala.",
+    "evidence": [
+      {
+        "page": 4,
+        "quote": "Updating the document encoder BERTd during training is costly"
+      }
+    ]
+  },
+  {
+    "id": "rag-11",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Model dasar apa yang digunakan untuk menginisialisasi modul pengambil dokumen (retriever) pada RAG?",
+    "answer": "Modul pengambil dokumen diinisialisasi menggunakan bi-encoder terlatih dari Dense Passage Retriever (DPR).",
+    "evidence": [
+      {
+        "page": 3,
+        "quote": "use a pre-trained bi-encoder from DPR to initialize our retriever"
+      }
+    ]
+  },
+  {
+    "id": "rag-13",
+    "paper": "2005.11401",
+    "language": "en",
+    "question": "How does the performance of RAG using a BM25 retriever compare to the default dense retriever on the FEVER task?",
+    "answer": "On the FEVER task, the BM25-based retrieval performs better than the dense retriever.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "For FEVER, BM25 performs best"
+      }
+    ]
+  },
+  {
+    "id": "rag-15",
+    "paper": "2005.11401",
+    "language": "en",
+    "question": "How many training examples does the MS-MARCO dataset used for RAG have?",
+    "answer": "153,726.",
+    "evidence": [
+      {
+        "page": 19,
+        "quote": "MS-MARCO 153726"
+      }
+    ]
+  },
+  {
+    "id": "ref-06",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Metode pembuat tindakan (action generator) apa yang digunakan para peneliti dalam eksperimen Reflexion di lingkungan ALFWorld?",
+    "answer": "Para peneliti menggunakan ReAct sebagai pembuat tindakan dalam eksperimen ALFWorld.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "We use ReAct [30] as the action generator"
+      }
+    ]
+  },
+  {
+    "id": "ref-08",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "What tool did the Reflexion authors use to translate Python coding benchmarks into Rust?",
+    "answer": "MultiPL-E.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "benchmark language compiler, MultiPL-E"
+      }
+    ]
+  },
+  {
+    "id": "ref-10",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "How many example shots does the self-reflection prompt use in the Reflexion HotPotQA experiments?",
+    "answer": "2-shot prompting.",
+    "evidence": [
+      {
+        "page": 6,
+        "quote": "for self-reflection, we use 2-shot prompting"
+      }
+    ]
+  },
+  {
+    "id": "ref-12",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Berapa pass@1 Reflexion pada Leetcode Hard Python?",
+    "answer": "15,0.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "15.0"
+      }
+    ]
+  },
+  {
+    "id": "ref-14",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Pada agen pemrograman Reflexion, mana yang lebih baik: tes buatan sendiri yang salah menolak kode benar, atau yang salah meloloskan kode salah?",
+    "answer": "Salah menolak kode yang benar (false negative) lebih baik daripada salah meloloskan kode yang salah (false positive).",
+    "evidence": [
+      {
+        "page": 8,
+        "quote": "false negatives are preferred over false positives"
+      }
+    ]
+  },
+  {
+    "id": "ref-16",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "Why were the WebShop experiments with Reflexion stopped after four trials?",
+    "answer": "The agent showed no signs of improvement and did not generate helpful self-reflections.",
+    "evidence": [
+      {
+        "page": 14,
+        "quote": "the agent does not show signs of improvement"
+      }
+    ]
+  },
+  {
+    "id": "grg-07",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Pustaka sumber terbuka apa saja yang sudah menyediakan versi pendekatan GraphRAG?",
+    "answer": "LangChain, LlamaIndex, NebulaGraph, dan Neo4J.",
+    "evidence": [
+      {
+        "page": 2,
+        "quote": "LangChain (LangChain, 2024), LlamaIndex (LlamaIndex, 2024), Nebu- laGraph (NebulaGraph, 2024), and Neo4J"
+      }
+    ]
+  },
+  {
+    "id": "grg-09",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Bagaimana GraphRAG memaksa LLM menjawab ya atau tidak saat memeriksa apakah semua entitas sudah diekstrak?",
+    "answer": "Dengan logit bias 100.",
+    "evidence": [
+      {
+        "page": 18,
+        "quote": "using a logit bias of 100"
+      }
+    ]
+  },
+  {
+    "id": "grg-11",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Berapa pertanyaan uji yang dibuat untuk tiap dataset dalam evaluasi GraphRAG?",
+    "answer": "125 pertanyaan per dataset.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "125 test questions per dataset."
+      }
+    ]
+  },
+  {
+    "id": "grg-13",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "What does the Directness criterion measure in the GraphRAG evaluation?",
+    "answer": "How specifically and clearly the answer addresses the question.",
+    "evidence": [
+      {
+        "page": 8,
+        "quote": "How specifically and clearly does the answer address the question?"
+      }
+    ]
+  },
+  {
+    "id": "grg-15",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "How many personas, tasks per persona and questions per task did the GraphRAG authors generate for their evaluation?",
+    "answer": "Five of each: K = M = N = 5.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "we set K = M = N = 5"
+      }
+    ]
+  },
+  {
+    "id": "grg-17",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "In a GraphRAG community report, how many record ids may one reference list at most?",
+    "answer": "5.",
+    "evidence": [
+      {
+        "page": 22,
+        "quote": "Do not list more than 5 record ids in a single reference."
+      }
+    ]
+  },
+  {
+    "id": "multi-08",
+    "paper": null,
+    "language": "en",
+    "question": "How much did Reflexion improve the CoT (GT) agent on HotPotQA, and how much of a boost did self-reflection give over episodic memory?",
+    "answer": "It improved accuracy by 14%, and self-reflection gave an 8% absolute boost over the episodic memory advantage.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 6,
+        "quote": "improve its accuracy by 14%",
+        "fact": 1
+      },
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "self-reflection improves learning by an 8% absolute boost",
+        "fact": 2
+      }
+    ]
+  },
+  {
+    "id": "multi-10",
+    "paper": null,
+    "language": "id",
+    "question": "Untuk dataset podcast, ada berapa potongan teks yang diindeks GraphRAG dan berapa node pada graph hasilnya?",
+    "answer": "1.669 potongan teks dan 8.564 node.",
+    "evidence": [
+      {
+        "paper": "2404.16130",
+        "page": 8,
+        "quote": "divided into 1669 × 600-token",
+        "fact": 1
+      },
+      {
+        "paper": "2404.16130",
+        "page": 9,
+        "quote": "consisting of 8,564 nodes",
+        "fact": 2
+      }
+    ]
+  },
+  {
+    "id": "multi-12",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa banyak pertanyaan uji yang dipakai RAG di TriviaQA dan yang dipakai Reflexion di HotPotQA?",
+    "answer": "RAG 11.314 pertanyaan, Reflexion 100 pertanyaan.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 19,
+        "quote": "TriviaQA 78786 8838 11314"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "improves search, information retrieval, and reasoning capabilities on 100 HotPotQA questions"
+      }
+    ]
+  },
+  {
+    "id": "multi-14",
+    "paper": null,
+    "language": "id",
+    "question": "Model bahasa apa yang menjadi generator di RAG, dan model apa yang dipakai GraphRAG sebagai LLM-nya?",
+    "answer": "RAG memakai BART-large. GraphRAG memakai GPT-4 (gpt-4-turbo).",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 3,
+        "quote": "We use BART-large [32], a pre-trained seq2seq transformer [58] with 400M parameters."
+      },
+      {
+        "paper": "2404.16130",
+        "page": 2,
+        "quote": "GraphRAG strongly outperforms vector RAG when using GPT-4 as the LLM."
+      }
+    ]
+  },
+  {
+    "id": "multi-16",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa banyak soal uji TriviaQA pada RAG, dan berapa pertanyaan uji per dataset pada GraphRAG?",
+    "answer": "11.314 soal TriviaQA dan 125 pertanyaan per dataset.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 19,
+        "quote": "TriviaQA 78786 8838 11314"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 7,
+        "quote": "for a total of 125 test questions per dataset."
+      }
+    ]
+  },
+  {
+    "id": "multi-18",
+    "paper": null,
+    "language": "en",
+    "question": "Which metrics judge the generated text in the RAG Jeopardy task and in the GraphRAG evaluation?",
+    "answer": "RAG uses Q-BLEU-1 (tuned on SQuAD), next to human evaluation. GraphRAG uses comprehensiveness, diversity and empowerment, with directness as a control.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 5,
+        "quote": "we evaluate using the SQuAD-tuned Q-BLEU-1 metric [42]."
+      },
+      {
+        "paper": "2404.16130",
+        "page": 7,
+        "quote": "three target criteria capturing qualities that are desirable for global sensemaking activities."
+      }
+    ]
+  },
+  {
+    "id": "multi-20",
+    "paper": null,
+    "language": "id",
+    "question": "Bagaimana Reflexion di ALFWorld dan GraphRAG saat merangkum komunitas tingkat tinggi menjaga agar teksnya muat di context window?",
+    "answer": "Reflexion hanya menyimpan 3 refleksi terakhir. GraphRAG mengganti ringkasan elemen dengan ringkasan sub-komunitas yang lebih pendek sampai muat.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "we truncate the agent’s memory to the last 3 self-reflections"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 6,
+        "quote": "iteratively substitute sub-community summaries (shorter) for their associated element summaries"
+      }
+    ]
+  },
+  {
+    "id": "multi-22",
+    "paper": null,
+    "language": "en",
+    "question": "What future improvements do the authors suggest for the memory of Reflexion and for retrieval in GraphRAG?",
+    "answer": "Reflexion: replace the sliding window with vector embedding databases or SQL databases. GraphRAG: hybrid schemes that combine embedding-based matching with just-in-time community reports.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 9,
+        "quote": "extend the memory component of Reflexion with more advanced structures such as vector embedding databases or traditional SQL databases."
+      },
+      {
+        "paper": "2404.16130",
+        "page": 12,
+        "quote": "hybrid RAG schemes that combine embedding- based matching with just-in-time community report generation"
+      }
+    ]
+  },
+  {
+    "id": "multi-24",
+    "paper": null,
+    "language": "id",
+    "question": "Komponen siap pakai apa yang dipakai sebagai retriever awal RAG dan sebagai penghasil tindakan Reflexion di ALFWorld?",
+    "answer": "RAG memakai bi-encoder dari DPR. Reflexion memakai ReAct.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 3,
+        "quote": "use a pre-trained bi-encoder from DPR"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "We use ReAct [30] as the action generator"
+      }
+    ]
+  },
+  {
+    "id": "multi-26",
+    "paper": null,
+    "language": "en",
+    "question": "Which dataset gave GraphRAG the larger number of graph nodes, podcast or news, and how many text chunks did each have?",
+    "answer": "News, with 15,754 nodes against 8,564. Podcast had 1,669 chunks and news had 3,197.",
+    "evidence": [
+      {
+        "paper": "2404.16130",
+        "page": 9,
+        "quote": "15,754 nodes and 19,520 edges",
+        "fact": 1
+      },
+      {
+        "paper": "2404.16130",
+        "page": 8,
+        "quote": "divided into 1669 × 600-token",
+        "fact": 2
+      },
+      {
+        "paper": "2404.16130",
+        "page": 8,
+        "quote": "divided into 3197 × 600-token",
+        "fact": 3
+      }
+    ]
+  },
+  {
+    "id": "multi-28",
+    "paper": null,
+    "language": "en",
+    "question": "Which main language model does each paper use: RAG as its generator, Reflexion for its best coding results, and GraphRAG for indexing?",
+    "answer": "RAG uses BART-large, Reflexion uses GPT-4, and GraphRAG uses gpt-4-turbo.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 3,
+        "quote": "We use BART-large"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "80.1 (GPT-4) 91.0"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 9,
+        "quote": "public OpenAI endpoint for gpt-4-turbo"
+      }
+    ]
+  },
+  {
+    "id": "multi-30",
+    "paper": null,
+    "language": "en",
+    "question": "How do Reflexion and GraphRAG each use self-reflection?",
+    "answer": "Reflexion has the agent write verbal reflections on its failures and keeps them in memory for the next trial. GraphRAG asks the LLM whether it missed entities during extraction, and extracts again if it did.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 1,
+        "quote": "maintain their own reflective text in an episodic memory buffer"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 18,
+        "quote": "whether all entities were extracted"
+      }
+    ]
+  },
+  {
+    "id": "none-06",
+    "paper": null,
+    "language": "id",
+    "question": "Bagaimana hasil ekstraksi entitas GraphRAG kalau refleksi dirinya diulang 10 kali?",
+    "answer": "Tidak ada di paper. Yang diuji hanya 0 sampai 3 kali.",
+    "evidence": []
+  },
+  {
+    "id": "none-08",
+    "paper": null,
+    "language": "en",
+    "question": "What timeout does the Reflexion agent use when a generated unit test never finishes?",
+    "answer": "Not in the papers. They only advise running generated code in isolated execution environments.",
+    "evidence": []
+  },
+  {
+    "id": "none-10",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa pass@1 yang diperoleh RAG di HumanEval?",
+    "answer": "Tidak ada di paper. RAG tidak diuji pada pembuatan kode, hanya Reflexion yang diuji di HumanEval.",
+    "evidence": []
+  },
+  {
+    "id": "none-12",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa skor exact match GraphRAG pada Natural Questions?",
+    "answer": "Tidak ada di paper. GraphRAG tidak diuji pada Natural Questions, hanya RAG.",
+    "evidence": []
+  },
+  {
+    "id": "none-14",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa jam yang dibutuhkan untuk melatih model RAG?",
+    "answer": "Tidak ada di paper. Yang disebut hanya perangkatnya, yaitu 8 GPU NVIDIA V100.",
+    "evidence": []
+  }
+]

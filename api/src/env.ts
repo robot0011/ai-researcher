@@ -18,6 +18,7 @@ export const env = {
   chatModel: process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash',
   embeddingModel: process.env.EMBEDDING_MODEL || 'qwen/qwen3-embedding-8b',
   embeddingDimension: 768,
+  rerankModel: process.env.RERANK_MODEL || 'cohere/rerank-5-fast',
   agentMaxRounds: positiveNumber('AGENT_MAX_ROUNDS', 5),
   agentMaxCostUsd: positiveNumber('AGENT_MAX_COST_USD', 0.01),
   get openRouterKey() {

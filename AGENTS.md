@@ -7,9 +7,13 @@ Research assistant for PDF papers. It finds passages with vector search (Postgre
 - `bun install`, then `bun run dev`: starts Postgres, Neo4j, the API (`http://127.0.0.1:8001`, docs on `/openapi`) and the frontend (`http://localhost:5173`).
 - `bun run check`: typechecks and tests of `api` and `frontend`. Run it after changing code. It needs no network or database.
 - `bun run --cwd api test:db`: tests the API against its own Postgres database and its own Neo4j server, and empties both. Run it after changing `api/src`. Start the databases first, see section 3.
+- GitHub Actions (`.github/workflows/ci.yml`) runs `check`, the frontend build and `test:db` on every push to `main` and every pull request.
 - `bun eval/retrieve.ts && bun eval/score.ts eval/results/typescript.json`: measures retrieval. Run it after changing chunking, embeddings or search. It calls OpenRouter and needs the test databases.
-- `bun eval/answers.ts && bun eval/judge.ts`: answers every question three times in four modes, then grades them with another model. Takes about two minutes and $0.20, and replaces the recorded answers. It calls OpenRouter and needs the test databases. `bun eval/langfuse.ts` sends the graded answers to Langfuse, without passage text.
-- `bun eval/injection.ts`: hides instructions in test papers and checks that the real model ignores them. Run it after changing a prompt or an agent tool. It calls OpenRouter and needs the test databases.
+- `bun eval/answers.ts [mode...]`: answers the 50 `library` questions once in the modes named (`quick`, `agent`, and each with ` without graph`), or in all four. It calls OpenRouter, which costs the user money, so ask only the modes a change affects. It needs the test databases.
+- `eval/papers.ts` keeps what OpenRouter returned for each sample paper in `eval/results/cache`, so indexing is paid for once. Changing chunking, the embedded text, the extraction prompt or a model pays again, about $0.08 for all papers.
+- Grading never uses OpenRouter. Run `bun eval/judge.ts prepare [mode...]`, start one `grader` agent for each part file it writes, then run `bun eval/judge.ts [mode...]` for the scores. Grades are kept, so an answer is graded once. `bun eval/langfuse.ts` sends the graded answers to Langfuse, without passage text.
+- Evaluation uses the `library` set by default: 50 questions from random passages of the 20 papers in `sample_papers`, asked once to save the user's tokens. Use `EVAL_SET=dev` (59 older questions about three papers, three times) only when the user agrees. One run is rough: the same agent differed by four of 30 between runs. `EVAL_SET=final` uses the 34 questions kept for the last measurement: never read their results one by one, and never choose an idea by them.
+- `bun eval/injection.ts [mode...]`: hides instructions in test papers and checks that the real model ignores them. Run it after changing a prompt or an agent tool. It calls OpenRouter and needs the test databases.
 - `bun run --cwd api db:generate`: writes a migration after changing `api/src/schema.ts`. The API applies migrations when it starts.
 
 ## 2. Rules
@@ -28,8 +32,12 @@ Research assistant for PDF papers. It finds passages with vector search (Postgre
 - Use `127.0.0.1`, not `localhost`, between services. On Windows, Node resolves `localhost` to IPv6 and the connection is refused.
 - Postgres is on port 5433 because a native Postgres uses 5432 on the main development machine.
 - A passage has the same id in Postgres and Neo4j (`chunkUid` in `api/src/papers.ts`). Delete from Neo4j first, so a failed delete can be repeated.
-- A chunk never crosses a page, so its page number is always right. Bibliography chunks are skipped.
-- After changing `EMBEDDING_MODEL`, every paper has to be uploaded again.
+- A chunk never crosses a page or a section heading, so its page and section are always right. Headings are recognised by font and numbering (`api/src/sections.ts`). Bibliography chunks are skipped.
+- A search takes 50 passages by vector and a reranker keeps five (`findPassages` in `api/src/search.ts`). The score shown is still the vector similarity, so it need not fall from the first source to the last.
+- What is embedded is the paper title, the section and the text. What is stored and shown is only the text.
+- After changing `EMBEDDING_MODEL` or chunking, run `bun run --cwd api reindex` with the databases running. It reads every stored paper again and calls OpenRouter.
+- Compare and Gaps (`api/src/paper-tasks.ts`) are a fixed pipeline: one reader for each paper, then one call that combines the notes. The models return only notes, and code writes the table and the source numbers. The paper limits are repeated in `frontend/src/tasks.ts`, and a test compares them.
+- Every answered question is saved in Postgres (`api/src/chats.ts`), with its sources as they were shown. The model does not get earlier questions of the chat.
 - `backend/` is not code. `backend/data` holds the user's papers from the old Python version. Do not delete or change it.
 - `.tools/`, `.archify/` and `docs/archify/` are generated or vendored. The diagrams there show the old Python version.
 - The plan and its status are in `docs/specs/typescript-rewrite.md`. Decisions and their reasons are in `DECISIONS.md`.

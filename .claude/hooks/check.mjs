@@ -12,7 +12,7 @@ const stampDir = path.join(root, "node_modules/.cache/claude-check");
 const checks = [
   {
     name: "api checks",
-    sources: ["api/src", "api/test", "api/test-db", "api/dev.ts", "api/tsconfig.json", "eval/score.ts", "eval/score.test.ts", "eval/retrieve.ts", "eval/injection.ts", "eval/answers.ts", "eval/grading-sheet.ts", "eval/judge.ts", "eval/judge.test.ts", "eval/langfuse.ts", "eval/langfuse.test.ts"],
+    sources: ["api/src", "api/test", "api/test-db", "api/dev.ts", "api/reindex.ts", "api/tsconfig.json", "eval/score.ts", "eval/questions.ts", "eval/questions.test.ts", "eval/write-questions.ts", "eval/score.test.ts", "eval/retrieve.ts", "eval/injection.ts", "eval/answers.ts", "eval/grading-sheet.ts", "eval/judge.ts", "eval/judge.test.ts", "eval/langfuse.ts", "eval/langfuse.test.ts"],
     cwd: "api",
     command: "bun run check",
     args: [],
@@ -24,6 +24,14 @@ const checks = [
     cwd: "frontend",
     command: process.execPath,
     args: ["node_modules/typescript/bin/tsc", "--noEmit"],
+  },
+  {
+    name: "frontend tests",
+    sources: ["frontend/src", "frontend/test"],
+    cwd: "frontend",
+    command: "bun test ./test",
+    args: [],
+    shell: true,
   },
 ];
 

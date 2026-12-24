@@ -1,27 +1,40 @@
-import { useState, useEffect, useRef } from 'react'
+import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { AgentStep, ChatMessage, ChatMode, Library, Paper, SubgraphData } from './types.ts'
-import { askAgent, askQuick } from './api.ts'
+import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper } from './types.ts'
+import { askAgent, askQuick, deleteChat, listChats, readChat, runTask } from './api.ts'
+import { isTask } from './tasks.ts'
+import { ChatHistory } from './components/ChatHistory.tsx'
 import { PaperList } from './components/PaperList.tsx'
 import { ResearchChat } from './components/ResearchChat.tsx'
 import { GraphCanvas } from './components/GraphCanvas.tsx'
+import { PanelErrorBoundary } from './components/PanelErrorBoundary.tsx'
+import { SidePanel, SideTab } from './components/SidePanel.tsx'
 import {
   BrainCircuit,
+  FileText,
   RefreshCw,
   PanelRightClose,
   PanelRightOpen,
   Plus,
 } from 'lucide-react'
 
+// pdf.js is large, so it loads when the first source is opened.
+const PdfViewer = lazy(() => import('./components/PdfViewer.tsx'))
+
 export default function App() {
-  const [showGraph, setShowGraph] = useState<boolean>(true)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [tab, setTab] = useState<SideTab>('pdf')
+  const [openSource, setOpenSource] = useState<Citation | null>(null)
   const [activeLibraryUid, setActiveLibraryUid] = useState<string>('lib_default')
   const [selectedPaperUid, setSelectedPaperUid] = useState<string | null>(null)
   const [chatMode, setChatMode] = useState<ChatMode>('agent')
+  const [taskPapers, setTaskPapers] = useState<string[]>([])
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([])
   const requestRef = useRef<AbortController | null>(null)
+  const openRef = useRef<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [activeSubgraph, setActiveSubgraph] = useState<SubgraphData>({ nodes: [], edges: [] })
+  const [pickedAnswer, setPickedAnswer] = useState<number | null>(null)
+  const [chatUid, setChatUid] = useState<string | null>(null)
 
   const { data: libraries = [], refetch: refetchLibraries } = useQuery<Library[]>({
     queryKey: ['libraries'],
@@ -43,33 +56,27 @@ export default function App() {
     refetchInterval: 5000,
   })
 
-  const { data: globalGraph, refetch: refetchGraph } = useQuery<SubgraphData>({
-    queryKey: ['graph', activeLibraryUid, selectedPaperUid],
-    queryFn: async () => {
-      const url = selectedPaperUid
-        ? `/api/graph?paper_uid=${encodeURIComponent(selectedPaperUid)}`
-        : `/api/graph?library_uid=${encodeURIComponent(activeLibraryUid)}`
-      const res = await fetch(url)
-      if (!res.ok) return { nodes: [], edges: [] }
-      return res.json()
-    },
-  })
+  const indexedPapers = papers.filter((p) => p.status === 'indexed')
+  // A picked paper can be deleted, or belong to the library that was open before.
+  const pickedPapers = taskPapers.filter((uid) => indexedPapers.some((p) => p.paper_uid === uid))
 
-  useEffect(() => {
-    if (globalGraph) {
-      setActiveSubgraph(globalGraph)
-    }
-  }, [globalGraph])
+  const { data: chats = [], error: chatsError, refetch: refetchChats } = useQuery<ChatSummary[]>({
+    queryKey: ['chats', activeLibraryUid],
+    queryFn: () => listChats(activeLibraryUid),
+  })
 
   const chatMutation = useMutation({
     mutationFn: async ({ text, signal }: { text: string; signal: AbortSignal }) => {
-      const body = { message: text, paper_uid: selectedPaperUid, library_uid: activeLibraryUid }
+      const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
+      if (isTask(chatMode)) return runTask({ ...shared, task: chatMode, paper_uids: pickedPapers }, signal, setLiveSteps)
+      const body = { ...shared, paper_uid: selectedPaperUid }
       return chatMode === 'agent' ? askAgent(body, signal, setLiveSteps) : askQuick(body, signal)
     },
+    onSettled: () => refetchChats(),
     onSuccess: (answer, { signal }) => {
       if (signal.aborted) return
+      showChat(answer.chat_uid ?? null)
       setMessages((prev) => [...prev, answer])
-      if (answer.subgraph && answer.subgraph.nodes.length > 0) setActiveSubgraph(answer.subgraph)
     },
     onError: (err: unknown, { signal }) => {
       if (signal.aborted) return
@@ -80,6 +87,12 @@ export default function App() {
       ])
     },
   })
+
+  // The address keeps the open chat, so reloading the page brings it back.
+  const showChat = (uid: string | null) => {
+    setChatUid(uid)
+    window.history.replaceState(null, '', uid ? `#${uid}` : window.location.pathname)
+  }
 
   const cancelRequest = () => {
     requestRef.current?.abort()
@@ -95,6 +108,8 @@ export default function App() {
   }
 
   const handleSendMessage = (text: string) => {
+    openRef.current = null
+    setPickedAnswer(null)
     setMessages((prev) => [
       ...prev,
       {
@@ -110,17 +125,43 @@ export default function App() {
 
   const handleStartNewSession = () => {
     cancelRequest()
+    openRef.current = null
+    showChat(null)
     setMessages([])
-    if (globalGraph) {
-      setActiveSubgraph(globalGraph)
-    }
+    setPickedAnswer(null)
+    setOpenSource(null)
+    setPanelOpen(false)
   }
+
+  const handleOpenChat = async (uid: string) => {
+    openRef.current = uid
+    const chat = await readChat(uid)
+    if (openRef.current !== uid) return // Another chat was picked while this one was loading.
+    handleStartNewSession()
+    setActiveLibraryUid(chat.library_uid)
+    if (chat.library_uid !== activeLibraryUid) setSelectedPaperUid(null)
+    setMessages(chat.messages)
+    showChat(uid)
+  }
+
+  const handleDeleteChat = async (uid: string) => {
+    await deleteChat(uid)
+    if (uid === chatUid) handleStartNewSession()
+    await refetchChats()
+  }
+
+  const openedFromAddress = useRef(false)
+  useEffect(() => {
+    if (openedFromAddress.current) return
+    openedFromAddress.current = true
+    const uid = window.location.hash.slice(1)
+    if (uid.startsWith('chat_')) handleOpenChat(uid).catch(() => showChat(null))
+  })
 
   const handleSelectLibrary = (libraryUid: string) => {
     setActiveLibraryUid(libraryUid)
     setSelectedPaperUid(null)
-    cancelRequest()
-    setMessages([])
+    handleStartNewSession()
   }
 
   const handleCreateLibrary = async (name: string) => {
@@ -154,13 +195,17 @@ export default function App() {
     if (selectedPaperUid === paperUid) {
       setSelectedPaperUid(null)
     }
-    await Promise.all([refetchLibraries(), refetchPapers(), refetchGraph()])
+    await Promise.all([refetchLibraries(), refetchPapers()])
   }
+
+  const shownAnswer = pickedAnswer ?? messages.findLastIndex((m) => m.role === 'assistant')
+
+  const paperTitle = (source: Citation) =>
+    source.title ?? papers.find((p) => p.paper_uid === source.paper_uid)?.title ?? (source.url ? 'arXiv paper' : 'Removed paper')
 
   const activeLibrary = libraries.find((l) => l.library_uid === activeLibraryUid) || null
   const activeLibraryName = activeLibrary?.name || 'General Library'
   const selectedPaper = papers.find((p) => p.paper_uid === selectedPaperUid) || null
-  const indexedCount = papers.filter((p) => p.status === 'indexed').length
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-primary)' }}>
@@ -209,18 +254,18 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setShowGraph((v) => !v)}
-            className={`btn-secondary ${showGraph ? 'active' : ''}`}
+            onClick={() => setPanelOpen((v) => !v)}
+            className={`btn-secondary ${panelOpen ? 'active' : ''}`}
             style={{
               padding: '6px 11px',
               fontSize: '0.78rem',
-              borderColor: showGraph ? 'var(--border-active)' : undefined,
-              color: showGraph ? '#c7d2fe' : undefined,
+              borderColor: panelOpen ? 'var(--border-active)' : undefined,
+              color: panelOpen ? '#c7d2fe' : undefined,
             }}
-            title={showGraph ? 'Hide Knowledge Graph' : 'Show Knowledge Graph'}
+            title={panelOpen ? 'Hide the paper and graph' : 'Show the paper and graph'}
           >
-            {showGraph ? <PanelRightClose style={{ width: 14, height: 14 }} /> : <PanelRightOpen style={{ width: 14, height: 14 }} />}
-            <span>Graph</span>
+            {panelOpen ? <PanelRightClose style={{ width: 14, height: 14 }} /> : <PanelRightOpen style={{ width: 14, height: 14 }} />}
+            <span>Paper & graph</span>
           </button>
 
           <button
@@ -228,11 +273,10 @@ export default function App() {
             onClick={() => {
               refetchLibraries()
               refetchPapers()
-              refetchGraph()
             }}
             className="btn-ghost"
             style={{ padding: '6px 8px' }}
-            title="Sync libraries, papers, and graph"
+            title="Sync libraries and papers"
           >
             <RefreshCw style={{ width: 14, height: 14 }} />
           </button>
@@ -243,12 +287,12 @@ export default function App() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: showGraph ? '290px 1fr 380px' : '290px 1fr',
+            gridTemplateColumns: panelOpen ? '270px minmax(0, 1fr) minmax(0, 1.05fr)' : '290px minmax(0, 1fr)',
             gap: '14px',
             height: '100%',
           }}
         >
-          <section style={{ height: '100%', overflow: 'hidden' }}>
+          <section style={{ height: '100%', overflow: 'hidden', display: 'grid', gridTemplateRows: 'minmax(0, 1fr) minmax(0, 38%)', gap: '14px' }}>
             <PaperList
               libraries={libraries}
               activeLibraryUid={activeLibraryUid}
@@ -261,9 +305,16 @@ export default function App() {
               onUploadSuccess={() => {
                 refetchLibraries()
                 refetchPapers()
-                refetchGraph()
               }}
               onDeletePaper={handleDeletePaper}
+            />
+            <ChatHistory
+              chats={chats}
+              error={chatsError?.message ?? null}
+              openChatUid={chatUid}
+              onOpen={handleOpenChat}
+              onDelete={handleDeleteChat}
+              onNew={handleStartNewSession}
             />
           </section>
 
@@ -272,7 +323,9 @@ export default function App() {
               messages={messages}
               activeLibraryName={activeLibraryName}
               selectedPaper={selectedPaper}
-              indexedCount={indexedCount}
+              indexedPapers={indexedPapers}
+              pickedPapers={pickedPapers}
+              onPickPapers={setTaskPapers}
               onClearPaperFilter={() => setSelectedPaperUid(null)}
               onSendMessage={handleSendMessage}
               isLoading={chatMutation.isPending}
@@ -280,16 +333,44 @@ export default function App() {
               onModeChange={setChatMode}
               liveSteps={liveSteps}
               onStop={handleStop}
+              graphShownFor={panelOpen && tab === 'graph' ? shownAnswer : null}
+              onShowGraph={(index) => {
+                setPickedAnswer(index)
+                setTab('graph')
+                setPanelOpen(true)
+              }}
+              paperTitle={paperTitle}
+              openSource={panelOpen && tab === 'pdf' ? openSource : null}
+              onOpenSource={(source) => {
+                setOpenSource(source)
+                setTab('pdf')
+                setPanelOpen(true)
+              }}
             />
           </section>
 
-          {showGraph && (
+          {panelOpen && (
             <section style={{ height: '100%', overflow: 'hidden' }}>
-              <GraphCanvas
-                data={activeSubgraph}
-                selectedPaperUid={selectedPaperUid}
-                onRemovePaperFromGraph={handleDeletePaper}
-              />
+              <SidePanel tab={tab} onTabChange={setTab} onClose={() => setPanelOpen(false)}>
+                {tab === 'pdf' && openSource ? (
+                  <PanelErrorBoundary key={openSource.chunk_uid}>
+                    <Suspense fallback={<div className="panel-empty">Loading the PDF viewer...</div>}>
+                      <PdfViewer source={openSource} title={paperTitle(openSource)} />
+                    </Suspense>
+                  </PanelErrorBoundary>
+                ) : tab === 'pdf' ? (
+                  <div className="panel-empty">
+                    <FileText style={{ width: 28, height: 28, opacity: 0.4 }} />
+                    <p>Click a source number in an answer to see the passage it comes from.</p>
+                  </div>
+                ) : (
+                  <GraphCanvas
+                    key={messages[shownAnswer]?.created_at}
+                    data={messages[shownAnswer]?.subgraph}
+                    question={messages[shownAnswer - 1]?.content ?? null}
+                  />
+                )}
+              </SidePanel>
             </section>
           )}
         </div>

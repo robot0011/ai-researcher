@@ -6,9 +6,21 @@
     "question": "Bandingkan ukuran potongan teks yang dipakai RAG untuk Wikipedia dengan yang dipakai GraphRAG untuk membuat indeksnya.",
     "answer": "RAG memakai potongan 100 kata. GraphRAG memakai potongan 600 token.",
     "evidence": [
-      { "paper": "2005.11401", "page": 4, "quote": "split into disjoint 100-word chunks" },
-      { "paper": "2404.16130", "page": 8, "quote": "600-token text chunks" },
-      { "paper": "2404.16130", "page": 9, "quote": "Graph indexing with a 600 token window" }
+      {
+        "paper": "2005.11401",
+        "page": 4,
+        "quote": "split into disjoint 100-word chunks"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 8,
+        "quote": "600-token text chunks"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 9,
+        "quote": "Graph indexing with a 600 token window"
+      }
     ]
   },
   {
@@ -18,9 +30,21 @@
     "question": "Do RAG and Reflexion each need to update the weights of a language model?",
     "answer": "RAG does: its generator (BART) and query encoder are fine-tuned together. Reflexion does not: it improves through verbal feedback kept in memory, without fine-tuning.",
     "evidence": [
-      { "paper": "2005.11401", "page": 3, "quote": "We jointly train the retriever and generator components" },
-      { "paper": "2303.11366", "page": 1, "quote": "not by updating weights" },
-      { "paper": "2303.11366", "page": 2, "quote": "require finetuning the LLM" }
+      {
+        "paper": "2005.11401",
+        "page": 3,
+        "quote": "We jointly train the retriever and generator components"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 1,
+        "quote": "not by updating weights"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "require finetuning the LLM"
+      }
     ]
   },
   {
@@ -30,10 +54,26 @@
     "question": "Untuk apa Reflexion dan GraphRAG masing-masing memakai dataset HotPotQA?",
     "answer": "Reflexion memakainya untuk menguji kemampuan agent menjawab pertanyaan (100 soal, naik sekitar 20%). GraphRAG memakainya sebagai contoh untuk melihat pengaruh ukuran potongan teks pada jumlah entitas yang diekstrak, bukan untuk menguji jawabannya.",
     "evidence": [
-      { "paper": "2303.11366", "page": 5, "quote": "search-based question answering on HotPotQA" },
-      { "paper": "2303.11366", "page": 7, "quote": "capabilities on 100 HotPotQA questions" },
-      { "paper": "2303.11366", "page": 2, "quote": "reasoning questions in HotPotQA" },
-      { "paper": "2404.16130", "page": 18, "quote": "almost twice as many entity references" }
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "search-based question answering on HotPotQA"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "capabilities on 100 HotPotQA questions"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "reasoning questions in HotPotQA"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 18,
+        "quote": "almost twice as many entity references"
+      }
     ]
   },
   {
@@ -43,10 +83,26 @@
     "question": "Siapa yang menilai kualitas jawaban di paper RAG dan di paper GraphRAG, manusia atau LLM?",
     "answer": "Di paper RAG, manusia menilai pasangan hasil BART dan RAG untuk pembuatan soal Jeopardy (selain metrik otomatis). Di paper GraphRAG, LLM menjadi juri yang membandingkan dua jawaban.",
     "evidence": [
-      { "paper": "2005.11401", "page": 5, "quote": "We also perform two human evaluations" },
-      { "paper": "2005.11401", "page": 6, "quote": "human evaluation results" },
-      { "paper": "2404.16130", "page": 7, "quote": "using an LLM evaluator" },
-      { "paper": "2404.16130", "page": 2, "quote": "LLM-as-a-judge" }
+      {
+        "paper": "2005.11401",
+        "page": 5,
+        "quote": "We also perform two human evaluations"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 6,
+        "quote": "human evaluation results"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 7,
+        "quote": "using an LLM evaluator"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 2,
+        "quote": "LLM-as-a-judge"
+      }
     ]
   },
   {
@@ -55,7 +111,12 @@
     "language": "id",
     "question": "Bandingkan pass@1 Reflexion dan GPT-4 pada HumanEval Python dan MBPP Python. Di mana Reflexion kalah?",
     "answer": "HumanEval Python: Reflexion 91,0 dan GPT-4 80,1. MBPP Python: Reflexion 77,1 dan GPT-4 80,1. Reflexion kalah di MBPP Python.",
-    "evidence": [{ "page": 7, "quote": "80.1 (GPT-4) 77.1" }]
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "80.1 (GPT-4) 77.1"
+      }
+    ]
   },
   {
     "id": "multi-06",
@@ -64,8 +125,16 @@
     "question": "What hardware was used to train RAG, and what machine was used for the GraphRAG indexing?",
     "answer": "RAG was trained on eight NVIDIA V100 GPUs with 32GB each. GraphRAG indexing ran on a virtual machine with 16GB RAM and an Intel Xeon Platinum 8171M CPU, calling gpt-4-turbo through a public endpoint.",
     "evidence": [
-      { "paper": "2005.11401", "page": 17, "quote": "32GB NVIDIA V100 GPUs" },
-      { "paper": "2404.16130", "page": 9, "quote": "Platinum 8171M CPU" }
+      {
+        "paper": "2005.11401",
+        "page": 17,
+        "quote": "32GB NVIDIA V100 GPUs"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 9,
+        "quote": "Platinum 8171M CPU"
+      }
     ]
   },
   {
@@ -75,5 +144,243 @@
     "question": "Berapa skor Reflexion dan GraphRAG pada dataset FEVER?",
     "answer": "Tidak ada di paper. Hanya RAG yang diuji pada FEVER.",
     "evidence": []
+  },
+  {
+    "id": "multi-07",
+    "paper": null,
+    "language": "en",
+    "question": "How many documents does RAG-Token retrieve at test time for open-domain QA, and does retrieving more keep helping it?",
+    "answer": "It uses 15 documents. Retrieving more does not keep helping: performance peaks at 10 documents.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 17,
+        "quote": "15 retrieved documents for RAG-Token models.",
+        "fact": 1
+      },
+      {
+        "paper": "2005.11401",
+        "page": 8,
+        "quote": "performance peaks for RAG-Token at 10 retrieved documents",
+        "fact": 2
+      }
+    ]
+  },
+  {
+    "id": "multi-09",
+    "paper": null,
+    "language": "en",
+    "question": "How many experiences does the Reflexion programming agent keep in memory, and what do the authors say limits long-term memory?",
+    "answer": "It keeps at most 1 experience. Long-term memory is limited to a sliding window with a maximum capacity.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "max memory limit of 1 experience",
+        "fact": 1
+      },
+      {
+        "paper": "2303.11366",
+        "page": 9,
+        "quote": "limit long-term memory to a sliding window with maximum capacity",
+        "fact": 2
+      }
+    ]
+  },
+  {
+    "id": "multi-11",
+    "paper": null,
+    "language": "en",
+    "question": "How many documents does RAG-Sequence retrieve at test time for open-domain QA, and how many self-reflections does Reflexion keep in ALFWorld?",
+    "answer": "RAG-Sequence retrieves 50 documents. Reflexion keeps the last 3 self-reflections.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 17,
+        "quote": "we report test results using 50 retrieved documents"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "truncate the agent’s memory to the last 3 self-reflections"
+      }
+    ]
+  },
+  {
+    "id": "multi-13",
+    "paper": null,
+    "language": "en",
+    "question": "Which baselines are RAG and Reflexion compared with, for Jeopardy question generation and for writing code?",
+    "answer": "RAG is compared with a BART model, and Reflexion with GPT-4.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 5,
+        "quote": "As this is a new task, we train a BART model for comparison."
+      },
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "80.1 (GPT-4) 91.0"
+      }
+    ]
+  },
+  {
+    "id": "multi-15",
+    "paper": null,
+    "language": "en",
+    "question": "What text do RAG and GraphRAG each search in their experiments?",
+    "answer": "RAG searches a December 2018 Wikipedia dump. GraphRAG searches podcast transcripts and news articles.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 4,
+        "quote": "we use a single Wikipedia dump for our non-parametric knowledge source."
+      },
+      {
+        "paper": "2404.16130",
+        "page": 8,
+        "quote": "We selected two datasets in the one million token range"
+      }
+    ]
+  },
+  {
+    "id": "multi-17",
+    "paper": null,
+    "language": "en",
+    "question": "What software libraries were RAG and the community detection of GraphRAG built with?",
+    "answer": "RAG was trained with Fairseq (and later ported to HuggingFace Transformers). GraphRAG uses graspologic.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 17,
+        "quote": "We train all RAG models and BART baselines using Fairseq"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 9,
+        "quote": "We implemented Leiden community detection using the graspologic library"
+      }
+    ]
+  },
+  {
+    "id": "multi-19",
+    "paper": null,
+    "language": "id",
+    "question": "Metode mana yang menyimpan umpan balik verbal di memori agen, dan metode mana yang mengelompokkan graph dengan algoritma Leiden?",
+    "answer": "Reflexion menyimpan umpan balik verbal di memori. GraphRAG mengelompokkan graph dengan Leiden.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "amplified to natural language experience summaries which can be stored in long-term memory."
+      },
+      {
+        "paper": "2404.16130",
+        "page": 5,
+        "quote": "we use Leiden community detection (Traag et al., 2019) in a hierarchical manner"
+      }
+    ]
+  },
+  {
+    "id": "multi-21",
+    "paper": null,
+    "language": "id",
+    "question": "Di mana kode sumber Reflexion dan GraphRAG bisa diunduh?",
+    "answer": "Reflexion di github.com/noahshinn024/reflexion, GraphRAG di github.com/microsoft/graphrag.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 1,
+        "quote": "We release all code, demos, and datasets at https://github.com/noahshinn024/reflexion."
+      },
+      {
+        "paper": "2404.16130",
+        "page": 2,
+        "quote": "GraphRAG is available as open-source software at https://github.com/microsoft/graphrag."
+      }
+    ]
+  },
+  {
+    "id": "multi-23",
+    "paper": null,
+    "language": "en",
+    "question": "Does Reflexion help weak and strong models equally on HumanEval Python? Compare starchat-beta with GPT-4.",
+    "answer": "No. With starchat-beta pass@1 stays at 0.26, while with GPT-4 it rises from 80.1 to 91.0.",
+    "evidence": [
+      {
+        "paper": "2303.11366",
+        "page": 12,
+        "quote": "Baseline 0.26 0.00481 Reflexion 0.26",
+        "fact": 1
+      },
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "80.1 (GPT-4) 91.0",
+        "fact": 2
+      }
+    ]
+  },
+  {
+    "id": "multi-25",
+    "paper": null,
+    "language": "id",
+    "question": "Apa masalah RAG saat dipakai menulis cerita, dan apa kelemahan utama Reflexion menurut penulisnya?",
+    "answer": "Pencarian RAG kolaps dan selalu mengambil dokumen yang sama. Reflexion bergantung pada kemampuan LLM menilai dirinya sendiri dan tidak punya jaminan formal akan berhasil.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 19,
+        "quote": "the retrieval component would “collapse”"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 2,
+        "quote": "relying on the power of the LLM’s self-evaluation capabilities (or heuristics) and not having a formal guarantee for success"
+      }
+    ]
+  },
+  {
+    "id": "multi-27",
+    "paper": null,
+    "language": "id",
+    "question": "Seberapa besar indeks dokumen RAG: berapa vektor isinya dan berapa memori CPU yang dibutuhkan setelah dikompresi?",
+    "answer": "21 juta vektor (728 dimensi), dan 36GB memori CPU setelah dikompresi.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 19,
+        "quote": "21M 728 dimensional vectors",
+        "fact": 1
+      },
+      {
+        "paper": "2005.11401",
+        "page": 17,
+        "quote": "reducing the CPU memory requirement to 36GB",
+        "fact": 2
+      }
+    ]
+  },
+  {
+    "id": "multi-29",
+    "paper": null,
+    "language": "id",
+    "question": "Apakah pencarian yang dilatih selalu mengalahkan BM25 pada RAG, dan bagaimana akurasi FEVER-nya bergantung pada dokumen yang ditemukan?",
+    "answer": "Tidak selalu. BM25 paling baik di FEVER, sedangkan pencarian yang dilatih lebih baik di tugas lain. Dokumen teratas berasal dari artikel yang benar pada 71% kasus, dan artikel yang benar ada di 10 teratas pada 90% kasus.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 7,
+        "quote": "For FEVER, BM25 performs best",
+        "fact": 1
+      },
+      {
+        "paper": "2005.11401",
+        "page": 7,
+        "quote": "from a gold article in 71% of cases",
+        "fact": 2
+      }
+    ]
   }
 ]

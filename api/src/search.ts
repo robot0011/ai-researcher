@@ -1,6 +1,8 @@
 import { and, cosineDistance, eq, inArray, sql } from 'drizzle-orm'
 import { db } from './db'
+import { embed } from './embeddings'
 import { chunkUid } from './papers'
+import { rerank } from './rerank'
 import { chunks, libraries, papers } from './schema'
 
 export interface SearchScope {
@@ -12,6 +14,14 @@ interface Filter extends SearchScope {
   chunkUids?: string[]
 }
 
+const CANDIDATES = 50
+
+/** Vectors find many passages that may fit, and the reranker picks the few that do. */
+export async function findPassages(query: string, scope: SearchScope, limit = 5) {
+  const [vector] = (await embed([query])) as [number[]]
+  return { vector, matches: await rerank(query, await searchChunks(vector, scope, CANDIDATES), limit) }
+}
+
 export async function searchChunks(queryVector: number[], filter: Filter, limit = 5) {
   const distance = cosineDistance(chunks.embedding, queryVector)
   const rows = await db
@@ -20,6 +30,7 @@ export async function searchChunks(queryVector: number[], filter: Filter, limit 
       paperUid: papers.uid,
       title: papers.title,
       page: chunks.page,
+      section: chunks.section,
       text: chunks.text,
       score: sql<number>`1 - (${distance})`.mapWith(Number),
     })

@@ -129,7 +129,8 @@ if (import.meta.main) {
     baseUrl: setting('LANGFUSE_BASE_URL'),
   }
   const file = (name: string) => Bun.file(new URL(name, import.meta.url))
-  const questions: Question[] = [...(await file('dataset.json').json()), ...(await file('dataset-multi.json').json())]
+  const { loadQuestions } = await import('./questions')
+  const questions = await loadQuestions('dev')
   const rows: Judged[] = await file('results/judged.json').json()
   const grades = file('human-grades.json')
   const { env } = await import('../api/src/env')

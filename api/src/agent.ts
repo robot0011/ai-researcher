@@ -1,8 +1,9 @@
-import { type AIMessage, type BaseMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages'
+import { AIMessage, type BaseMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages'
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph'
 import type { z } from 'zod'
 import { LLMError } from './llm'
 
+// first search --> tools
 //            +-- wants tools --> tools --+-- under the limits --> agent
 // agent -----+                           +-- limit reached -----> answer --> end
 //            +-- has an answer --> end
@@ -12,6 +13,7 @@ export interface FoundSource {
   title: string
   text: string
   page?: number
+  section?: string | null
   url?: string
   paperUid?: string
   score?: number
@@ -54,6 +56,8 @@ export interface AgentOptions {
   tools: AgentTool[]
   callModel: CallModel
   limits: { rounds: number; cost: number }
+  /** Runs before the model is asked anything, and counts as a round. */
+  firstCall?: { name: string; args: Record<string, unknown> }
   signal?: AbortSignal
 }
 
@@ -79,14 +83,17 @@ const State = Annotation.Root({
   cost: Annotation<number>({ reducer: (a, b) => a + b, default: () => 0 }),
 })
 
-const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+export const escapeMarkup = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 
-function describeSource(s: NumberedSource): string {
+export function describeSource(s: NumberedSource): string {
   const place = s.page ? ` page="${s.page}"` : ' from="arXiv, not in the library"'
-  return `<source number="${s.number}" paper="${escape(s.title)}"${place}>\n${escape(s.text)}\n</source>`
+  return `<source number="${s.number}" paper="${escapeMarkup(s.title)}"${place}>\n${escapeMarkup(s.text)}\n</source>`
 }
 
-export async function* runAgent({ question, paperTitles, tools, callModel, limits, signal }: AgentOptions): AsyncGenerator<AgentEvent> {
+const describeCalls = (calls: NonNullable<AIMessage['tool_calls']>) =>
+  calls.map((c, i) => ({ id: c.id ?? String(i), tool: c.name, input: Object.values(c.args).join(', ').slice(0, 200) }))
+
+export async function* runAgent({ question, paperTitles, tools, callModel, limits, firstCall, signal }: AgentOptions): AsyncGenerator<AgentEvent> {
   const limitReached = (state: typeof State.State) =>
     state.rounds >= limits.rounds ? 'rounds' as const : state.cost >= limits.cost ? 'cost' as const : null
 
@@ -142,7 +149,7 @@ export async function* runAgent({ question, paperTitles, tools, callModel, limit
         outcome.error && `This tool call failed: ${outcome.error}`,
         ...fresh.map(describeSource),
         repeated.length > 0 && `Found again: ${repeated.map((n) => `[${n}]`).join(' ')}`,
-        'note' in outcome && outcome.note && escape(outcome.note),
+        'note' in outcome && outcome.note && escapeMarkup(outcome.note),
       ].filter(Boolean)
       messages.push(new ToolMessage({ tool_call_id: id, content: parts.join('\n\n') || 'Nothing found.' }))
       results.push({ id, found: outcome.sources.length, added: fresh.length, error: outcome.error })
@@ -150,20 +157,22 @@ export async function* runAgent({ question, paperTitles, tools, callModel, limit
     return { messages, sources: added, results, rounds: 1 }
   }
 
+  const first = firstCall && new AIMessage({ content: '', tool_calls: [{ id: 'first', ...firstCall }] })
   const graph = new StateGraph(State)
     .addNode('agent', agent)
     .addNode('tools', useTools)
     .addNode('answer', answer)
-    .addEdge(START, 'agent')
+    .addEdge(START, first ? 'tools' : 'agent')
     .addConditionalEdges('agent', (s) => ((s.messages.at(-1) as AIMessage).tool_calls?.length ? 'tools' : END), ['tools', END])
     .addConditionalEdges('tools', (s) => (limitReached(s) ? 'answer' : 'agent'), ['answer', 'agent'])
     .addEdge('answer', END)
     .compile()
 
-  const library = paperTitles.length > 0 ? paperTitles.map((t) => `- ${escape(t)}`).join('\n') : '(empty)'
+  const library = paperTitles.length > 0 ? paperTitles.map((t) => `- ${escapeMarkup(t)}`).join('\n') : '(empty)'
   const input = {
-    messages: [new SystemMessage(SYSTEM_PROMPT), new HumanMessage(`<library>\n${library}\n</library>\n\nQuestion: ${question}`)],
+    messages: [new SystemMessage(SYSTEM_PROMPT), new HumanMessage(`<library>\n${library}\n</library>\n\nQuestion: ${question}`), ...(first ? [first] : [])],
   }
+  if (first) yield { type: 'calls', calls: describeCalls(first.tool_calls ?? []) }
   let state: typeof State.State | undefined
   let stopped: 'rounds' | 'cost' | null = null
   // recursionLimit is a second safety net behind the round limit.
@@ -176,7 +185,7 @@ export async function* runAgent({ question, paperTitles, tools, callModel, limit
     const update = chunk as { agent?: { messages: AIMessage[] }; tools?: { results: ToolResult[] }; answer?: unknown }
     const calls = update.agent?.messages[0]?.tool_calls ?? []
     if (calls.length > 0) {
-      yield { type: 'calls', calls: calls.map((c, i) => ({ id: c.id ?? String(i), tool: c.name, input: Object.values(c.args).join(', ').slice(0, 200) })) }
+      yield { type: 'calls', calls: describeCalls(calls) }
     }
     if (update.tools) yield { type: 'results', results: update.tools.results }
     if (update.answer && state) stopped = limitReached(state)

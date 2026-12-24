@@ -1,24 +1,28 @@
-import { AgentStep, ChatMessage } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, PaperTask, SavedChat } from './types.ts'
 
 export interface ChatRequest {
   message: string
   library_uid: string
   paper_uid: string | null
+  chat_uid: string | null
+}
+
+export interface TaskRequest {
+  task: PaperTask
+  message: string
+  library_uid: string
+  paper_uids: string[]
+  chat_uid: string | null
 }
 
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
   | { type: 'error'; detail: string }
 
-async function post(path: string, body: ChatRequest, signal: AbortSignal): Promise<Response> {
-  const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  })
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(path, init)
   if (!res.ok) {
     const detail = (await res.json().catch(() => null))?.detail
     throw new Error(typeof detail === 'string' ? detail : `The server answered with status ${res.status}.`)
@@ -26,16 +30,32 @@ async function post(path: string, body: ChatRequest, signal: AbortSignal): Promi
   return res
 }
 
+const post = (path: string, body: ChatRequest | TaskRequest, signal: AbortSignal) =>
+  request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
+
+export const listChats = async (libraryUid: string): Promise<ChatSummary[]> =>
+  (await request(`/api/chats?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+
+export const readChat = async (chatUid: string): Promise<SavedChat> =>
+  (await request(`/api/chats/${encodeURIComponent(chatUid)}`)).json()
+
+export const deleteChat = async (chatUid: string): Promise<void> => {
+  await request(`/api/chats/${encodeURIComponent(chatUid)}`, { method: 'DELETE' })
+}
+
 export async function askQuick(body: ChatRequest, signal: AbortSignal): Promise<ChatMessage> {
   return (await post('/api/chat/message', body, signal)).json()
 }
 
-export async function askAgent(
-  body: ChatRequest,
-  signal: AbortSignal,
-  onSteps: (steps: AgentStep[]) => void,
-): Promise<ChatMessage> {
-  const res = await post('/api/chat/agent', body, signal)
+type OnSteps = (steps: AgentStep[]) => void
+
+export const askAgent = async (body: ChatRequest, signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/chat/agent', body, signal), onSteps)
+
+export const runTask = async (body: TaskRequest, signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/chat/task', body, signal), onSteps)
+
+async function readEvents(res: Response, onSteps: OnSteps): Promise<ChatMessage> {
   if (!res.body) throw new Error('The agent sent no response.')
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()

@@ -15,6 +15,20 @@
       "when": 1798039916587,
       "tag": "0001_paper_entities",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798066448450,
+      "tag": "0002_chunk_section",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798068467300,
+      "tag": "0003_chats",
+      "breakpoints": true
     }
   ]
 }

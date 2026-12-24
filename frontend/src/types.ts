@@ -51,8 +51,11 @@ export interface Citation {
   number: number
   chunk_uid: string
   paper_uid?: string
+  /** Missing in chats saved before titles were stored. */
+  title?: string
   text: string
   page_number?: number
+  section?: string | null
   score?: number
   url?: string
   via?: string[]
@@ -67,7 +70,9 @@ export interface AgentStep {
   error?: string
 }
 
-export type ChatMode = 'quick' | 'agent'
+export type PaperTask = 'compare' | 'gaps'
+
+export type ChatMode = 'quick' | 'agent' | PaperTask
 
 export interface ChatMessage {
   id?: number
@@ -78,5 +83,20 @@ export interface ChatMessage {
   steps?: AgentStep[]
   cost?: number
   stopped?: 'rounds' | 'cost' | null
+  /** The saved chat this answer belongs to. Only on a fresh answer. */
+  chat_uid?: string | null
   created_at: string
+}
+
+export interface ChatSummary {
+  chat_uid: string
+  title: string
+  updated_at: string
+}
+
+export interface SavedChat {
+  chat_uid: string
+  library_uid: string
+  title: string
+  messages: ChatMessage[]
 }

@@ -4,7 +4,7 @@ export interface Question {
   language: string
   question: string
   answer: string
-  evidence: { paper?: string; page: number; quote: string }[]
+  evidence: { paper?: string; page: number; quote: string; fact?: number }[]
 }
 
 export interface Chunk {
@@ -27,15 +27,25 @@ const normalize = (text: string) =>
 
 export const containsQuote = (text: string, quote: string) => normalize(text).includes(normalize(quote))
 
+/** The facts an answer needs. Quotes from one paper show the same fact unless they are numbered. */
+export const factsOf = (question: Question) =>
+  [...Map.groupBy(question.evidence, (e) => `${e.paper ?? question.paper} ${e.fact ?? ''}`).values()]
+
+export const holds = (question: Question, chunk: Chunk, evidence: Question['evidence'][number]) =>
+  chunk.paper === (evidence.paper ?? question.paper) && containsQuote(chunk.text, evidence.quote)
+
+/** The rank is the place in the results where the last fact the question needs turns up. */
 export function scoreQuestion(question: Question, chunks: Chunk[], k: number): Row {
-  for (const [index, chunk] of chunks.slice(0, k).entries()) {
-    if (chunk.paper !== question.paper) continue
-    const found = question.evidence.filter((e) => containsQuote(chunk.text, e.quote))
-    if (found.length === 0) continue
-    const evidencePage = found.find((e) => e.page === chunk.page)?.page ?? found[0]?.page ?? null
-    return { id: question.id, rank: index + 1, citedPage: chunk.page, evidencePage }
-  }
-  return { id: question.id, rank: null, citedPage: null, evidencePage: null }
+  const places = factsOf(question).map((fact) => {
+    const index = chunks.slice(0, k).findIndex((chunk) => fact.some((e) => holds(question, chunk, e)))
+    return { fact, index }
+  })
+  const last = places.reduce((a, b) => (b.index > a.index ? b : a))
+  const chunk = chunks[last.index]
+  if (!chunk || places.some((p) => p.index < 0)) return { id: question.id, rank: null, citedPage: null, evidencePage: null }
+  const found = last.fact.filter((e) => holds(question, chunk, e))
+  const evidencePage = found.find((e) => e.page === chunk.page)?.page ?? found[0]?.page ?? null
+  return { id: question.id, rank: last.index + 1, citedPage: chunk.page, evidencePage }
 }
 
 export function summarize(questions: Question[], results: Results, k = 5) {
@@ -58,18 +68,20 @@ export function summarize(questions: Question[], results: Results, k = 5) {
 if (import.meta.main) {
   const files = process.argv.slice(2)
   if (files.length === 0) throw new Error('Usage: bun eval/score.ts <results.json> [more results]')
-  const questions: Question[] = await Bun.file(new URL('dataset.json', import.meta.url)).json()
+  const { loadQuestions, questionSet } = await import('./questions')
+  const questions = await loadQuestions()
+  const groups = { 'one fact': (q: Question) => factsOf(q).length === 1, 'several facts': (q: Question) => factsOf(q).length > 1 }
   for (const file of files) {
     const runs: Record<string, Results> = await Bun.file(file).json()
     for (const [name, results] of Object.entries(runs)) {
-      const s = summarize(questions, results)
-      console.log(
-        `${name}: source in top 5 ${s.found}/${s.questions}, ranked first ${s.foundFirst}/${s.questions}, ` +
-          `exact page ${s.exactPage}/${s.found}, MRR ${s.meanReciprocalRank.toFixed(2)}`,
-      )
-      for (const r of s.rows) {
-        if (r.rank === null) console.log(`  ${r.id}: source not found`)
-        else if (r.citedPage !== r.evidencePage) console.log(`  ${r.id}: cites p.${r.citedPage}, text is on p.${r.evidencePage}`)
+      for (const [group, belongs] of Object.entries(groups)) {
+        const chosen = questions.filter(belongs)
+        const at = [5, 10, 20].map((k) => `top ${k} ${summarize(chosen, results, k).found}`).join(', ')
+        const s = summarize(chosen, results)
+        console.log(`${name}, ${group} (${s.questions} questions): everything found in ${at}. First ${s.foundFirst}, MRR ${s.meanReciprocalRank.toFixed(2)}, exact page ${s.exactPage}/${s.found}`)
+        const missing = s.rows.filter((r) => r.rank === null).map((r) => r.id)
+        // Which final questions fail stays hidden, so nobody tunes for them.
+        if (missing.length > 0 && questionSet !== 'final') console.log(`  not complete in top 5: ${missing.join(', ')}`)
       }
     }
   }

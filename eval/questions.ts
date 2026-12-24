@@ -1,0 +1,23 @@
+import type { Question } from './score'
+
+// "library" is for trying ideas: 50 questions written from random passages of all 20 papers.
+// "dev" is the older set, about three papers. "final" is only for the last measurement,
+// because choosing ideas by it would make its score too high.
+const FILES = {
+  library: ['dataset-library.json'],
+  dev: ['dataset.json', 'dataset-multi.json'],
+  final: ['dataset-final.json'],
+}
+
+export type QuestionSet = keyof typeof FILES
+
+const name = process.env.EVAL_SET || 'library'
+if (!(name in FILES)) throw new Error(`EVAL_SET must be library, dev or final, not ${name}`)
+export const questionSet = name as QuestionSet
+
+export async function loadQuestions(set: QuestionSet = questionSet): Promise<Question[]> {
+  const files = await Promise.all(FILES[set].map((file) => Bun.file(new URL(file, import.meta.url)).json()))
+  return files.flat()
+}
+
+export const resultFile = (file: string) => Bun.file(new URL(`results/${questionSet === 'dev' ? '' : `${questionSet}-`}${file}`, import.meta.url))

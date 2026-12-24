@@ -30,7 +30,7 @@ while (!(await ready())) {
   await Bun.sleep(1000)
 }
 
-children.push(run(['bun', '--watch', 'api/src/index.ts']))
-children.push(run(['bun', 'run', 'dev'], { cwd: `${root}/frontend`, env: { ...process.env, API_TARGET: `http://127.0.0.1:${env.port}` } }))
+children.push(run([process.execPath, '--watch', 'api/src/index.ts']))
+children.push(run([process.execPath, 'run', 'dev'], { cwd: `${root}/frontend`, env: { ...process.env, API_TARGET: `http://127.0.0.1:${env.port}` } }))
 await Promise.race(children.map((child) => child.exited))
 stop()

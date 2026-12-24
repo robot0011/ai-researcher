@@ -57,6 +57,20 @@ test('a model that never stops searching is made to answer after the round limit
   expect([answer.stopped, answer.content]).toEqual(['rounds', 'Final answer [1].'])
 })
 
+test('the first search runs before the model is asked, and counts as a round', async () => {
+  const queries: string[] = []
+  const { callModel, seen } = script(ask('own words'))
+  const { answer, events } = await collect({
+    callModel, limits: { rounds: 2, cost: 1 }, firstCall: { name: 'search', args: { query: 'Q?' } },
+    tools: [search(async ({ query }) => { queries.push(query); return { sources: [source(query)] } })],
+  })
+  expect(queries).toEqual(['Q?', 'own words'])
+  expect(lastText(seen[0]!.messages)).toContain('text of Q?')
+  expect(events[0]).toMatchObject({ type: 'calls', calls: [{ tool: 'search', input: 'Q?' }] })
+  expect(events.map((e) => e.type)).toEqual(['calls', 'results', 'calls', 'results', 'answer'])
+  expect(answer.stopped).toBe('rounds')
+})
+
 test('stops searching once the cost limit is passed', async () => {
   const { callModel, seen } = script(ask('again'))
   const { answer } = await collect({ callModel, limits: { rounds: 10, cost: 0.0015 }, tools: [search(async () => ({ sources: [source('s')] }))] })

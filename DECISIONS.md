@@ -120,3 +120,62 @@ This document records the key architectural decisions made during the design and
 - **Consequences**:
   * *Pros*: Both modes have the same kind of trace, with real costs. A failed delivery is printed and does not break an answer.
   * *Cons*: Debugging a bad answer needs the paper open next to the trace. New model calls have to be recorded by hand. The model's hidden reasoning is not recorded, because it quotes passages.
+
+---
+
+## ADR-012: pdf.js to Mark the Cited Passage
+
+- **Status**: Accepted (December 2026)
+- **Context**: A page number still leaves the reader searching a whole page. The browser's own PDF viewer opens a page but cannot be told to mark text in it.
+- **Decision**: Draw the page with **pdf.js** and mark the passage the model read, not one sentence, because the model cites passages. The match ignores whitespace and must otherwise be exact. If it fails, the page still opens and the viewer says that nothing was marked.
+- **Consequences**:
+  * *Pros*: All passages of the three sample papers (276, now 288) are found, and the marked text equals the passage each time. The API also reads PDFs with pdf.js, which is why the texts agree.
+  * *Cons*: The viewer adds about 1.7 MB, loaded when the first source is opened. Printing needs the browser's viewer in a new tab. Other papers have not been measured.
+
+---
+
+## ADR-013: Passages Follow Sections, and Embeddings Include the Title
+
+- **Status**: Accepted (December 2026)
+- **Context**: Cutting every 150 words mixed sections in 98 of 276 passages. Marking them in the PDF made it visible: a question about the method also marked the names of the authors.
+- **Decision**: Find headings by font and numbering, cut at headings and sentence ends, and store the section of each passage. Embed the paper title and section together with the text. A paper without known headings is still cut at sentences.
+- **Consequences**:
+  * *Pros*: A marked passage belongs to one section, and the source shows its name. The right source ranks first for 11 of 15 questions instead of 8.
+  * *Cons*: The better ranking comes mostly from the title, not from the sections: with only the section name, one source was lost. The variant was chosen on the same small set of questions. Headings were checked on three arXiv papers that share one font family. Text under a heading that is not recognised keeps the name of the section before it.
+
+---
+
+## ADR-014: The Agent Starts With the User's Own Question
+
+- **Status**: Accepted (December 2026)
+- **Context**: On questions about one fact, the agent answered 76 of 96 correctly and the single search of quick mode 89. The agent turned the question into keywords and never searched for the question itself.
+- **Decision**: Code, not the model, runs `search_papers` with the question before the model is asked anything. It is shown as a step and counts as a round. The model then searches with its own words if it needs more.
+- **Consequences**:
+  * *Pros*: 92 of 96 on those questions, and 151 of 177 on all trial questions instead of 138. An answer costs about half as much, because the model often needs no second search.
+  * *Cons*: No gain on questions that need several facts (32 of 54, before 35). The model stops earlier there. One of the three rounds is always used. The library is searched even when the question is about arXiv only.
+
+---
+
+## ADR-015: Rerank Fifty Passages Down to Five
+
+- **Status**: Accepted (December 2026)
+- **Context**: With 20 papers, the passage that answers a question was often found by the vectors but ranked below the five that the model reads.
+- **Decision**: Take 50 passages by vector distance and let a reranking model (`cohere/rerank-5-fast` on OpenRouter) choose five. It reads the question together with the title, section and text of each passage. A failure is shown as an error and does not fall back to the old order.
+- **Consequences**:
+  * *Pros*: The passage with the answer is among the five for 29 of 30 questions about one fact, before 21. The agent answers 48 of 50 correctly, before 44, and cites the expected passage 40 of 44 times, before 26.
+  * *Cons*: About one second and $0.00024 more for every search, and one more outside service that can fail. This cost does not count towards the agent's cost limit. The exam is now too easy to measure further gains.
+
+---
+
+## ADR-016: Paper Tasks Are a Fixed Pipeline, Not an Agent
+
+- **Status**: Accepted (December 2026)
+- **Context**: Comparing papers and finding research gaps need every chosen paper to be read. The research agent decides for itself what to look up, so it can skip a paper.
+- **Decision**: Read each paper in its own model call, a few at a time, and combine the notes in one last call (`api/src/paper-tasks.ts`). The models only return notes with passage numbers. Code writes the table, the lists and the citations, and drops a note without a real source.
+- **Consequences**:
+  * *Pros*: Every chosen paper is read. A citation cannot point to a passage that was not read. The number of model calls is known before the start.
+  * *Cons*: The steps are fixed, so a new kind of task needs new code. A reader sees about twenty passages, not the whole paper, so "Not found" means not found in those.
+- **Learned from trials with the real model**:
+  * Readers that chose the language themselves wrote one column in Chinese. The language is now decided once.
+  * Asked to write in Indonesian, the model also translated the names of the kinds of notes, and those notes were dropped silently. Kinds are now numbers, and a reply without one usable note is an error.
+  * Introductions describe what earlier work lacked, which was reported as an open gap. The gap task no longer reads them on purpose.

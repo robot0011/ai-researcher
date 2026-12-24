@@ -1,14 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { AgentStep, ChatMessage, ChatMode, Citation, Paper } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
+import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
-import { Send, Bot, User, Sparkles, Network, Quote, X, Loader2, Globe, Square } from 'lucide-react'
+import { PaperPicker } from './PaperPicker.tsx'
+import { SourceList } from './SourceList.tsx'
+import { TASKS, isTask, taskProblem } from '../tasks.ts'
+import { Send, Bot, User, Sparkles, Network, X, Loader2, Square } from 'lucide-react'
 
 interface ResearchChatProps {
   messages: ChatMessage[]
   activeLibraryName: string
   selectedPaper: Paper | null
-  indexedCount: number
+  indexedPapers: Paper[]
+  pickedPapers: string[]
+  onPickPapers: (uids: string[]) => void
   onClearPaperFilter: () => void
   onSendMessage: (text: string) => void
   isLoading: boolean
@@ -16,18 +22,27 @@ interface ResearchChatProps {
   onModeChange: (mode: ChatMode) => void
   liveSteps: AgentStep[]
   onStop: () => void
+  graphShownFor: number | null
+  onShowGraph: (messageIndex: number) => void
+  paperTitle: (source: Citation) => string
+  openSource: Citation | null
+  onOpenSource: (source: Citation) => void
 }
 
 const MODES: { id: ChatMode; label: string; hint: string }[] = [
   { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers, the graph and arXiv. Slower.' },
   { id: 'quick', label: 'Quick', hint: 'One search in your papers, then an answer.' },
+  { id: 'compare', label: 'Compare', hint: 'Reads two to five papers and puts them side by side in a table.' },
+  { id: 'gaps', label: 'Gaps', hint: 'Collects what the papers admit is missing, and suggests what to study next.' },
 ]
 
 export const ResearchChat: React.FC<ResearchChatProps> = ({
   messages,
   activeLibraryName,
   selectedPaper,
-  indexedCount,
+  indexedPapers,
+  pickedPapers,
+  onPickPapers,
   onClearPaperFilter,
   onSendMessage,
   isLoading,
@@ -35,9 +50,16 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onModeChange,
   liveSteps,
   onStop,
+  graphShownFor,
+  onShowGraph,
+  paperTitle,
+  openSource,
+  onOpenSource,
 }) => {
   const [input, setInput] = useState('')
-  const [openCitations, setOpenCitations] = useState<Record<string, Citation | null>>({})
+  const indexedCount = indexedPapers.length
+  const task = isTask(mode) ? mode : null
+  const canSend = task ? taskProblem(task, pickedPapers.length) === null : input.trim() !== ''
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
   const scrollKey = `${messages.length}-${isLoading}-${liveSteps.length}`
@@ -49,17 +71,9 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!input.trim() || isLoading) return
-    onSendMessage(input.trim())
+    if (!canSend || isLoading) return
+    onSendMessage(input.trim() || (task ? TASKS[task].request : ''))
     setInput('')
-  }
-
-  const toggleCitation = (msgKey: string, citation: Citation) => {
-    setOpenCitations((prev) => {
-      const current = prev[msgKey]
-      const isSame = current?.chunk_uid === citation.chunk_uid
-      return { ...prev, [msgKey]: isSame ? null : citation }
-    })
   }
 
   const samplePrompts = [
@@ -159,15 +173,17 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
               <Sparkles style={{ width: 20, height: 20, color: '#a5b4fc' }} />
             </div>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
-              {indexedCount > 0 ? 'Ask anything about your papers' : 'Start by uploading a paper'}
+              {task && indexedCount > 0 ? TASKS[task].title : indexedCount > 0 ? 'Ask anything about your papers' : 'Start by uploading a paper'}
             </h3>
             <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', maxWidth: '420px', marginBottom: '20px' }}>
-              {indexedCount > 0
+              {task && indexedCount > 0
+                ? TASKS[task].intro
+                : indexedCount > 0
                 ? 'Answers combine knowledge graph traversal and vector retrieval with verifiable page citations.'
                 : 'Drop a research PDF in the Papers panel on the left. Once indexed, you can ask questions here.'}
             </p>
 
-            {indexedCount > 0 && (
+            {indexedCount > 0 && !task && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '440px' }}>
                 {samplePrompts.map((prompt) => (
                   <button
@@ -193,7 +209,6 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         ) : (
           messages.map((m, idx) => {
             const msgKey = String(m.id ?? `${m.role}-${m.created_at}-${idx}`)
-            const expandedCitation = openCitations[msgKey] || null
             const isUser = m.role === 'user'
 
             return (
@@ -247,106 +262,30 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     </details>
                   )}
                   {isUser ? (
-                    <div style={{ fontSize: '0.875rem', color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
+                    <div style={{ fontSize: '1rem', color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
                       {m.content}
                     </div>
                   ) : (
-                    <MarkdownText content={m.content} />
-                  )}
-
-                  {!isUser && m.subgraph && m.subgraph.nodes && m.subgraph.nodes.length > 0 && (
-                    <div
-                      style={{
-                        marginTop: '12px',
-                        paddingTop: '10px',
-                        borderTop: '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontSize: '0.75rem',
-                        color: 'var(--text-muted)',
-                      }}
-                    >
-                      <Network style={{ width: 13, height: 13, color: '#818cf8' }} />
-                      <span>{m.subgraph.nodes.length} graph entities referenced</span>
-                    </div>
+                    <CitationContext.Provider value={{ citations: m.citations ?? [], paperTitle, onOpenSource }}>
+                      <MarkdownText content={m.content} />
+                    </CitationContext.Provider>
                   )}
 
                   {!isUser && m.citations && m.citations.length > 0 && (
-                    <div
-                      style={{
-                        marginTop: m.subgraph?.nodes?.length ? '8px' : '12px',
-                        paddingTop: m.subgraph?.nodes?.length ? '0px' : '10px',
-                        borderTop: m.subgraph?.nodes?.length ? 'none' : '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginRight: '2px' }}>
-                          Sources:
-                        </span>
-                        {m.citations.map((c, cIdx) => {
-                          const isOpen = expandedCitation?.chunk_uid === c.chunk_uid
-                          return (
-                            <button
-                              type="button"
-                              key={c.chunk_uid || `${msgKey}-cit-${cIdx}`}
-                              onClick={() => toggleCitation(msgKey, c)}
-                              className={`pill ${isOpen ? 'pill-emerald' : ''}`}
-                              style={{ cursor: 'pointer' }}
-                              title={c.via ? `Found through the graph: ${c.via.join(', ')}` : undefined}
-                            >
-                              <span>[{c.number}]</span>
-                              {c.url ? (
-                                <Globe style={{ width: 10, height: 10 }} />
-                              ) : c.via ? (
-                                <Network style={{ width: 10, height: 10 }} />
-                              ) : (
-                                <Quote style={{ width: 10, height: 10 }} />
-                              )}
-                              <span>{c.url ? 'arXiv' : `p.${c.page_number}`}</span>
-                              {c.score !== undefined && (
-                                <span style={{ color: 'var(--text-dim)' }}>{c.score.toFixed(2)}</span>
-                              )}
-                            </button>
-                          )
-                        })}
-                      </div>
-
-                      {expandedCitation && (
-                        <div
-                          style={{
-                            marginTop: '10px',
-                            padding: '10px 12px',
-                            background: 'rgba(0, 0, 0, 0.28)',
-                            border: '1px solid rgba(52, 211, 153, 0.25)',
-                            borderRadius: '8px',
-                            fontSize: '0.78rem',
-                            color: 'var(--text-secondary)',
-                          }}
+                    <div className="sources">
+                      <span style={{ fontSize: '0.8125rem', color: 'var(--text-dim)' }}>Sources</span>
+                      {m.subgraph && m.subgraph.nodes.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onShowGraph(idx)}
+                          aria-pressed={graphShownFor === idx}
+                          className={`pill ${graphShownFor === idx ? 'pill-indigo' : ''}`}
+                          style={{ cursor: 'pointer', marginLeft: 'auto' }}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                            <span style={{ fontWeight: 600, color: 'var(--accent-emerald)' }}>
-                              {expandedCitation.url ? (
-                                <a href={expandedCitation.url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
-                                  Open on arXiv
-                                </a>
-                              ) : (
-                                `Page ${expandedCitation.page_number} Excerpt`
-                              )}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => toggleCitation(msgKey, expandedCitation)}
-                              style={{ background: 'none', border: 'none', color: 'var(--text-dim)', cursor: 'pointer' }}
-                            >
-                              <X style={{ width: 12, height: 12 }} />
-                            </button>
-                          </div>
-                          <p style={{ lineHeight: 1.55, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
-                            "{expandedCitation.text}"
-                          </p>
-                        </div>
+                          <Network style={{ width: 11, height: 11 }} /> Graph
+                        </button>
                       )}
+                      <SourceList content={m.content} citations={m.citations} paperTitle={paperTitle} openSource={openSource} onOpenSource={onOpenSource} />
                     </div>
                   )}
                 </div>
@@ -376,7 +315,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
               <AgentSteps steps={liveSteps} />
             ) : (
               <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-                {mode === 'agent' ? 'Planning the search...' : 'Searching and writing the answer...'}
+                {task ? 'Reading the papers...' : mode === 'agent' ? 'Planning the search...' : 'Searching and writing the answer...'}
               </span>
             )}
           </div>
@@ -402,6 +341,10 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         ))}
       </div>
 
+      {task && indexedCount > 0 && (
+        <PaperPicker task={task} papers={indexedPapers} picked={pickedPapers} onChange={onPickPapers} disabled={isLoading} />
+      )}
+
       <form
         onSubmit={handleSubmit}
         style={{
@@ -418,7 +361,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
           onChange={(e) => setInput(e.target.value)}
           placeholder={
             indexedCount > 0
-              ? 'Ask a question about your papers...'
+              ? (task ? TASKS[task].placeholder : 'Ask a question about your papers...')
               : 'Upload a PDF first to ask questions...'
           }
           disabled={isLoading}
@@ -432,10 +375,10 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         ) : (
           <button
             type="submit"
-            disabled={!input.trim()}
+            disabled={!canSend}
             className="btn-primary"
             style={{ padding: '9px 14px' }}
-            title="Send question"
+            title={task ? 'Start' : 'Send question'}
           >
             <Send style={{ width: 15, height: 15 }} />
           </button>

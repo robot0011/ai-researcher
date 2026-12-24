@@ -1,0 +1,29 @@
+import type { ChatMode, PaperTask } from './types.ts'
+
+interface TaskInfo {
+  /** The same limits as in `api/src/paper-tasks.ts`, which has the last word. */
+  min: number
+  max: number
+  /** Sent when the user types nothing. */
+  request: string
+  placeholder: string
+  title: string
+  intro: string
+}
+
+export const TASKS: Record<PaperTask, TaskInfo> = {
+  compare: { min: 2, max: 5, request: 'Compare these papers', placeholder: 'What should the comparison focus on? (optional)',
+    title: 'Compare papers side by side', intro: 'Pick two to five papers below. You get one table, and every cell shows where it comes from.' },
+  gaps: { min: 1, max: 20, request: 'Find research gaps in these papers', placeholder: 'Which topic should the gaps be about? (optional)',
+    title: 'Find what is still missing', intro: 'Pick the papers to read. You get the gaps their authors admit, and ideas for what to study next.' },
+}
+
+export const isTask = (mode: ChatMode): mode is PaperTask => mode in TASKS
+
+/** What keeps the task from starting, or null. */
+export function taskProblem(task: PaperTask, count: number): string | null {
+  const { min, max } = TASKS[task]
+  if (count < min) return `Pick at least ${min} paper${min === 1 ? '' : 's'}`
+  if (count > max) return `Pick at most ${max} papers (${count} picked)`
+  return null
+}

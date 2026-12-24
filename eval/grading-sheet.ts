@@ -1,12 +1,12 @@
 // Makes a page where a person grades some answers without seeing the mode or the judge's verdict.
 import type { Judged } from './judge'
-import type { Question } from './score'
+import { loadQuestions, resultFile } from './questions'
 
 const WANTED: Record<string, number> = { wrong: 4, partial: 3, correct: 5 }
 
 const file = (name: string) => Bun.file(new URL(name, import.meta.url))
-const questions: Question[] = [...(await file('dataset.json').json()), ...(await file('dataset-multi.json').json())]
-const rows: Judged[] = await file('results/judged.json').json()
+const questions = await loadQuestions()
+const rows: Judged[] = await resultFile('judged.json').json()
 
 // A fixed shuffle: the same answers always give the same sheet.
 const shuffled = rows.toSorted((a, b) => (Bun.hash(a.key) < Bun.hash(b.key) ? -1 : 1))

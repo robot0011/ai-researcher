@@ -17,8 +17,18 @@ export const usageDetails = (usage: Usage | undefined) => ({
   ...(usage?.cost !== undefined && { costDetails: { total: usage.cost } }),
 })
 
+export const generateText = async (name: string, system: string, user: string, options: GenerateOptions = {}): Promise<string> =>
+  (await generate(name, system, user, options)).text
+
+interface GenerateOptions {
+  json?: boolean
+  /** Lets the model reason a little before it writes JSON. Without a cap it once reasoned for two minutes and wrote nothing. */
+  think?: boolean
+  signal?: AbortSignal
+}
+
 /** With `json`, the prompt is raw paper text and the reply is taken from it, so the trace records only their size. */
-export function generateText(name: string, system: string, user: string, options: { json?: boolean } = {}): Promise<string> {
+export function generate(name: string, system: string, user: string, options: GenerateOptions = {}): Promise<{ text: string; cost: number }> {
   return startActiveObservation(name, async (generation) => {
     const userText = options.json ? `[${user.length} characters of paper text, not sent]` : user
     generation.update({
@@ -28,11 +38,11 @@ export function generateText(name: string, system: string, user: string, options
     const { text, usage } = await requestText(system, user, options)
     const content = options.json ? `[${text.length} characters of findings, not sent]` : text
     generation.update({ output: { role: 'assistant', content }, ...usageDetails(usage) })
-    return text
+    return { text, cost: usage?.cost ?? 0 }
   }, { asType: 'generation' })
 }
 
-async function requestText(system: string, user: string, options: { json?: boolean }) {
+async function requestText(system: string, user: string, options: GenerateOptions) {
   const response = await fetch(`${env.openRouterUrl}/chat/completions`, {
     method: 'POST',
     headers: { authorization: `Bearer ${env.openRouterKey}`, 'content-type': 'application/json' },
@@ -40,9 +50,9 @@ async function requestText(system: string, user: string, options: { json?: boole
       model: env.chatModel,
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
-      ...(options.json && { response_format: { type: 'json_object' }, reasoning: { enabled: false } }),
+      ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
     }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(options.signal ? [options.signal] : [])]),
   })
   const body = (await response.json().catch(() => null)) as {
     choices?: { message?: { content?: string | null } }[]

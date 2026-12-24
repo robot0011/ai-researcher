@@ -1,10 +1,12 @@
 import React from 'react'
 import { AgentStep } from '../types.ts'
-import { BookOpen, Globe, Loader2, Network, TriangleAlert, Wrench } from 'lucide-react'
+import { BookOpen, Combine, FileText, Globe, Loader2, Network, TriangleAlert, Wrench } from 'lucide-react'
 
-const TOOLS: Record<string, { label: string; icon: typeof Wrench }> = {
+const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string }> = {
   search_papers: { label: 'Searched papers', icon: BookOpen },
   explore_graph: { label: 'Explored graph', icon: Network },
+  read_paper: { label: 'Read', icon: FileText, unit: 'notes' },
+  combine_notes: { label: 'Combined', icon: Combine, unit: 'points' },
   search_arxiv: { label: 'Searched arXiv', icon: Globe },
 }
 
@@ -12,6 +14,8 @@ function describeResult(step: AgentStep): string {
   if (step.error) return step.error
   if (step.found === undefined) return 'working...'
   if (step.found === 0) return 'nothing found'
+  const unit = TOOLS[step.tool]?.unit
+  if (unit) return `${step.found} ${step.found === 1 ? unit.slice(0, -1) : unit}`
   return `${step.found} found${step.added === step.found ? '' : `, ${step.added} new`}`
 }
 

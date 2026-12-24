@@ -233,5 +233,270 @@
     "question": "What accuracy does RAG reach on medical diagnosis from X-ray images?",
     "answer": "Not in the papers.",
     "evidence": []
+  },
+  {
+    "id": "rag-06",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Metode pencarian apa yang digunakan oleh RAG untuk menemukan dokumen top-K dengan cepat?",
+    "answer": "RAG menggunakan Maximum Inner Product Search (MIPS) yang diselesaikan secara sub-linear, dengan bantuan FAISS dan aproksimasi Hierarchical Navigable Small World.",
+    "evidence": [
+      {
+        "page": 2,
+        "quote": "Maximum Inner Product Search (MIPS) to find the top-K documents"
+      },
+      {
+        "page": 4,
+        "quote": "Hierarchical Navigable Small World approximation for fast retrieval"
+      }
+    ]
+  },
+  {
+    "id": "rag-08",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Berapa nilai Exact Match (EM) tertinggi yang dicapai oleh varian RAG pada pengujian dataset Natural Questions (NQ)?",
+    "answer": "Skor Exact Match tertinggi pada dataset NQ dicapai oleh RAG-Sequence dengan nilai 44,5.",
+    "evidence": [
+      {
+        "page": 6,
+        "quote": "RAG-Seq. 44.5"
+      }
+    ]
+  },
+  {
+    "id": "rag-10",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Masalah apa yang muncul saat RAG dicoba untuk menulis cerita?",
+    "answer": "Komponen pencariannya kolaps: selalu mengambil dokumen yang sama, apa pun masukannya.",
+    "evidence": [
+      {
+        "page": 19,
+        "quote": "retrieval component would “collapse” and learn to retrieve the same documents"
+      }
+    ]
+  },
+  {
+    "id": "rag-12",
+    "paper": "2005.11401",
+    "language": "en",
+    "question": "In the Jeopardy Question Generation task, what metric was used to evaluate the model's generation quality quantitatively?",
+    "answer": "The models were evaluated using the SQuAD-tuned Q-BLEU-1 metric.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "evaluate using the SQuAD-tuned Q-BLEU-1 metric"
+      }
+    ]
+  },
+  {
+    "id": "rag-14",
+    "paper": "2005.11401",
+    "language": "en",
+    "question": "How much CPU memory does the compressed RAG document index need?",
+    "answer": "36GB.",
+    "evidence": [
+      {
+        "page": 17,
+        "quote": "reducing the CPU memory requirement to 36GB."
+      }
+    ]
+  },
+  {
+    "id": "rag-16",
+    "paper": "2005.11401",
+    "language": "en",
+    "question": "Did adding a null document help RAG?",
+    "answer": "No, it did not improve performance.",
+    "evidence": [
+      {
+        "page": 18,
+        "quote": "We did not find that these improved performance"
+      }
+    ]
+  },
+  {
+    "id": "ref-07",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "What is the maximum number of unit tests sampled to produce a test suite in the Reflexion programming agent setup?",
+    "answer": "The maximum number of unit tests sampled to construct a test suite is 6.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "a maximum of 6 unit tests"
+      }
+    ]
+  },
+  {
+    "id": "ref-09",
+    "paper": "2303.11366",
+    "language": "id",
+    "question": "Kapan agen Reflexion di ALFWorld memutuskan untuk melakukan refleksi diri menurut aturan heuristiknya?",
+    "answer": "Saat agen melakukan tindakan yang sama dan mendapat respons yang sama lebih dari 3 kali, atau saat jumlah tindakannya lebih dari 30.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "same action and receives the same response for more than 3 cycles, or if the number of actions taken in the current environment exceeds 30"
+      }
+    ]
+  },
+  {
+    "id": "ref-11",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "Which problems are in LeetcodeHardGym, and why were they chosen by release date?",
+    "answer": "40 hard-rated Leetcode questions released after October 8, 2022, which is the pre-training cutoff date of GPT-4.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "pre-training cutoff date of GPT-4 [18]"
+      }
+    ]
+  },
+  {
+    "id": "ref-13",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "Does Reflexion help the starchat-beta model on HumanEval Python?",
+    "answer": "No. Pass@1 stays at 0.26, the same as the baseline.",
+    "evidence": [
+      {
+        "page": 12,
+        "quote": "Reflexion 0.26"
+      }
+    ]
+  },
+  {
+    "id": "ref-15",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "How much does self-reflection add over episodic memory alone in the Reflexion ablation on HotPotQA?",
+    "answer": "An 8% absolute boost.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "8% absolute boost over the episodic memory learning advantage"
+      }
+    ]
+  },
+  {
+    "id": "grg-06",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Pustaka perangkat lunak apa yang digunakan oleh GraphRAG untuk menjalankan deteksi komunitas Leiden?",
+    "answer": "GraphRAG mengimplementasikan deteksi komunitas Leiden dengan menggunakan pustaka graspologic.",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "using the graspologic library"
+      }
+    ]
+  },
+  {
+    "id": "grg-08",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Alat apa yang dipakai evaluasi GraphRAG untuk mengambil klaim faktual dari jawaban?",
+    "answer": "Claimify, metode berbasis LLM.",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "we used Claimify (Metropolitansky and Larson, 2025)"
+      }
+    ]
+  },
+  {
+    "id": "grg-10",
+    "paper": "2404.16130",
+    "language": "id",
+    "question": "Berapa jumlah simpul (nodes) dan sisi (edges) yang dihasilkan dari pembuatan indeks graf pada dataset transkrip podcast?",
+    "answer": "Graf indeks yang dihasilkan untuk dataset podcast terdiri atas 8.564 simpul (nodes) dan 20.691 sisi (edges).",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "8,564 nodes and 20,691 edges"
+      }
+    ]
+  },
+  {
+    "id": "grg-12",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "How many nodes and edges were generated in the knowledge graph for the news article dataset in GraphRAG's indexing phase?",
+    "answer": "The indexing process for the news dataset resulted in a graph consisting of 15,754 nodes and 19,520 edges.",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "15,754 nodes and 19,520 edges"
+      }
+    ]
+  },
+  {
+    "id": "grg-14",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "What was the approximate total number of tokens in the podcast transcripts dataset used to evaluate GraphRAG?",
+    "answer": "The podcast transcripts dataset contained approximately 1 million tokens.",
+    "evidence": [
+      {
+        "page": 8,
+        "quote": "overlaps between chunks (∼1 million tokens)"
+      }
+    ]
+  },
+  {
+    "id": "grg-16",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "Which context window sizes were tested for GraphRAG?",
+    "answer": "8k, 16k, 32k and 64k tokens.",
+    "evidence": [
+      {
+        "page": 19,
+        "quote": "tested four context window sizes: 8k, 16k, 32k and 64k."
+      }
+    ]
+  },
+  {
+    "id": "none-05",
+    "paper": null,
+    "language": "en",
+    "question": "What batch size was used to train RAG?",
+    "answer": "Not in the papers.",
+    "evidence": []
+  },
+  {
+    "id": "none-07",
+    "paper": null,
+    "language": "en",
+    "question": "How many US dollars did indexing the news dataset with GraphRAG cost?",
+    "answer": "Not in the papers. No price is given.",
+    "evidence": []
+  },
+  {
+    "id": "none-09",
+    "paper": null,
+    "language": "en",
+    "question": "What exact match score does T5-11B get on CuratedTrec in the RAG paper?",
+    "answer": "Not in the papers. The results table has no score for that combination.",
+    "evidence": []
+  },
+  {
+    "id": "none-11",
+    "paper": null,
+    "language": "en",
+    "question": "What pass@1 does Reflexion reach on HumanEval with Claude?",
+    "answer": "Not in the papers. Claude was not tested.",
+    "evidence": []
+  },
+  {
+    "id": "none-13",
+    "paper": null,
+    "language": "en",
+    "question": "How many GPUs were needed to fine-tune the language model in Reflexion?",
+    "answer": "Not in the papers, because Reflexion does not fine-tune the language model.",
+    "evidence": []
   }
 ]

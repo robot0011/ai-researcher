@@ -2,15 +2,18 @@ import { openapi } from '@elysiajs/openapi'
 import { Neo4jError } from 'neo4j-driver'
 import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
-import type { NumberedSource } from './agent'
-import { answerQuestion, answerWithAgent } from './answer'
+import type { AgentEvent, NumberedSource } from './agent'
+import { type AnswerEvents, answerQuestion, answerWithAgent, answerWithPaperTask } from './answer'
+import { type StoredAnswer, deleteChat, listChats, readChat, saveTurn } from './chats'
 import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
+import { RerankError } from './rerank'
 import { deletePaperGraph, readPaperGraph } from './graph'
 import { LLMError } from './llm'
-import { deletePaperFile, indexPaper, savePaper } from './papers'
+import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
-import { listPaperUids } from './search'
+import { TASKS } from './paper-tasks'
+import { listPaperUids, listPapers } from './search'
 
 const MAX_UPLOAD = '50m'
 
@@ -106,6 +109,15 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
     },
     { body: t.Object({ file: t.File({ maxSize: MAX_UPLOAD }), library_uid: t.Optional(t.String()) }) },
   )
+  .get('/:uid/file', async ({ params }) => {
+    // The path is built from the stored id, never from the request.
+    const [paper] = await db.select({ uid: papers.uid }).from(papers).where(eq(papers.uid, params.uid))
+    const file = paper && paperFile(paper.uid)
+    if (!file || !(await file.exists())) return status(404, { detail: 'The PDF of this paper was not found' })
+    return new Response(file, {
+      headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline', 'x-content-type-options': 'nosniff' },
+    })
+  })
   .delete('/:uid', async ({ params }) => {
     await deletePaperGraph([params.uid])
     const deleted = await db.delete(papers).where(eq(papers.uid, params.uid)).returning({ id: papers.id })
@@ -124,23 +136,77 @@ const chatBody = t.Object({
   message: t.String({ minLength: 1, maxLength: 4000 }),
   library_uid: t.Optional(t.Nullable(t.String())),
   paper_uid: t.Optional(t.Nullable(t.String())),
+  chat_uid: t.Optional(t.Nullable(t.String())),
 })
 
-const citationJson = (source: Omit<NumberedSource, 'title'>) => ({
+type ChatTurn = Pick<typeof chatBody.static, 'message' | 'library_uid' | 'chat_uid'>
+
+const withChat = async (body: ChatTurn, answer: StoredAnswer) => ({
+  ...answer,
+  chat_uid: await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer }),
+})
+
+type StepEvent = Exclude<AgentEvent, { type: 'answer' }>
+
+function addToSteps(steps: { id: string }[], event: StepEvent) {
+  if (event.type === 'calls') return [...steps, ...event.calls]
+  const results = new Map(event.results.map((r) => [r.id, r]))
+  return steps.map((s) => ({ ...s, ...results.get(s.id) }))
+}
+
+const citationJson = (source: NumberedSource) => ({
   number: source.number,
   chunk_uid: source.id,
   paper_uid: source.paperUid,
+  title: source.title,
   text: source.text,
   page_number: source.page,
+  section: source.section,
   score: source.score,
   via: source.via,
   url: source.url,
 })
 
 function describeError(error: unknown): { status: number; detail: string } {
-  if (error instanceof LLMError || error instanceof EmbeddingError) return { status: 502, detail: error.message }
+  if (error instanceof LLMError || error instanceof EmbeddingError || error instanceof RerankError) return { status: 502, detail: error.message }
   if (error instanceof Neo4jError) return { status: 503, detail: 'The graph database (Neo4j) is not available' }
   return { status: 500, detail: 'Internal server error' }
+}
+
+/** Sends one JSON object per line and saves the answer to the chat. */
+function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AnswerEvents): Response {
+  const stop = new AbortController()
+  const signal = AbortSignal.any([request.signal, stop.signal])
+  const events = answer(signal)
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: object) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+      try {
+        let steps: { id: string }[] = []
+        for await (const event of events) {
+          if (event.type !== 'answer') {
+            steps = addToSteps(steps, event)
+            send(event)
+          } else {
+            const { type, sources, graph, ...answer } = event
+            const shown = { ...answer, role: 'assistant' as const, citations: sources.map(citationJson), subgraph: graph, steps, created_at: new Date().toISOString() }
+            send({ type, ...(await withChat(body, shown)) })
+          }
+        }
+      } catch (error) {
+        // The reader is gone, so there is nobody to tell.
+        if (signal.aborted) return
+        console.error(error)
+        // The status line is already sent, so the failure travels as an event.
+        send({ type: 'error', detail: describeError(error).detail })
+      }
+      controller.close()
+    },
+    // Closing the page stops the agent, and with it the spending.
+    cancel: () => stop.abort(),
+  })
+  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
 }
 
 const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
@@ -151,47 +217,21 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
         libraryUid: body.library_uid,
         paperUid: body.paper_uid,
       })
-      return {
+      return withChat(body, {
         role: 'assistant',
         content,
         citations: sources.map(({ uid, ...s }, i) => citationJson({ ...s, id: uid, number: i + 1 })),
         subgraph: graph,
         created_at: new Date().toISOString(),
-      }
+      })
     },
     { body: chatBody },
   )
   .post(
     '/agent',
     ({ body, request }) => {
-      const stop = new AbortController()
-      const signal = AbortSignal.any([request.signal, stop.signal])
-      const events = answerWithAgent(body.message, { libraryUid: body.library_uid, paperUid: body.paper_uid }, { signal })
-      const encoder = new TextEncoder()
-      const stream = new ReadableStream<Uint8Array>({
-        async start(controller) {
-          const send = (event: object) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
-          try {
-            for await (const event of events) {
-              if (event.type !== 'answer') send(event)
-              else {
-                const { sources, graph, ...answer } = event
-                send({ ...answer, citations: sources.map(citationJson), subgraph: graph, created_at: new Date().toISOString() })
-              }
-            }
-          } catch (error) {
-            // The reader is gone, so there is nobody to tell.
-            if (signal.aborted) return
-            console.error(error)
-            // The status line is already sent, so the failure travels as an event.
-            send({ type: 'error', detail: describeError(error).detail })
-          }
-          controller.close()
-        },
-        // Closing the page stops the agent, and with it the spending.
-        cancel: () => stop.abort(),
-      })
-      return new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
+      const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
+      return streamEvents(body, request, (signal) => answerWithAgent(body.message, scope, { signal }))
     },
     {
       body: chatBody,
@@ -200,6 +240,53 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
       },
     },
   )
+  .post(
+    '/task',
+    async ({ body, request }) => {
+      const indexed = (await listPapers({ libraryUid: body.library_uid })).filter((p) => p.status === 'indexed')
+      const wanted = [...new Set(body.paper_uids)]
+      const papers = wanted.flatMap((uid) => indexed.find((p) => p.uid === uid) ?? [])
+      if (papers.length < wanted.length) return status(400, { detail: 'Some of these papers are not ready or not in this library' })
+      const { min, max } = TASKS[body.task].papers
+      if (papers.length < min || papers.length > max) return status(400, { detail: `Choose ${min} to ${max} papers for this task` })
+      return streamEvents(body, request, (signal) => answerWithPaperTask(body.task, body.message, papers, { signal }))
+    },
+    {
+      body: t.Object({
+        task: t.Union([t.Literal('compare'), t.Literal('gaps')]),
+        message: t.String({ minLength: 1, maxLength: 4000 }),
+        library_uid: t.String(),
+        paper_uids: t.Array(t.String(), { maxItems: 100 }),
+        chat_uid: t.Optional(t.Nullable(t.String())),
+      }),
+      detail: { description: 'Compares papers or looks for research gaps. Streams the same events as `/api/chat/agent`.' },
+    },
+  )
+
+const historyRoutes = new Elysia({ prefix: '/api/chats', tags: ['Chat'] })
+  .get(
+    '',
+    async ({ query }) =>
+      (await listChats(query.library_uid)).map((c) => ({ chat_uid: c.uid, title: c.title, updated_at: c.updatedAt.toISOString() })),
+    { query: t.Object({ library_uid: t.String() }) },
+  )
+  .get('/:uid', async ({ params }) => {
+    const chat = await readChat(params.uid)
+    if (!chat) return status(404, { detail: 'Chat not found' })
+    return {
+      chat_uid: chat.uid,
+      library_uid: chat.libraryUid,
+      title: chat.title,
+      messages: chat.turns.flatMap((turn) => [
+        { role: 'user', content: turn.question, created_at: turn.createdAt.toISOString() },
+        turn.answer,
+      ]),
+    }
+  })
+  .delete('/:uid', async ({ params }) => {
+    if (!(await deleteChat(params.uid))) return status(404, { detail: 'Chat not found' })
+    return { deleted: true, chat_uid: params.uid }
+  })
 
 export const app = new Elysia()
   .use(openapi({ documentation: { info: { title: 'AI Researcher API', version: '0.1.0' } } }))
@@ -219,3 +306,4 @@ export const app = new Elysia()
   .use(paperRoutes)
   .use(graphRoutes)
   .use(chatRoutes)
+  .use(historyRoutes)

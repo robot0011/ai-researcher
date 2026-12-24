@@ -6,6 +6,7 @@
   "scripts": {
     "check": "tsc --noEmit && bun test ./test ../eval",
     "test:db": "bun test ./test-db",
+    "reindex": "bun --env-file=../.env reindex.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

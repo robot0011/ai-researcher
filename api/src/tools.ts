@@ -4,9 +4,10 @@ import { type AgentTool, ToolFailure } from './agent'
 import { searchArxiv } from './arxiv'
 import { embed } from './embeddings'
 import { findFindings } from './graph'
-import { type SearchScope, listPaperUids, searchChunks } from './search'
+import { type SearchScope, findPassages, listPaperUids, searchChunks } from './search'
 import { describeSources } from './tracing'
 
+export const MAX_QUERY = 300
 const FINDINGS = 8
 export const FINDINGS_NOTE = 'Findings in these passages:'
 
@@ -29,12 +30,11 @@ function defineTools(scope: SearchScope): AgentTool[] {
       description:
         'Find passages in the library whose meaning is close to the query. Best for specific facts, methods and explanations.',
       schema: z.object({
-        query: z.string().trim().min(2).max(300).describe('What to look for, in English, as a short phrase or question'),
+        query: z.string().trim().min(2).max(MAX_QUERY).describe('What to look for, in English, as a short phrase or question'),
       }),
       async run({ query }) {
-        const [vector] = (await embed([query])) as [number[]]
-        const found = await searchChunks(vector, scope)
-        return { sources: found.map(({ uid, ...s }) => ({ id: uid, ...s })) }
+        const { matches } = await findPassages(query, scope)
+        return { sources: matches.map(({ uid, ...s }) => ({ id: uid, ...s })) }
       },
     },
     {

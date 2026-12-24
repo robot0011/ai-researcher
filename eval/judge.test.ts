@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { type Judged, agreement, citesEvidence, parseVerdict, summarize } from './judge'
+import { type Judged, agreement, citesEvidence, gradeId, makeParts, parseGrades, summarize } from './judge'
 import type { Question } from './score'
 
 const question: Question = {
@@ -22,10 +22,24 @@ test('a question without an answer in the papers has no citation score', () => {
   expect(citesEvidence({ ...question, evidence: [] }, [])).toBeNull()
 })
 
-test('refuses a verdict it does not know', () => {
-  expect(parseVerdict('{"reason":"matches","verdict":"correct"}')).toEqual({ reason: 'matches', verdict: 'correct' })
-  expect(() => parseVerdict('{"reason":"x","verdict":"maybe"}')).toThrow('maybe')
-  expect(() => parseVerdict('fine')).toThrow()
+test('reads one grade for each answer, and refuses anything missing, unknown or double', () => {
+  expect(parseGrades('1 correct names both\r\n2 wrong\n', [1, 2])).toEqual(new Map([
+    [1, { verdict: 'correct', reason: 'names both' }], [2, { verdict: 'wrong', reason: '' }],
+  ]))
+  expect(() => parseGrades('1 correct ok', [1, 2])).toThrow('2')
+  expect(() => parseGrades('1 maybe ok', [1])).toThrow('maybe')
+  expect(() => parseGrades('1 correct\n1 wrong', [1])).toThrow('1')
+  expect(() => parseGrades('1 correct\n7 wrong', [1])).toThrow('7')
+})
+
+test('the grader sees equal answers once, and never the mode', () => {
+  const answers = [row({}), row({ key: 'q|quick', mode: 'quick' }), row({ content: 'other' }), row({ content: '', error: 'timeout' })]
+  const [part, ...more] = makeParts([question], answers, {})
+  expect(more).toEqual([])
+  expect(part!.ids).toHaveLength(2)
+  expect(part!.text).not.toMatch(/quick|agent/)
+  const known = { [gradeId(question, 'a')]: { verdict: 'correct' as const, reason: '' } }
+  expect(makeParts([question], answers, known)[0]!.ids).toEqual([gradeId(question, 'other')])
 })
 
 const row = (over: Partial<Judged>): Judged => ({

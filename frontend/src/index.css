@@ -19,8 +19,8 @@
 
   --text-main: #f1f5f9;
   --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  --text-muted: #a9b6c9;
+  --text-dim: #8695ab;
 
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -220,13 +220,13 @@ textarea {
 }
 
 .md-body {
-  font-size: 0.875rem;
-  line-height: 1.65;
+  font-size: 1rem;
+  line-height: 1.7;
   color: var(--text-main);
 }
 
 .md-body p + p {
-  margin-top: 10px;
+  margin-top: 14px;
 }
 
 .md-body h1,
@@ -235,21 +235,21 @@ textarea {
 .md-body h4 {
   color: #f8fafc;
   font-weight: 700;
-  margin-top: 14px;
-  margin-bottom: 6px;
+  margin-top: 20px;
+  margin-bottom: 8px;
   line-height: 1.35;
 }
 
-.md-body h1 { font-size: 1.05rem; }
-.md-body h2 { font-size: 0.98rem; }
-.md-body h3, .md-body h4 { font-size: 0.92rem; }
+.md-body h1 { font-size: 1.25rem; }
+.md-body h2 { font-size: 1.15rem; }
+.md-body h3, .md-body h4 { font-size: 1.05rem; }
 
 .md-body ul,
 .md-body ol {
-  margin: 8px 0 8px 18px;
+  margin: 10px 0 10px 20px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
 }
 
 .md-body code {
@@ -278,11 +278,76 @@ textarea {
   padding: 0;
 }
 
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table-scroll table {
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.table-scroll :is(th, td) {
+  min-width: 170px;
+  vertical-align: top;
+}
+
+.table-scroll :is(th, td):first-child {
+  min-width: 96px;
+}
+
+.picker {
+  padding: 10px 16px 0;
+}
+
+.picker-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.picker-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+.picker-paper {
+  cursor: pointer;
+  max-width: 230px;
+}
+
+.picker-paper span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-paper:focus-visible,
+.link-button:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 1px;
+}
+
 .md-body table {
   width: 100%;
   border-collapse: collapse;
-  margin: 12px 0;
-  font-size: 0.8125rem;
+  margin: 14px 0;
+  font-size: 0.9375rem;
 }
 
 .md-body th,
@@ -320,6 +385,129 @@ textarea {
   font-size: 1em;
 }
 
+.cite {
+  margin: 0 1px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: rgba(99, 102, 241, 0.18);
+  color: #a5b4fc;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: super;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cite:hover,
+.cite:focus-visible {
+  background: rgba(99, 102, 241, 0.45);
+  color: #ffffff;
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.source-list {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+}
+
+.source-pill {
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 400;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.source-pill:hover,
+.source-pill:focus-visible {
+  border-color: var(--border-active);
+}
+
+.source-number {
+  color: #a5b4fc;
+  font-weight: 700;
+}
+
+.source-title,
+.source-section {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-title {
+  max-width: 64px;
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.source-section {
+  max-width: 120px;
+  color: var(--text-muted);
+}
+
+.cite-card {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: #1b2130;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.cite-card strong {
+  color: var(--text-main);
+}
+
+.cite-place {
+  color: #a5b4fc;
+}
+
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: #a5b4fc;
+  font-size: 0.8125rem;
+}
+
+.panel-empty {
+  flex: 1;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
 .line-clamp-2 {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -350,4 +538,130 @@ textarea {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.22);
+}
+
+.pdf-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.pdf-tools .btn-ghost:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pdf-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  background: #2a2f3a;
+}
+
+.pdf-sheet {
+  position: relative;
+  width: max-content;
+  background: #ffffff;
+}
+
+.pdf-sheet canvas {
+  display: block;
+}
+
+/* Invisible text over the drawn page, so it can be selected and marked. The sizes come from pdf.js. */
+.pdf-text {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+}
+
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+
+.pdf-text .markedContent {
+  display: contents;
+}
+
+.pdf-text > :not(.markedContent),
+.pdf-text .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-text mark {
+  background: rgba(255, 213, 0, 0.38);
+  color: transparent;
+}
+
+.pdf-text ::selection {
+  background: rgba(99, 102, 241, 0.35);
+}
+
+.chat-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  border-radius: 8px;
+}
+
+.chat-row:hover {
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.chat-row.open {
+  background: rgba(99, 102, 241, 0.18);
+}
+
+.chat-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-time {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-size: 0.6875rem;
 }

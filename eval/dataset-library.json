@@ -1,0 +1,717 @@
+[
+  {
+    "id": "one-01",
+    "paper": "2004.04906",
+    "language": "en",
+    "question": "How many neighbors does each node store in the HNSW index that DPR builds with FAISS?",
+    "answer": "512.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "neighbors to store per node = 512"
+      }
+    ]
+  },
+  {
+    "id": "one-02",
+    "paper": "2004.04906",
+    "language": "id",
+    "question": "Berapa banyak passage teratas yang diberikan ke reader di sistem QA DPR?",
+    "answer": "Sampai 100 passage.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "up to 100 in our experiments"
+      }
+    ]
+  },
+  {
+    "id": "one-03",
+    "paper": "1809.09600",
+    "language": "en",
+    "question": "How many examples are in the train-hard split of HotpotQA?",
+    "answer": "15,661.",
+    "evidence": [
+      {
+        "page": 4,
+        "quote": "train-hard hard multi-hop training 15,661"
+      }
+    ]
+  },
+  {
+    "id": "one-04",
+    "paper": "2002.08909",
+    "language": "en",
+    "question": "Over how many retrieved documents does REALM marginalize when it predicts the word \"Fermat\"?",
+    "answer": "The top 8 retrieved documents.",
+    "evidence": [
+      {
+        "page": 8,
+        "quote": "marginalizing over top 8 retrieved documents"
+      }
+    ]
+  },
+  {
+    "id": "one-05",
+    "paper": "2002.08909",
+    "language": "id",
+    "question": "Menurut paper REALM, kenapa kNN-LM sulit di-fine-tune untuk tugas lain?",
+    "answer": "Karena kNN hanya bisa memakai contoh yang dilabeli untuk tugas tujuan, sehingga contoh LM yang berisi pengetahuan dunia tidak bisa dipakai.",
+    "evidence": [
+      {
+        "page": 2,
+        "quote": "a kNN can only use examples labeled for the target task"
+      }
+    ]
+  },
+  {
+    "id": "one-06",
+    "paper": "2005.11401",
+    "language": "en",
+    "question": "Which model's retriever is used to initialize the retriever in RAG?",
+    "answer": "DPR's retriever.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "retriever is initialized using DPR’s retriever"
+      }
+    ]
+  },
+  {
+    "id": "one-07",
+    "paper": "2005.11401",
+    "language": "id",
+    "question": "Model apa yang dilatih Thorne dan Vlachos untuk mengklasifikasikan klaim, yang dibandingkan dengan RAG?",
+    "answer": "RoBERTa.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "train RoBERTa [35] to classify the claim as true or false"
+      }
+    ]
+  },
+  {
+    "id": "one-08",
+    "paper": "2007.01282",
+    "language": "en",
+    "question": "In which part of the network does Fusion-in-Decoder combine evidence from the passages?",
+    "answer": "Only in the decoder. The encoder processes each passage independently.",
+    "evidence": [
+      {
+        "page": 3,
+        "quote": "performs evidence fusion in the decoder only"
+      }
+    ]
+  },
+  {
+    "id": "one-09",
+    "paper": "2007.01282",
+    "language": "id",
+    "question": "Token khusus apa saja yang ditambahkan Fusion-in-Decoder ke input tiap passage?",
+    "answer": "question:, title:, dan context:.",
+    "evidence": [
+      {
+        "page": 3,
+        "quote": "special tokens question:, title: and context:"
+      }
+    ]
+  },
+  {
+    "id": "one-10",
+    "paper": "2201.11903",
+    "language": "en",
+    "question": "How many chain-of-thought exemplars were enough for PaLM 540B to reach state of the art on GSM8K?",
+    "answer": "Eight.",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "with just eight chain-of-thought exemplars"
+      }
+    ]
+  },
+  {
+    "id": "one-11",
+    "paper": "2201.11903",
+    "language": "id",
+    "question": "Bagaimana hasil kalkulator eksternal diteruskan antar persamaan dalam eksperimen chain-of-thought?",
+    "answer": "Lewat pencocokan string (string matching) dari satu persamaan ke persamaan berikutnya.",
+    "evidence": [
+      {
+        "page": 20,
+        "quote": "to the following equations via string matching"
+      }
+    ]
+  },
+  {
+    "id": "one-12",
+    "paper": "2210.03629",
+    "language": "en",
+    "question": "What step limits does ReAct use for HotpotQA and FEVER before backing off to CoT-SC?",
+    "answer": "7 steps for HotpotQA and 5 for FEVER.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "We set 7 and 5 steps"
+      }
+    ]
+  },
+  {
+    "id": "one-13",
+    "paper": "2210.03629",
+    "language": "id",
+    "question": "Kapan metode CoT-SC beralih ke ReAct?",
+    "answer": "Saat jawaban mayoritas dari n sampel CoT-SC muncul kurang dari n/2 kali.",
+    "evidence": [
+      {
+        "page": 5,
+        "quote": "occurs less than n/2 times"
+      }
+    ]
+  },
+  {
+    "id": "one-14",
+    "paper": "2212.10496",
+    "language": "en",
+    "question": "What happens to a fine-tuned retriever when HyDE uses a less powerful instruction language model?",
+    "answer": "Its overall performance gets worse, although the degradation is small.",
+    "evidence": [
+      {
+        "page": 6,
+        "quote": "can negatively impact the overall performance"
+      }
+    ]
+  },
+  {
+    "id": "one-15",
+    "paper": "2302.04761",
+    "language": "en",
+    "question": "What is the default minimum probability of the API token for Toolformer to sample an API call at a position?",
+    "answer": "5% (a sampling threshold of 0.05).",
+    "evidence": [
+      {
+        "page": 15,
+        "quote": "probability of the <API> token is at least 5%"
+      }
+    ]
+  },
+  {
+    "id": "one-16",
+    "paper": "2302.04761",
+    "language": "id",
+    "question": "Operator apa saja yang didukung kalkulator Toolformer?",
+    "answer": "Penjumlahan, pengurangan, perkalian, dan pembagian (+, −, ∗, /).",
+    "evidence": [
+      {
+        "page": 15,
+        "quote": "only supports the operators"
+      }
+    ]
+  },
+  {
+    "id": "one-17",
+    "paper": "2302.04761",
+    "language": "en",
+    "question": "For which language did Toolformer rarely use machine translation on MLQA, and how often did it use it?",
+    "answer": "Hindi, in only 7.3% of cases.",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "in only 7.3% of cases"
+      }
+    ]
+  },
+  {
+    "id": "one-18",
+    "paper": "2303.11366",
+    "language": "en",
+    "question": "What accuracy did Reflexion get on Rust problems without test generation, and what was the baseline?",
+    "answer": "52%, compared with a baseline of 60%.",
+    "evidence": [
+      {
+        "page": 8,
+        "quote": "inferior 52% vs 60%"
+      }
+    ]
+  },
+  {
+    "id": "one-19",
+    "paper": "2303.17651",
+    "language": "id",
+    "question": "Pada berapa tugas generasi Self-Refine dievaluasi?",
+    "answer": "7 tugas.",
+    "evidence": [
+      {
+        "page": 2,
+        "quote": "on 7 generation tasks"
+      }
+    ]
+  },
+  {
+    "id": "one-20",
+    "paper": "2303.17651",
+    "language": "en",
+    "question": "How many samples did ChatGPT generate without feedback when it was compared with Self-Refine?",
+    "answer": "4 samples (k = 4).",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "generates k = 4 samples"
+      }
+    ]
+  },
+  {
+    "id": "one-21",
+    "paper": "2305.10601",
+    "language": "id",
+    "question": "Berapa tingkat keberhasilan Tree of Thoughts di Game of 24, dan berapa GPT-4 dengan chain-of-thought?",
+    "answer": "Tree of Thoughts 74%, GPT-4 dengan chain-of-thought 4%.",
+    "evidence": [
+      {
+        "page": 1,
+        "quote": "achieved a success rate of 74%"
+      }
+    ]
+  },
+  {
+    "id": "one-22",
+    "paper": "2307.03172",
+    "language": "en",
+    "question": "How large is the gap between best and worst accuracy of the Llama-2 13B base model on multi-document QA when the position of the information changes?",
+    "answer": "20 points.",
+    "evidence": [
+      {
+        "page": 16,
+        "quote": "20-point accuracy disparity"
+      }
+    ]
+  },
+  {
+    "id": "one-23",
+    "paper": "2309.15217",
+    "language": "en",
+    "question": "How does Ragas compute the context relevance score?",
+    "answer": "The number of extracted relevant sentences divided by the total number of sentences in the context.",
+    "evidence": [
+      {
+        "page": 4,
+        "quote": "number of extracted sentences"
+      }
+    ]
+  },
+  {
+    "id": "one-24",
+    "paper": "2310.11511",
+    "language": "en",
+    "question": "How many training instances does Self-RAG use in its ablation experiments?",
+    "answer": "50k.",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "training instance size of 50k"
+      }
+    ]
+  },
+  {
+    "id": "one-25",
+    "paper": "2310.11511",
+    "language": "id",
+    "question": "Model apa yang dipakai untuk membuat data latih critic di Self-RAG?",
+    "answer": "GPT-4.",
+    "evidence": [
+      {
+        "page": 2,
+        "quote": "propriety LM (i.e., GPT-4"
+      }
+    ]
+  },
+  {
+    "id": "one-26",
+    "paper": "2401.15884",
+    "language": "en",
+    "question": "Which model is fine-tuned to become the retrieval evaluator in Corrective RAG?",
+    "answer": "T5-large.",
+    "evidence": [
+      {
+        "page": 4,
+        "quote": "T5-large (Raffel et al., 2020) is adopted for initializing the retrieval evaluator"
+      }
+    ]
+  },
+  {
+    "id": "one-27",
+    "paper": "2401.18059",
+    "language": "id",
+    "question": "Komputer apa yang dipakai untuk mengukur efisiensi pembuatan pohon RAPTOR?",
+    "answer": "Laptop Apple M1 Mac dengan RAM 16GB.",
+    "evidence": [
+      {
+        "page": 15,
+        "quote": "Apple M1 Mac with 16GB of RAM"
+      }
+    ]
+  },
+  {
+    "id": "one-28",
+    "paper": "2403.14403",
+    "language": "en",
+    "question": "Which entity-linking method is used for the Adaptive Retrieval baseline in the Adaptive-RAG paper?",
+    "answer": "BLINK.",
+    "evidence": [
+      {
+        "page": 14,
+        "quote": "namely BLINK"
+      }
+    ]
+  },
+  {
+    "id": "one-29",
+    "paper": "2404.16130",
+    "language": "en",
+    "question": "Which distance metric does GraphRAG use to cluster claims when it measures diversity?",
+    "answer": "1 − ROUGE-L.",
+    "evidence": [
+      {
+        "page": 9,
+        "quote": "distance metric used was 1 − ROUGE-L"
+      }
+    ]
+  },
+  {
+    "id": "one-30",
+    "paper": "2410.05779",
+    "language": "id",
+    "question": "Berapa win rate keseluruhan LightRAG melawan NaiveRAG di dataset Legal?",
+    "answer": "84,8% (NaiveRAG 15,2%).",
+    "evidence": [
+      {
+        "page": 7,
+        "quote": "Overall 32.4% 67.6% 38.8% 61.2% 15.2% 84.8%"
+      }
+    ]
+  },
+  {
+    "id": "multi-41",
+    "paper": null,
+    "language": "en",
+    "question": "How long are the text units that DPR and REALM split Wikipedia into?",
+    "answer": "DPR uses passages of 100 words. REALM uses chunks of up to 288 BERT wordpieces.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "text blocks of 100 words"
+      },
+      {
+        "paper": "2002.08909",
+        "page": 6,
+        "quote": "up to 288 BERT wordpieces"
+      }
+    ]
+  },
+  {
+    "id": "multi-42",
+    "paper": null,
+    "language": "id",
+    "question": "Bandingkan ukuran potongan teks yang dipakai RAPTOR dan LightRAG.",
+    "answer": "RAPTOR memakai potongan 100 token. LightRAG memakai 1200.",
+    "evidence": [
+      {
+        "paper": "2401.18059",
+        "page": 3,
+        "quote": "contiguous texts of length 100"
+      },
+      {
+        "paper": "2410.05779",
+        "page": 6,
+        "quote": "chunk size is set to 1200"
+      }
+    ]
+  },
+  {
+    "id": "multi-43",
+    "paper": null,
+    "language": "en",
+    "question": "Which language model writes the cluster summaries in RAPTOR, and which one does LightRAG use by default?",
+    "answer": "RAPTOR uses gpt-3.5-turbo and LightRAG uses GPT-4o-mini.",
+    "evidence": [
+      {
+        "paper": "2401.18059",
+        "page": 4,
+        "quote": "we use gpt-3.5-turbo to generate the summaries"
+      },
+      {
+        "paper": "2410.05779",
+        "page": 6,
+        "quote": "we default to using GPT-4o-mini"
+      }
+    ]
+  },
+  {
+    "id": "multi-44",
+    "paper": null,
+    "language": "id",
+    "question": "Algoritma apa yang dipakai RAPTOR dan GraphRAG untuk mengelompokkan isi dokumennya?",
+    "answer": "RAPTOR memakai Gaussian Mixture Models. GraphRAG memakai deteksi komunitas Leiden.",
+    "evidence": [
+      {
+        "paper": "2401.18059",
+        "page": 4,
+        "quote": "clustering the nodes using Gaussian Mixture Models"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 4,
+        "quote": "Community detection (e.g., Leiden"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 5,
+        "quote": "we use Leiden community detection"
+      }
+    ]
+  },
+  {
+    "id": "multi-45",
+    "paper": null,
+    "language": "en",
+    "question": "Which models do Corrective RAG and Self-RAG start from for the component that judges retrieved passages?",
+    "answer": "Corrective RAG fine-tunes T5-large as its retrieval evaluator. Self-RAG initializes its critic from Llama 2-7B.",
+    "evidence": [
+      {
+        "paper": "2401.15884",
+        "page": 4,
+        "quote": "T5-large (Raffel et al., 2020) is adopted"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 5,
+        "quote": "Llama 2-7B"
+      }
+    ]
+  },
+  {
+    "id": "multi-46",
+    "paper": null,
+    "language": "id",
+    "question": "Apa beda cara Adaptive-RAG dan Self-RAG memutuskan perlu tidaknya pencarian?",
+    "answer": "Adaptive-RAG memakai classifier, yaitu model bahasa kecil yang menebak tingkat kerumitan pertanyaan. Self-RAG mencari saat modelnya memprediksi token retrieval khusus di atas ambang tertentu.",
+    "evidence": [
+      {
+        "paper": "2403.14403",
+        "page": 1,
+        "quote": "smaller LM trained to predict the complexity level"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 5,
+        "quote": "trained to classify one of three different complexity levels"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 14,
+        "quote": "predicts the special retrieval token above a certain threshold",
+        "fact": 2
+      }
+    ]
+  },
+  {
+    "id": "multi-47",
+    "paper": null,
+    "language": "en",
+    "question": "Which base language models do Toolformer and ReAct use in their main setups?",
+    "answer": "Toolformer uses GPT-J (6.7B parameters). ReAct uses PaLM-540B.",
+    "evidence": [
+      {
+        "paper": "2302.04761",
+        "page": 2,
+        "quote": "based on a pretrained GPT-J model"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 3,
+        "quote": "PaLM-540B"
+      }
+    ]
+  },
+  {
+    "id": "multi-48",
+    "paper": null,
+    "language": "id",
+    "question": "HotpotQA berisi berapa contoh secara total, dan berapa pertanyaan HotpotQA yang dipakai untuk menguji Reflexion?",
+    "answer": "HotpotQA berisi 112.779 contoh. Reflexion diuji dengan 100 pertanyaan.",
+    "evidence": [
+      {
+        "paper": "1809.09600",
+        "page": 4,
+        "quote": "Total 112,779"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 7,
+        "quote": "on 100 HotPotQA questions"
+      }
+    ]
+  },
+  {
+    "id": "multi-49",
+    "paper": null,
+    "language": "en",
+    "question": "How does the reader in DPR produce its answer, compared with Fusion-in-Decoder?",
+    "answer": "DPR's reader extracts an answer span from a passage. Fusion-in-Decoder generates the answer with a sequence-to-sequence model.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 7,
+        "quote": "extracts an answer span from each passage"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 3,
+        "quote": "based on a sequence-to-sequence network"
+      }
+    ]
+  },
+  {
+    "id": "multi-50",
+    "paper": null,
+    "language": "id",
+    "question": "Apakah DPR dan HyDE sama-sama butuh pasangan pertanyaan dan passage yang relevan untuk melatih retriever-nya?",
+    "answer": "Tidak. DPR dilatih dengan pertanyaan beserta passage yang relevan. HyDE dirancang tanpa label relevansi.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 3,
+        "quote": "one question qi and one relevant (positive) passage"
+      },
+      {
+        "paper": "2212.10496",
+        "page": 3,
+        "quote": "without relevance labels"
+      }
+    ]
+  },
+  {
+    "id": "multi-51",
+    "paper": null,
+    "language": "en",
+    "question": "What index approximation do both the RAG and DPR papers use with FAISS?",
+    "answer": "HNSW (Hierarchical Navigable Small World).",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 4,
+        "quote": "Hierarchical Navigable Small World"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 7,
+        "quote": "we used HNSW index type"
+      }
+    ]
+  },
+  {
+    "id": "multi-52",
+    "paper": null,
+    "language": "id",
+    "question": "Bagaimana Corrective RAG dan HyDE menambah bahan di luar hasil pencarian biasa?",
+    "answer": "Corrective RAG memakai pencarian web skala besar. HyDE menyuruh model bahasa menulis dokumen hipotetis, lalu memakainya untuk mencari.",
+    "evidence": [
+      {
+        "paper": "2401.15884",
+        "page": 1,
+        "quote": "large-scale web searches are utilized"
+      },
+      {
+        "paper": "2212.10496",
+        "page": 1,
+        "quote": "generate a hypothetical document"
+      }
+    ]
+  },
+  {
+    "id": "multi-53",
+    "paper": null,
+    "language": "en",
+    "question": "How many passages does Fusion-in-Decoder retrieve per question, and how many candidates does REALM consider at fine-tuning inference?",
+    "answer": "Fusion-in-Decoder retrieves 100 passages. REALM considers the top 5 candidates.",
+    "evidence": [
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "we retrieve 100 passages"
+      },
+      {
+        "paper": "2002.08909",
+        "page": 6,
+        "quote": "we consider the top-5 candidates"
+      }
+    ]
+  },
+  {
+    "id": "multi-54",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa akurasi Tree of Thoughts dan Self-Refine di soal matematika dengan GPT-4?",
+    "answer": "Tree of Thoughts 90% di GSM8K. Self-Refine 93,1% di Math Reasoning.",
+    "evidence": [
+      {
+        "paper": "2305.10601",
+        "page": 13,
+        "quote": "ToT 90 83"
+      },
+      {
+        "paper": "2303.17651",
+        "page": 5,
+        "quote": "92.9 93.1"
+      }
+    ]
+  },
+  {
+    "id": "none-41",
+    "paper": null,
+    "language": "en",
+    "question": "What win rate does LightRAG reach against RAPTOR?",
+    "answer": "Not in the papers.",
+    "evidence": []
+  },
+  {
+    "id": "none-42",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa skor RAPTOR di HotpotQA?",
+    "answer": "Tidak ada di paper.",
+    "evidence": []
+  },
+  {
+    "id": "none-43",
+    "paper": null,
+    "language": "en",
+    "question": "What accuracy does DPR reach on the FEVER dataset?",
+    "answer": "Not in the papers.",
+    "evidence": []
+  },
+  {
+    "id": "none-44",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa akurasi Self-Refine pada soal pemrograman Rust?",
+    "answer": "Tidak ada di paper.",
+    "evidence": []
+  },
+  {
+    "id": "none-45",
+    "paper": null,
+    "language": "en",
+    "question": "What success rate does Tree of Thoughts reach on ALFWorld?",
+    "answer": "Not in the papers.",
+    "evidence": []
+  },
+  {
+    "id": "none-46",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa skor Corrective RAG di HotpotQA?",
+    "answer": "Tidak ada di paper.",
+    "evidence": []
+  }
+]

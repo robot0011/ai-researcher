@@ -1,21 +1,27 @@
-// Answers every question in each mode and records the cited passages, price and time. Calls OpenRouter.
+// Answers every question and records the cited passages, price and time. Calls OpenRouter.
+//   bun eval/answers.ts [mode...]   asks only these modes, and keeps the recorded answers of the others
 import '../api/test-db/setup'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { Glob } from 'bun'
 import type { Answer, Mode, Step } from './judge'
+import { loadQuestions, questionSet, resultFile } from './questions'
+import { indexSamplePapers } from './papers'
 import { type Chunk, type Question, containsQuote } from './score'
 
 const { answerQuestion, answerWithAgent } = await import('../api/src/answer')
 const { DEFAULT_LIBRARY, closeDatabase, db, prepareDatabase } = await import('../api/src/db')
 const { env } = await import('../api/src/env')
 const { closeGraph, prepareGraph } = await import('../api/src/graph')
-const { indexPaper, savePaper } = await import('../api/src/papers')
-const { chunks, libraries, papers } = await import('../api/src/schema')
+const { chunks, papers } = await import('../api/src/schema')
 
-const AT_ONCE = 24
-const REPEATS = 3 // The model answers differently each time, and one lucky answer looks like a better mode.
-const file = (name: string) => Bun.file(new URL(name, import.meta.url))
-const questions: Question[] = [...(await file('dataset.json').json()), ...(await file('dataset-multi.json').json())]
+const AT_ONCE = 12 // OpenRouter holds back money for each open request, and refuses more than the balance covers.
+// The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
+const REPEATS = questionSet === 'library' ? 1 : 3
+const questions = await loadQuestions()
+const ALL_MODES: Mode[] = ['quick', 'quick without graph', 'agent', 'agent without graph']
+const chosen = process.argv.slice(2)
+const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
+if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
+const asked = ALL_MODES.filter((mode) => chosen.length === 0 || chosen.includes(mode))
 
 // Adds up what OpenRouter charged for each answer, the same way for every mode.
 const bill = new AsyncLocalStorage<{ cost: number }>()
@@ -36,23 +42,8 @@ globalThis.fetch = Object.assign(
 )
 
 await Promise.all([prepareDatabase(), prepareGraph()])
-const [library] = await db.select().from(libraries)
-if (!library) throw new Error('The default library is missing.')
-const arxivId = new Map<string, string>()
-const sampleDir = new URL('../sample_papers/', import.meta.url)
-await Promise.all(
-  [...new Glob('*.pdf').scanSync(Bun.fileURLToPath(sampleDir))].map(async (name) => {
-    const pdf = await Bun.file(new URL(name, sampleDir)).bytes()
-    const paper = await savePaper(library.id, name, pdf)
-    arxivId.set(paper.uid, name.split('_')[0] ?? name)
-    await indexPaper(paper, pdf)
-  }),
-)
-const paperIds = new Map<number, string>()
-for (const paper of await db.select().from(papers)) {
-  if (paper.status !== 'indexed') throw new Error(`${paper.title}: ${paper.errorMessage}`)
-  paperIds.set(paper.id, arxivId.get(paper.uid) ?? paper.uid)
-}
+const arxivId = await indexSamplePapers({ graph: true })
+const paperIds = new Map((await db.select().from(papers)).map((paper) => [paper.id, arxivId.get(paper.uid) ?? paper.uid]))
 
 // A wrong quote or page in the questions would quietly lower every citation score.
 const stored = await db.select().from(chunks)
@@ -122,7 +113,7 @@ async function record(q: Question, mode: Mode, run: number): Promise<Answer> {
 
 // Modes take turns, so a slow moment at the provider does not hit only one of them.
 const jobs = Array.from({ length: REPEATS }, (_, i) => i + 1).flatMap((run) =>
-  questions.flatMap((q) => (Object.keys(modes) as Mode[]).map((mode) => ({ q, mode, run }))),
+  questions.flatMap((q) => asked.map((mode) => ({ q, mode, run }))),
 )
 const answers: Answer[] = []
 let next = 0
@@ -135,7 +126,9 @@ await Promise.all(
     }
   }),
 )
-await Bun.write(file('results/answers.json'), JSON.stringify(answers, null, 1))
+const recorded = resultFile('answers.json')
+const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).filter((a) => !asked.includes(a.mode)) : []
+await Bun.write(recorded, JSON.stringify([...kept, ...answers], null, 1))
 const failed = answers.filter((a) => a.error)
 console.log(`${answers.length} answers, ${failed.length} failed, $${answers.reduce((sum, a) => sum + a.cost, 0).toFixed(3)}`)
 for (const a of failed) console.log(`  ${a.key}: ${a.error}`)
