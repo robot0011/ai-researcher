@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { type KnownEntity, RELATIONS, buildPrompt, checkFindings, entityKey, matchToKnown, parseKnowledge, placeInLibrary, resolveNames, searchKeys, toKey } from '../src/ontology'
+import { type KnownEntity, RELATIONS, buildPrompt, checkFindings, entityKey, matchToKnown, parseKnowledge, placeInLibrary, resolveNames, searchKeys, toKey, withoutVagueNames } from '../src/ontology'
 
 const passages = [{ uid: 'p_c0', page: 1, text: 'one' }, { uid: 'p_c1', page: 7, text: 'On PopQA, Self-RAG reaches 54.9% and RAG 40.3%. HOTPOTQA is harder.' }]
 const parse = (reply: unknown) => parseKnowledge(JSON.stringify(reply), passages)
@@ -257,4 +257,18 @@ test('a model can belong to a family, which is stored as a method', () => {
     relations: [{ source: 'GPT-3', type: 'IS_A', target: 'Language model' }],
   })
   expect(relations).toHaveLength(1)
+})
+
+test('drops names that mean nothing outside their paper, and keeps the findings', () => {
+  const vague = ['16k', '8k context window size', 'our model', 'other masking strategies', 'strong baseline approaches', 'conventional RAG baseline', 'Prior state of the art', 'models']
+  const real = ['Best-of-N sampling', 'T5-11B', '3D convolution', 'Language model', 'Self-RAG']
+  const graph = parse({
+    entities: [...vague, ...real].map((name) => ({ name, kind: 'method' })).concat({ name: 'Our dataset of 2k', kind: 'dataset' }),
+    relations: [{ source: 'Self-RAG', type: 'USES', target: 'our model' }],
+    findings: [{ claim: 'It wins', passage: 2, subject: 'our model', compared_with: ['RAG'] }],
+  })
+  const { entities, relations, findings } = withoutVagueNames(graph)
+  expect(entities.map((e) => e.name).sort()).toEqual([...real, 'Our dataset of 2k', 'RAG'].sort())
+  expect(relations).toEqual([])
+  expect(findings).toMatchObject([{ claim: 'It wins', subject: null, comparedWith: ['rag'] }])
 })

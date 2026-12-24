@@ -119,7 +119,7 @@ async function measure(sample: number | null) {
   let known: KnownEntity[] = []
   let vocabulary: Vocabulary = { families: [], tasks: [] }
   for (const { title, graph } of read) {
-    const placed = await placeInLibrary(title, graph, vocabulary, (system, user) => generateText('place-in-library', system, user, { json: true, think: true }))
+    const placed = await placeInLibrary(title, graph, vocabulary, (system, user) => generateText('place-in-library', system, user, { json: true }))
     vocabulary = placed.vocabulary
     const matched = matchToKnown(placed.graph, known)
     for (const { from, to } of matched.merges) console.log(`Joined ${from} with ${to}`)

@@ -211,6 +211,25 @@ Semantic model terpasang di aplikasi. `bun run check` dan `test:db` lolos.
 - **Belum diperiksa:** mutu jawaban (tahap 3), pilihan tool oleh model asli, dan `eval/injection.ts`.
 - Graph lama tidak dipakai lagi dalam pencarian. Paper yang sudah tersimpan perlu `bun run --cwd api reindex`, yang memanggil OpenRouter.
 
+### Perbaikan keluarga (24 Desember 2026)
+
+Setelah tiga paper pengguna diindeks ulang, `BM25` tercatat sebagai jenis "memory mechanism". Penyebabnya: keluarga dari paper yang masuk pertama dipakai untuk semua paper berikutnya, dan metode yang tidak cocok dibiarkan tanpa keluarga. Tahap 1 tidak menangkapnya karena hanya menguji satu urutan paper.
+
+- Model sekarang menulis dulu benda itu apa dengan kata biasa, tanpa melihat daftar library, baru memilih keluarga. Kalau tidak ada yang artinya sama, ia menulis keluarga baru.
+- Langkah berpikir model dimatikan untuk penempatan. Biayanya turun dari sekitar $0,0016 menjadi $0,0003 per paper.
+- `withoutVagueNames` membuang nama yang tidak berarti di luar paper-nya, seperti `16k` dan `our model`. Dataset tidak disentuh.
+
+Diuji di 20 paper dengan tiga urutan, biaya total sekitar $0,044. Di ketiganya `BM25` masuk keluarga pencarian leksikal atau sparse, dan `DPR` dense.
+
+| Syarat | Batas | Hasil | Lolos |
+|---|---|---|---|
+| Pasangan terhubung | 80 | 75 (sebelumnya 100) | Tidak |
+| Relasi benar dari 30 | 27 | 30 (sampel baru) | Ya |
+
+- Pasangan terhubung turun karena `question answering` dan `transformer language model` muncul di 11 paper, satu lebih dari batas "terlalu umum". Kalau keduanya dihitung, jumlahnya 117. Aturannya tidak diubah.
+- Relasi dinilai sekali oleh Claude dari pengetahuan umum, di urutan abjad. Di urutan lain masih ada yang keliru: kalau paper Reflexion masuk pertama, chain-of-thought masuk "language agent prompting" dan Self-Refine masuk "verbal reinforcement learning". Jadi urutan paper masih berpengaruh, hanya lebih kecil.
+- Nama keluarga berbeda di tiap urutan, dan `Podcast dataset` dan `Podcast transcripts` masih dua node.
+
 ## File yang berubah
 
 | File | Perubahan |

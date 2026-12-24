@@ -1,5 +1,5 @@
 import { LLMError, generateText } from './llm'
-import { type Knowledge, type Passage, buildPrompt, checkFindings, parseKnowledge, resolveNames } from './ontology'
+import { type Knowledge, type Passage, buildPrompt, checkFindings, parseKnowledge, resolveNames, withoutVagueNames } from './ontology'
 
 const PASSAGES_PER_REQUEST = 40
 const FINDINGS_PER_CHECK = 10
@@ -18,7 +18,7 @@ export async function extractKnowledge(title: string, passages: Passage[]): Prom
   return resolved({ ...checked, findings: [...findings.values()] })
 }
 
-const resolved = (graph: Knowledge) => resolveNames([graph])[0] as Knowledge
+const resolved = (graph: Knowledge) => withoutVagueNames(resolveNames([graph])[0] as Knowledge)
 
 const join = (parts: Knowledge[]): Knowledge => ({
   entities: parts.flatMap((p) => p.entities),

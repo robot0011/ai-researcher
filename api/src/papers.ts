@@ -93,7 +93,7 @@ async function addToGraph(paper: NewPaper, title: string, extracted: Knowledge):
   const others = await db.select({ uid: papers.uid }).from(papers).where(and(inArray(papers.libraryId, library), ne(papers.id, paper.id)))
   const vocabulary = await readVocabulary(others.map((p) => p.uid))
   const placed = await retryOnce(() => placeInLibrary(title, extracted, vocabulary, (system, user) =>
-    generateText('place-in-library', system, user, { json: true, think: true })))
+    generateText('place-in-library', system, user, { json: true })))
   await deletePaperGraph([paper.uid])
   const { graph, merges } = matchToKnown(placed.graph, await readKnownEntities())
   await savePaperGraph({ uid: paper.uid, title }, graph, merges)
