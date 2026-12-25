@@ -72,8 +72,25 @@ About the numbers:
 
 - The first row holds the grades of a model that did not know the methods. Claude then read the six questions on which the agents differed, and corrected one that was graded wrongly in favour of the graph. That second look was not blind.
 - One answer key was made more lenient for all methods before anyone answered: a side use of HotpotQA in the GraphRAG paper may be named or left out.
-- 20 papers is a small library, and an agent can search most of it. Whether the graph matters more in a larger one has not been measured.
+- 20 papers is a small library, and an agent can search most of it. The next section repeats the comparison with 50.
 - Plain RAG reads 5 passages and an agent reads more. Plain RAG with 20 passages is built but not measured.
+
+#### With 50 papers
+
+The library was made larger to see if the graph then matters more: 26 new questions such as "which papers test on MuSiQue?", asked twice of each agent. The score (F1) counts how many of the right papers a list names and how many wrong ones. The questions, the score and the rule for a win were committed before the first answer.
+
+| 50 papers | Agent without graph | Agent with graph |
+|---|---|---|
+| Score of the lists (F1, 1 is perfect) | 0.88 | 0.92 |
+| Right papers found | 81% | 85% |
+| Complete lists without a mistake | 25 of 52 | 30 of 52 |
+| Cost per answer | $0.0030 | $0.0024 |
+
+- **It is not shown that the graph gives better lists.** The difference is 0.03, with a 95% range from -0.02 to 0.11. The graph won nine questions, lost seven and tied ten. Nearly all of the difference comes from one question; without it, 0.005 is left.
+- **The agent with the graph was about 21% cheaper**, and cheaper on 19 of 26 questions. Cost was not named as a measure beforehand, so this is an observation to test again.
+- A larger library made the task harder for both agents. In the library of 20 papers both were almost perfect (1.00 without and 0.99 with the graph, 19 questions, asked once), so that size cannot show a difference.
+
+The answer key was read from the text of the papers by Claude, not from the graph, and nobody else has checked it. Models that did not know the method noted which papers each answer names, and code computed the scores. All questions ask for lists, so this says nothing about other questions. Plain RAG was planned but left out to stay near the budget, and one question was not asked with 20 papers for the same reason. 14 answers that OpenRouter refused for lack of credit were asked again.
 
 ## Prompt injection
 

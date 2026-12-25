@@ -5,7 +5,7 @@
 // Decided before the first answer (25 December 2026):
 // - The main number is the mean F1 of `agent` minus `agent without graph` in the library of 50 papers.
 // - The graph counts as better only if the 95% range of that difference is above zero.
-// - The library of 20 papers and plain RAG are shown for comparison.
+// - The library of 20 papers and plain RAG are shown for comparison. (Plain RAG was later left out to save money.)
 import type { Answer, Mode } from './judge'
 
 export interface ListKey {

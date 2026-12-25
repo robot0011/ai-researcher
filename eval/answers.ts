@@ -2,6 +2,8 @@
 //   bun eval/answers.ts [mode...]   asks only these modes, and keeps the recorded answers of the others
 // REPEATS=1 changes how often each question is asked.
 // MAX_COST=0.05 changes how many dollars one run may spend.
+// AT_ONCE=4 asks fewer questions at the same time, for when little credit is left.
+// RETRY=1 asks only what failed or was not asked in the last run, and keeps every other answer.
 import '../api/test-db/setup'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Answer, Mode, Step } from './judge'
@@ -19,7 +21,7 @@ const { closeGraph, prepareGraph } = await import('../api/src/graph')
 const { prepareVectors } = await import('../api/src/vectors')
 const { chunks, papers } = await import('../api/src/schema')
 
-const AT_ONCE = 12 // OpenRouter holds back money for each open request, and refuses more than the balance covers.
+const AT_ONCE = Number(process.env.AT_ONCE ?? 12) // OpenRouter holds back money for each open request, and refuses more than the balance covers.
 // The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
 const REPEATS = Number(process.env.REPEATS ?? (questionSet === 'library' ? 1 : 3))
 const MAX_COST = Number(process.env.MAX_COST ?? 0.15)
@@ -127,10 +129,14 @@ async function record(q: Question, mode: Mode, run: number): Promise<Answer> {
   }
 }
 
+const recorded = questionSet === 'lists' ? listAnswersFile(librarySize) : resultFile('answers.json')
+const before: Answer[] = (await recorded.exists()) ? ((await recorded.json()) as (Answer | null)[]).filter((a) => a !== null) : []
+const answered = process.env.RETRY ? before.filter((a) => asked.includes(a.mode) && !a.error) : []
+const isAnswered = (q: Question, mode: Mode, run: number) => answered.some((a) => a.key.startsWith(`${q.id}|${mode}|${run}|`))
 // Modes take turns, so a slow moment at the provider does not hit only one of them.
 const jobs = Array.from({ length: REPEATS }, (_, i) => i + 1).flatMap((run) =>
   questions.flatMap((q) => asked.map((mode) => ({ q, mode, run }))),
-)
+).filter(({ q, mode, run }) => !isAnswered(q, mode, run))
 const answers: Answer[] = []
 let next = 0
 let spent = 0
@@ -152,8 +158,7 @@ await Promise.all(
     }
   }),
 )
-const recorded = questionSet === 'lists' ? listAnswersFile(librarySize) : resultFile('answers.json')
-const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).filter((a) => ALL_MODES.includes(a.mode) && !asked.includes(a.mode)) : []
+const kept = [...before.filter((a) => ALL_MODES.includes(a.mode) && !asked.includes(a.mode)), ...answered]
 await Bun.write(recorded, JSON.stringify([...kept, ...answers], null, 1))
 const failed = answers.filter((a) => a.error)
 console.log(`${answers.length} answers, ${failed.length} failed, $${answers.reduce((sum, a) => sum + a.cost, 0).toFixed(3)}`)
