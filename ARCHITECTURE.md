@@ -22,13 +22,14 @@ This is the development setup. In the Docker image there is no Vite: the API als
 
 ## The agents
 
-In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A sixth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Quick, Compare and Gaps are workflows: code fixes their steps. Only the research agent and the literature agent choose their own.
+In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A sixth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Quick, Compare and Gaps are workflows: code fixes their steps. In Plan, a model writes the steps once and code runs them. Only the research agent and the literature agent choose each step as they go.
 
 ```mermaid
 flowchart TD
     question([Question]):::person --> memory["<b>Short memory</b><br/>completes a follow-up<br/>from the chat"]:::model
     memory --> router["<b>Router</b><br/>picks the mode<br/>and the papers"]:::model
 
+    memory -.->|"Plan, chosen by hand"| plan
     router -->|"one fact"| quick
     router -->|"several parts"| research
     router -->|"compare, or find gaps"| team
@@ -37,7 +38,15 @@ flowchart TD
 
     subgraph quick [Quick]
         direction TB
-        search["Search once<br/>Qdrant, reranker"]:::data -->|"5 passages"| writer["<b>Answer writer</b>"]:::model
+        splitter["<b>Splitter</b><br/>one search<br/>for each fact"]:::model --> search["Qdrant,<br/>reranker"]:::data -->|"5 or 10<br/>passages"| writer["<b>Answer writer</b>"]:::model
+    end
+
+    subgraph plan [Plan]
+        direction TB
+        planner["<b>Planner</b><br/>writes all steps"]:::model --> approve["User approves<br/>web or big plans"]:::person
+        approve --> steps["Code runs<br/>the steps"]:::code
+        steps --> reviewer["<b>Source reviewer</b><br/>adds searches once"]:::model
+        reviewer --> planwriter["<b>Plan answer writer</b>"]:::model
     end
 
     subgraph research [Agent]
@@ -68,13 +77,15 @@ flowchart TD
     quick --> answer([Answer with sources]):::person
     research --> answer
     team --> answer
-    answer -->|"not in the library"| explain["<b>Web explainer</b><br/>one web search,<br/>a short explanation"]:::model
+    plan --> answer
+    answer -->|"in Auto: not<br/>in the library"| explain["<b>Web explainer</b><br/>one web search,<br/>a short explanation"]:::model
     explain --> explained([Explanation with links,<br/>and a button to Find papers]):::person
     literature --> suggestions([Up to 5 papers<br/>with reasons]):::person
     suggestions -->|"user adds one"| library["Paper joins the library,<br/>ready to ask again"]:::code
 
     style quick fill:none,stroke:#94a3b8
     style research fill:none,stroke:#94a3b8
+    style plan fill:none,stroke:#94a3b8
     style team fill:none,stroke:#94a3b8
     style literature fill:none,stroke:#94a3b8
     style chat fill:none,stroke:#94a3b8
@@ -84,12 +95,13 @@ flowchart TD
     classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
 
-Purple is a language model, green is search, grey is code and orange is what the user sends and gets. If the number of papers does not fit Compare or Gaps, nothing is answered yet and the user picks the papers.
+Purple is a language model, green is search, grey is code and orange is what the user sends, gets or decides. If the number of papers does not fit Compare or Gaps, nothing is answered yet and the user picks the papers.
 
 | Role | What the model decides | What code decides | File |
 |---|---|---|---|
 | Short memory | The full question behind a follow-up | Which turns it sees. The user sees the completed question, and words from the papers never go to the web | `follow-up.ts` |
 | Router | The mode, which papers the question names, and the language of Quick, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
+| Splitter | Which facts a question in Quick needs, and the paper of each | At most four searches, only in real papers | `split-question.ts` |
 | Answer writer | The words of the answer | Which passages it sees. It has no tools and cannot search | `answer-writer.ts` |
 | Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
 | Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
@@ -99,7 +111,8 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Web explainer | The words of the explanation | One search. A link that the search did not return is removed | `web.ts` |
 | Planner | The steps, or one question back when the message is unclear | Which steps exist, that every paper is real, and whether the user must approve | `plan.ts` |
 | Paper checker | Whether one paper meets a condition | A yes without a real passage does not count. Eight checks run at a time | `plan-run.ts` |
-| Source reviewer | Which searches are still missing | One review, with a fixed number of extra searches in the library only | `plan-run.ts` |
+| Source reviewer | Which searches are still missing | One review, with at most three extra searches, in the library only | `plan-run.ts` |
+| Plan answer writer | The words of the answer | It sees only what the steps found, and citations of sources that do not exist are removed | `plan-run.ts` |
 | Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it. A question sent here by mistake goes on to Quick | `small-talk.ts` |
 
 The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
@@ -185,7 +198,7 @@ flowchart TD
     approve -->|"checked again"| run["Code runs the steps,<br/>independent ones together"]:::code
     run <--> tools["search · check_all<br/>search_each · web"]:::data
     run --> review["<b>Source reviewer</b><br/>names missing searches, once"]:::model
-    review --> writer["<b>Answer writer</b>"]:::model
+    review --> writer["<b>Plan answer writer</b>"]:::model
     writer --> answer([Answer with sources]):::person
 
     classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
@@ -203,8 +216,12 @@ flowchart TD
 
 - Code decides when to ask the user, never the model.
 - The planner sees the question and the paper titles, but no passage. A web step therefore cannot carry text from inside a paper, and the reviewer cannot add one.
-- A waiting plan is saved in its chat, so it is still there after closing the page. It can run only once. If it fails or is stopped, it waits again.
-- When some papers could not be checked, the step and the answer say so.
+- A waiting plan is saved in its chat, so it is still there after closing the page. It can run only once. If it fails, is stopped, or the API restarts, it waits again.
+- The files are `plan.ts` (writes and checks the steps), `plan-run.ts` (runs them) and `answer-plan.ts` (joins both), behind `POST /api/chat/plan`, `/plan/run` and `/plan/cancel`.
+
+**Limits.** 6 steps, 100 papers for `check_all`, 20 papers for `search_each` and 3 extra searches. At $0.05 the review is skipped and the answer is written from what was found.
+
+**Failures.** If some papers could not be checked, or the web search failed, the step and the answer say so. Any other failure ends the run with an error, and the plan waits again.
 
 ## When the library has no answer
 
@@ -293,9 +310,9 @@ A reader sees about twenty passages of its paper and returns notes with passage 
 
 ## Chats
 
-Every answered question is saved in Postgres with its sources (`chats.ts`).
+Every answered question is saved in Postgres with its sources (`chats.ts`). A plan that waits for the user is saved the same way, and its answer takes its place.
 
-The app has a short memory (`follow-up.ts`). Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
+The app has a short memory (`follow-up.ts`). Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered, or planned, like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
 
 Earlier answers only explain what the user means. They are never a source, so every claim still has a page or a link. There is no long memory: a new chat knows nothing of older chats. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
 
