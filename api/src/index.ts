@@ -3,6 +3,7 @@ import { releaseInterruptedPlans } from './chats'
 import { prepareDatabase } from './db'
 import { env } from './env'
 import { countOutdatedPapers, prepareGraph } from './graph'
+import { mirrorMemory } from './memory'
 import { failInterruptedPapers, restoreVectors } from './papers'
 import { serveSite } from './site'
 import { startTracing, tracingAccount } from './tracing'
@@ -18,6 +19,7 @@ console.log(account ? `Tracing to ${account.baseUrl}` : 'Tracing is off: no Lang
 await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
 await failInterruptedPapers()
 await releaseInterruptedPlans()
+await mirrorMemory()
 const restored = await restoreVectors()
 if (restored > 0) console.log(`Copied ${restored} vectors from Postgres to Qdrant`)
 const outdated = await countOutdatedPapers()

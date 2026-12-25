@@ -64,7 +64,7 @@ export async function findNaming(paperUid: string, first: string[], second: stri
 
 export async function listPapers(scope: SearchScope) {
   return db
-    .select({ uid: papers.uid, title: papers.title, status: papers.status })
+    .select({ uid: papers.uid, title: papers.title, status: papers.status, readAt: papers.readAt })
     .from(papers)
     .innerJoin(libraries, eq(papers.libraryId, libraries.id))
     .where(

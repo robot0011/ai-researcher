@@ -5,31 +5,33 @@ import { z } from 'zod'
 import type { CallModel } from './agent'
 import { env } from './env'
 import { LLMError, usageDetails } from './llm'
-import { FINDINGS_NOTE } from './tools'
+import { MEMORY_NOTE, NOT_SENT, hideNotes } from './tools'
 
 const ROLES: Record<string, string> = { human: 'user', ai: 'assistant' }
 
 // Findings can repeat a paper word for word, so they stay here like the passages do.
-function toTrace(message: BaseMessage) {
+// What the model writes after it read the notes of the user can repeat them, so then its words and searches stay here too.
+function toTrace(message: BaseMessage, afterNotes = false) {
+  const isReply = message.type === 'ai' && afterNotes
   const calls = (message as AIMessage).tool_calls ?? []
-  const [content, findings] = message.text.split(FINDINGS_NOTE)
   return {
     role: ROLES[message.type] ?? message.type,
-    content: findings === undefined ? content : `${content}${FINDINGS_NOTE} [not sent]`,
+    content: isReply && message.text ? NOT_SENT : hideNotes(message.text),
     ...(message.type === 'tool' && { tool_call_id: (message as ToolMessage).tool_call_id }),
     ...(calls.length > 0 && {
-      tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })),
+      tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: isReply ? NOT_SENT : JSON.stringify(c.args) } })),
     }),
   }
 }
 
 export const callModel: CallModel = (messages, options) =>
   startActiveObservation(options.mayUseTools ? 'search-or-answer' : 'answer-at-limit', async (generation) => {
-    generation.update({ model: env.chatModel, input: messages.map(toTrace), metadata: { tools: options.tools.map((t) => t.name) } })
+    const readNotes = messages.findIndex((m) => m.type === 'tool' && m.text.includes(MEMORY_NOTE))
+    generation.update({ model: env.chatModel, input: messages.map((m, i) => toTrace(m, readNotes >= 0 && i > readNotes)), metadata: { tools: options.tools.map((t) => t.name) } })
     const { message, cost } = await requestMessage(messages, options)
     const tokens = message.usage_metadata
     generation.update({
-      output: toTrace(message),
+      output: toTrace(message, readNotes >= 0),
       ...usageDetails({ prompt_tokens: tokens?.input_tokens, completion_tokens: tokens?.output_tokens, cost }),
     })
     return { message, cost }

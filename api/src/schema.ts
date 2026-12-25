@@ -1,5 +1,5 @@
 import type { StoredAnswer } from './chats'
-import { index, integer, jsonb, pgTable, text, timestamp, vector } from 'drizzle-orm/pg-core'
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, vector } from 'drizzle-orm/pg-core'
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity()
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -24,6 +24,8 @@ export const papers = pgTable(
     totalEntities: integer('total_entities').notNull().default(0),
     status: text({ enum: ['processing', 'indexed', 'failed'] }).notNull().default('processing'),
     errorMessage: text('error_message'),
+    /** When the user marked the paper as read. */
+    readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index().on(t.libraryId)],
@@ -68,4 +70,28 @@ export const chatTurns = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index().on(t.chatId)],
+)
+
+// The long memory: what the user concluded, in their own words. It is never evidence for what a paper says.
+export const notes = pgTable(
+  'notes',
+  {
+    id: id(),
+    uid: text().notNull().unique(),
+    libraryId: integer('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
+    text: text().notNull(),
+    /** The question the user was reading about, if the note was written under an answer. */
+    question: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.libraryId)],
+)
+
+export const notePapers = pgTable(
+  'note_papers',
+  {
+    noteId: integer('note_id').notNull().references(() => notes.id, { onDelete: 'cascade' }),
+    paperId: integer('paper_id').notNull().references(() => papers.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.paperId] }), index().on(t.paperId)],
 )

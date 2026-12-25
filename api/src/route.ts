@@ -7,11 +7,11 @@ import { type PaperTask, TASKS, type TaskPaper, languageName } from './paper-tas
 
 export const MODES = {
   quick: 'The question asks for one fact, number, definition or explanation that a single passage of the papers can answer.',
-  agent: 'The question has several parts, needs facts from several papers, or is hard to place. A question about a particular detail, setup or score in two or more papers belongs here, even if it asks which one is higher or how they differ in it.',
+  agent: 'The question has several parts, needs facts from several papers, or is hard to place. A question about a particular detail, setup or score in two or more papers belongs here, even if it asks which one is higher or how they differ in it. So does a question about what the user noted, concluded or read before, or which paper of the library to read next.',
   compare: 'The user wants whole papers or their methods set side by side, as a table or overview, and asks about no particular detail.',
   gaps: 'The user wants research gaps, open problems across papers, or ideas for what to study next. A question about the limitations of one method is not this.',
   literature: 'The user asks to find, search for or recommend papers that are not in the library, such as on arXiv, newer work, or something to read on a topic. A question about a topic is not this. Neither is a request to find something in "my papers", "my library" or "these papers", or to choose among them: those are already in the library.',
-  chat: 'The message only greets, thanks or says goodbye, asks what this app can do or how to use it, or only refers to an earlier answer without a topic, such as "explain that more". A message that also asks for anything else is not this, even if it begins with a greeting. Neither is a question about general knowledge, however casual or playful it sounds.',
+  chat: 'The message only greets, thanks or says goodbye, asks what this app can do or how to use it, or only refers to an earlier answer without a topic, such as "explain that more". A message that also asks for anything else is not this, even if it begins with a greeting. Neither is a question about what the user noted, concluded or read about a topic: that is "agent". Neither is a question about general knowledge, however casual or playful it sounds.',
 } satisfies Record<'quick' | 'agent' | 'literature' | 'chat' | PaperTask, string>
 
 export type Mode = keyof typeof MODES

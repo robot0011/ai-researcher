@@ -18,6 +18,8 @@ Ask questions about your own research papers and check every answer on the page 
 | **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
 | **Find papers** | Get up to five papers from arXiv on a topic, each with a reason, and add the ones you want. |
 
+The app also remembers. Write a note under an answer, or mark a paper as read, and every new chat in that library can use it. **Memory** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.
+
 Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so. In Auto mode it then explains the topic briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the library, and then you can ask the question again.
 
 ![A table that compares three papers](docs/images/compare.jpg)
@@ -29,6 +31,8 @@ question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers wi
 ```
 
 In Agent mode, the graph (Neo4j) adds related passages to this and answers questions such as "which methods were tested on PopQA?" across papers.
+
+The graph also holds your notes and the papers you read, linked to the same papers and names. So the agent can answer "what did I conclude about CRAG, and what should I read next?" in a new chat. The scores below were measured before this tool was added.
 
 Plan mode writes all steps first and code runs them. A plan that searches the web, or checks more than 10 papers, waits until you approve it. Its answers have not been measured yet, so the scores below do not cover it.
 

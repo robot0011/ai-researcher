@@ -15,7 +15,7 @@ import { planSearch } from './search-plan'
 import { type SearchScope, type Source, findPassages, listPapers, searchChunks } from './search'
 import { type ChatReply, replyToChat } from './small-talk'
 import { mergeParts, splitQuestion } from './split-question'
-import { MAX_QUERY, createTools } from './tools'
+import { MAX_QUERY, MEMORY_TOOL, NOT_SENT, createTools } from './tools'
 import { describeSources, observeAgent } from './tracing'
 import { type WebAnswer, explainFromWeb } from './web'
 
@@ -85,9 +85,13 @@ export const answerWithAgent = (
   { signal, graph = true }: { signal?: AbortSignal; graph?: UseGraph } = {},
 ): AnswerEvents =>
   observeAgent('run-research-agent', { input: question, metadata: { ...scope, graph } }, signal, async function* (agent) {
+    let recalled = false
     for await (const event of streamAgent(question, scope, graph, signal)) {
+      if (event.type === 'calls') recalled ||= event.calls.some((c) => c.tool === MEMORY_TOOL)
       if (event.type === 'answer') {
-        agent.update({ output: event.content, metadata: { stopped: event.stopped ?? 'finished', cited: describeSources(event.sources) } })
+        // Without a source an answer from the notes looks like a gap in the library, and Auto would search the web for it.
+        if (recalled) event.missing = false
+        agent.update({ output: recalled ? NOT_SENT : event.content, metadata: { stopped: event.stopped ?? 'finished', cited: describeSources(event.sources) } })
       }
       yield event
     }

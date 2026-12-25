@@ -11,9 +11,10 @@ import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
 import { RerankError } from './rerank'
 import { type CompleteQuestion, chatStep, readInChat } from './follow-up'
-import { deletePaperGraph, readPaperGraph } from './graph'
+import { deletePaperGraph, readPaperGraph, replaceMemoryGraph } from './graph'
 import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
+import { deleteNote, markRead, readMemory, readMemoryMap, saveNote } from './memory'
 import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
 import { TASKS } from './paper-tasks'
@@ -74,6 +75,7 @@ const libraryRoutes = new Elysia({ prefix: '/api/libraries', tags: ['Libraries']
       await deletePaperGraph(removed)
       await deletePaperVectors(removed)
     }
+    await replaceMemoryGraph(params.uid, null)
     const deleted = await db.delete(libraries).where(eq(libraries.uid, params.uid)).returning({ id: libraries.id })
     if (deleted.length === 0) return status(404, { detail: 'Library not found' })
     await Promise.all(removed.map(deletePaperFile))
@@ -104,6 +106,7 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
         total_entities: paper.totalEntities,
         status: paper.status,
         error_message: paper.errorMessage,
+        read_at: paper.readAt?.toISOString() ?? null,
         created_at: paper.createdAt.toISOString(),
       }))
     },
@@ -142,6 +145,14 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
       headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline', 'x-content-type-options': 'nosniff' },
     })
   })
+  .put(
+    '/:uid/read',
+    async ({ params, body }) => {
+      if (!(await markRead(params.uid, body.read))) return status(404, { detail: 'Paper not found' })
+      return { paper_uid: params.uid, read: body.read }
+    },
+    { body: t.Object({ read: t.Boolean() }), detail: { description: 'Remembers that the user has read this paper, or forgets it.' } },
+  )
   .delete('/:uid', async ({ params }) => {
     await deletePaperGraph([params.uid])
     await deletePaperVectors([params.uid])
@@ -156,6 +167,48 @@ const graphRoutes = new Elysia({ prefix: '/api/graph', tags: ['Graph'] }).get(
   async ({ query }) => readPaperGraph(await listPaperUids({ libraryUid: query.library_uid, paperUid: query.paper_uid })),
   { query: t.Object({ library_uid: t.Optional(t.String()), paper_uid: t.Optional(t.String()) }) },
 )
+
+const memoryRoutes = new Elysia({ prefix: '/api/memory', tags: ['Memory'] })
+  .get(
+    '',
+    async ({ query }) => {
+      const { notes, read, next } = await readMemory(query.library_uid)
+      return {
+        notes: notes.map((n) => ({ note_uid: n.uid, text: n.text, question: n.question, paper_uids: n.papers, topics: n.topics, created_at: n.createdAt.toISOString() })),
+        read,
+        next: next.map((p) => ({ paper_uid: p.uid, title: p.title, via: p.via })),
+      }
+    },
+    {
+      query: t.Object({ library_uid: t.String() }),
+      detail: { description: 'What the user noted and read in a library, and which papers of the library connect to it but were not opened yet.' },
+    },
+  )
+  .get('/graph', ({ query }) => readMemoryMap(query.library_uid), { query: t.Object({ library_uid: t.String() }) })
+  .post(
+    '/notes',
+    async ({ body }) => {
+      const text = body.text.trim()
+      if (!text) return status(400, { detail: 'A note cannot be empty' })
+      const library = await findLibrary(body.library_uid)
+      if (!library) return status(404, { detail: 'Library not found' })
+      const uid = await saveNote({ libraryUid: body.library_uid, text, question: body.question?.trim() || null, paperUids: body.paper_uids })
+      if (!uid) return status(400, { detail: 'Some of these papers are not in this library' })
+      return { note_uid: uid }
+    },
+    {
+      body: t.Object({
+        library_uid: t.String(),
+        text: t.String({ maxLength: 2000 }),
+        question: t.Optional(t.Nullable(t.String({ maxLength: 4000 }))),
+        paper_uids: t.Array(t.String(), { maxItems: 20 }),
+      }),
+    },
+  )
+  .delete('/notes/:uid', async ({ params }) => {
+    if (!(await deleteNote(params.uid))) return status(404, { detail: 'Note not found' })
+    return { deleted: true, note_uid: params.uid }
+  })
 
 const chatBody = t.Object({
   message: t.String({ minLength: 1, maxLength: 4000 }),
@@ -453,6 +506,7 @@ export const app = new Elysia()
   .use(libraryRoutes)
   .use(paperRoutes)
   .use(graphRoutes)
+  .use(memoryRoutes)
   .use(chatRoutes)
   .use(planRoutes)
   .use(historyRoutes)

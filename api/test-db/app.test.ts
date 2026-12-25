@@ -354,7 +354,7 @@ const useGraphTool = async (tool: string, args: object, library: string) => {
   graphCall = [tool, args]
   try {
     const events = await askAgent('cats?', library)
-    return { told: lastPrompt, result: events.find((e) => e.results?.some((r: any) => r.id === 'b')).results.find((r: any) => r.id === 'b') }
+    return { told: lastPrompt, answer: events.at(-1), result: events.find((e) => e.results?.some((r: any) => r.id === 'b')).results.find((r: any) => r.id === 'b') }
   } finally {
     graphCall = ['explore_graph', { topic: 'animals' }]
   }
@@ -1067,5 +1067,81 @@ test('an unclear question is answered with options, and not asked twice', async 
   const ask = async (more: object) => (await stream('/api/chat/plan', { message: 'Cats?', library_uid: library, ...more })).events.at(-1)
   expect(await ask({})).toMatchObject({ kind: 'clarify', content: 'Which cats?', options: ['Big', 'Small'] })
   expect((await ask({ may_ask: false })).kind).toBeUndefined()
+  await remove()
+})
+
+test('keeps notes and read papers across chats, and connects them to papers and topics', async () => {
+  const { library, uids, remove } = await inLibrary('Memory', ['Alpha-RAG scores 5 on Beds against Beta-RAG'], ['Gamma-RAG scores 6 on Beds against Beta-RAG'], ['Rocket uses Fuel'])
+  const memory = async () => (await call('GET', `/api/memory?library_uid=${library}`)).body
+  expect(await memory()).toEqual({ notes: [], read: [], next: [] })
+
+  const saved = await call('POST', '/api/memory/notes', { library_uid: library, text: ' Beds is too small. ', question: 'What is Beds?', paper_uids: [uids[0]] })
+  expect(saved.status).toBe(200)
+  const { notes, next } = await memory()
+  expect(notes).toEqual([{ note_uid: saved.body.note_uid, text: 'Beds is too small.', question: 'What is Beds?', paper_uids: [uids[0]], topics: ['Beds'], created_at: expect.any(String) }])
+  expect(next.map((p: any) => p.paper_uid)).toEqual([uids[1]])
+  expect(next[0].via).toContain('Beds')
+
+  expect((await call('PUT', `/api/papers/${uids[1]}/read`, { read: true })).status).toBe(200)
+  expect(await memory()).toMatchObject({ read: [uids[1]], next: [] })
+  await call('PUT', `/api/papers/${uids[1]}/read`, { read: false })
+  expect(await memory()).toMatchObject({ read: [], next: [{ paper_uid: uids[1] }] })
+
+  const { nodes, edges } = (await call('GET', `/api/memory/graph?library_uid=${library}`)).body
+  const linked = (type: string) => edges.filter((e: any) => e.type === type).map((e: any) => [e.source, e.target])
+  expect(linked('WROTE')).toEqual([[library, saved.body.note_uid]])
+  expect(linked('FROM')).toEqual([[saved.body.note_uid, uids[0]]])
+  const beds = nodes.find((n: any) => n.properties.name === 'Beds').id
+  expect(linked('ON')).toEqual([[saved.body.note_uid, beds]])
+  expect(linked('MENTIONS')).toContainEqual([uids[1], beds])
+
+  const other = await inLibrary('Other memory', ['Alpha-RAG scores 5 on Beds against Beta-RAG'])
+  expect((await call('GET', `/api/memory?library_uid=${other.library}`)).body).toEqual({ notes: [], read: [], next: [] })
+  expect((await call('POST', '/api/memory/notes', { library_uid: other.library, text: 'Mine', paper_uids: [uids[0]] })).status).toBe(400)
+  expect((await call('POST', '/api/memory/notes', { library_uid: library, text: '  ', paper_uids: [] })).status).toBe(400)
+  expect((await call('POST', '/api/memory/notes', { library_uid: 'lib_gone', text: 'Mine', paper_uids: [] })).status).toBe(404)
+  await other.remove()
+
+  expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(200)
+  expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(404)
+  expect(await memory()).toEqual({ notes: [], read: [], next: [] })
+  await remove()
+})
+
+test('memory stays connected when a paper is indexed again, and leaves with its library', async () => {
+  const { library, uids, remove } = await inLibrary('Again', ['Alpha-RAG scores 5 on Beds against Beta-RAG'], ['Gamma-RAG scores 6 on Beds against Beta-RAG'])
+  await call('POST', '/api/memory/notes', { library_uid: library, text: 'Look at Beds', paper_uids: [uids[0]] })
+  const memory = async () => (await call('GET', `/api/memory?library_uid=${library}`)).body
+  const before = await memory()
+  const [paper] = await db.select().from(papers).where(eq(papers.uid, uids[0]!))
+  await reindexPaper(paper!, makePdf(['Alpha-RAG scores 5 on Beds against Beta-RAG']))
+  expect(await memory()).toEqual(before)
+
+  await call('DELETE', `/api/papers/${uids[0]}`)
+  expect(await memory()).toMatchObject({ notes: [{ text: 'Look at Beds', paper_uids: [], topics: ['Beds'] }], next: [{ paper_uid: uids[1] }] })
+
+  await remove()
+  const driver = neo4j.driver(env.neo4jUrl, neo4j.auth.basic(env.neo4jUser, env.neo4jPassword))
+  expect((await driver.executeQuery('MATCH (n:Note|Reader) RETURN count(n) AS n')).records[0]!.get('n').toNumber()).toBe(0)
+  await driver.close()
+})
+
+test('the agent can recall notes, never as a source, and never sends them to Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Recall', ['Alpha-RAG scores 5 on Beds against Beta-RAG'], ['Gamma-RAG scores 6 on Beds against Beta-RAG'])
+  const recall = () => useGraphTool('recall_memory', { topic: 'Beds' }, library)
+  expect((await recall()).result).toMatchObject({ found: 0, added: 0 })
+  expect(lastPrompt).toContain('has not saved anything')
+
+  await call('POST', '/api/memory/notes', { library_uid: library, text: 'Secret thought about Beds', paper_uids: [uids[0]] })
+  forgetTraces()
+  const { result, answer } = await recall()
+  expect(result).toMatchObject({ found: 1, added: 0 })
+  expect(lastPrompt).toContain('Secret thought about Beds')
+  expect(lastPrompt).toContain('not evidence')
+  expect(JSON.stringify(answer.citations)).not.toContain('Secret thought')
+  const { sent } = await traceOf('run-research-agent')
+  expect(sent).toContain('recall_memory')
+  expect(sent).not.toContain('Secret thought')
+  expect(sent).not.toContain('Cats sleep [1]')
   await remove()
 })

@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Loader2,
   AlertCircle,
+  BookCheck,
+  BookOpen,
   Layers,
   Trash2,
   FolderPlus,
@@ -22,6 +24,7 @@ interface PaperListProps {
   selectedPaperUid: string | null
   onSelectPaper: (paperUid: string | null) => void
   onUploadSuccess: () => void
+  onMarkRead: (paperUid: string, read: boolean) => Promise<void>
   onDeletePaper: (paperUid: string) => Promise<void>
 }
 
@@ -36,6 +39,7 @@ export const PaperList: React.FC<PaperListProps> = ({
   onSelectPaper,
   onUploadSuccess,
   onDeletePaper,
+  onMarkRead,
 }) => {
   const [isUploading, setIsUploading] = useState(false)
   const [isDraggingOver, setIsDraggingOver] = useState(false)
@@ -371,33 +375,49 @@ export const PaperList: React.FC<PaperListProps> = ({
                   </div>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={async (e) => {
-                    e.stopPropagation()
-                    setDeletingUid(p.paper_uid)
-                    try {
-                      await onDeletePaper(p.paper_uid)
-                    } finally {
-                      setDeletingUid(null)
-                    }
-                  }}
-                  className="btn-ghost"
-                  style={{
-                    padding: '4px 6px',
-                    alignSelf: 'flex-start',
-                    color: 'var(--text-dim)',
-                    flexShrink: 0,
-                  }}
-                  title="Remove from Library & Knowledge Graph"
-                >
-                  {isDeleting ? (
-                    <Loader2 className="spin" style={{ width: 13, height: 13 }} />
-                  ) : (
-                    <Trash2 style={{ width: 13, height: 13 }} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flexShrink: 0 }}>
+                  {p.status === 'indexed' && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkRead(p.paper_uid, !p.read_at)}
+                      aria-pressed={Boolean(p.read_at)}
+                      aria-label={`I have read ${p.title}`}
+                      className="btn-ghost"
+                      style={{ padding: '4px 6px', alignSelf: 'flex-start', color: p.read_at ? 'var(--accent-amber)' : 'var(--text-dim)', flexShrink: 0 }}
+                      title={p.read_at ? 'You marked this as read. Click to undo' : 'Mark as read'}
+                    >
+                      {p.read_at ? <BookCheck style={{ width: 14, height: 14 }} /> : <BookOpen style={{ width: 14, height: 14 }} />}
+                    </button>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={async (e) => {
+                      e.stopPropagation()
+                      setDeletingUid(p.paper_uid)
+                      try {
+                        await onDeletePaper(p.paper_uid)
+                      } finally {
+                        setDeletingUid(null)
+                      }
+                    }}
+                    className="btn-ghost"
+                    style={{
+                      padding: '4px 6px',
+                      alignSelf: 'flex-start',
+                      color: 'var(--text-dim)',
+                      flexShrink: 0,
+                    }}
+                    title="Remove from Library & Knowledge Graph"
+                  >
+                    {isDeleting ? (
+                      <Loader2 className="spin" style={{ width: 13, height: 13 }} />
+                    ) : (
+                      <Trash2 style={{ width: 13, height: 13 }} />
+                    )}
+                  </button>
+                </div>
               </div>
             )
           })

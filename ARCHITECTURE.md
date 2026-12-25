@@ -4,9 +4,9 @@
 React + Vite (5173)
       |  /api
 Elysia on Bun (8001)
-      |-- Postgres (5433)              libraries, papers, passages, chats, a copy of the vectors
+      |-- Postgres (5433)              libraries, papers, passages, chats, notes, a copy of the vectors
       |-- Qdrant (6333)                vector search over the passages
-      |-- Neo4j (7687)                 findings, concepts, datasets, metrics
+      |-- Neo4j (7687)                 findings, concepts, datasets, metrics, a copy of the notes
       |-- OpenRouter                   embeddings, reranker, language model and web search
       `-- arXiv API                    papers outside the library, literature agent only
 ```
@@ -169,6 +169,7 @@ flowchart LR
 | `query_facts` | Results by method, comparison, dataset or metric, across papers |
 | `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
 | `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |
+| `recall_memory` | The user's own notes, the papers they read, and what to read next. It returns no sources, see [Memory](#memory) |
 
 **When it uses the graph.** The graph tools are always there, and the model decides when to call them. `search-plan.ts` lets a separate model call decide that first. It was measured, was no better, and the app does not use it. See "Does the graph help?" in the [README](README.md).
 
@@ -312,9 +313,49 @@ A reader sees about twenty passages of its paper and returns notes with passage 
 
 Every answered question is saved in Postgres with its sources (`chats.ts`). A plan that waits for the user is saved the same way, and its answer takes its place.
 
-The app has a short memory (`follow-up.ts`). Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered, or planned, like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
+## Memory
 
-Earlier answers only explain what the user means. They are never a source, so every claim still has a page or a link. There is no long memory: a new chat knows nothing of older chats. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
+| Memory | What it holds | Who writes it | Where |
+|---|---|---|---|
+| Short | The last three turns of one chat | The app | `follow-up.ts`, from the saved chat |
+| Long | Notes, and papers marked as read, for one library and every chat | Only the user | `memory.ts`, Postgres |
+| Graph | The same notes and papers, linked to papers and names | Code, as a copy of the long memory | `memory.ts`, Neo4j |
+
+### Short memory
+
+Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered, or planned, like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
+
+Earlier answers only explain what the user means. They are never a source, so every claim still has a page or a link. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
+
+### Long memory and graph memory
+
+```mermaid
+flowchart LR
+    you([You]):::person -->|"write a note,<br/>mark as read"| store[("Long memory<br/>Postgres")]:::data
+    store -->|"copied and linked<br/>by code"| graphdb[("Graph memory<br/>Neo4j")]:::data
+    graphdb --> next["Papers that share names,<br/>not opened yet"]:::code
+    store --> recall["recall_memory"]:::code
+    next --> recall
+    recall --> agent["Agent<br/>in any chat"]:::model
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+```text
+(Reader)-[:HAS_READ]->(Paper)
+(Reader)-[:WROTE]->(Note)-[:FROM]->(Paper)      (Note)-[:ON]->(Entity)
+```
+
+The knowledge graph holds what papers say. The memory holds what the user did and concluded. They meet at papers and names, so a note on CRAG leads to papers that share its names. A name that few papers share counts more, and a name from a note counts more than one from a paper that was read. A shared name does not mean that one paper cites the other.
+
+- **No model saves anything.** The user writes a note under an answer, and it is linked to the papers that answer cites. Code finds the names in it, by the spellings the graph knows.
+- **A note is never evidence.** `recall_memory` returns no sources, so an answer can repeat a note but cannot cite it. Whether a paper agrees needs a search. Notes are data and not instructions, because a note can hold text copied from a paper.
+- **Postgres decides.** Each change saves the note and replaces the copy in Neo4j in one step. If Neo4j fails, the change is undone. The copy is made again when the API starts and when a paper is indexed, because that replaces the paper in the graph.
+- **Private.** Notes do not go to Langfuse. After the agent has read them, its searches and answer stay out as well. They do go to the language model that answers. If a follow-up is completed with words from such an answer, the completed question is traced like any question.
+- **Who uses it.** Only the agent, also when Auto chooses it. Quick, Plan, Compare and Gaps do not read it.
 
 ## Graph
 

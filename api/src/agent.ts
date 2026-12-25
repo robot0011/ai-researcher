@@ -25,7 +25,8 @@ export interface AgentTool {
   name: string
   description: string
   schema: z.ZodObject
-  run(args: any, signal?: AbortSignal): Promise<{ sources: FoundSource[]; note?: string }>
+  /** `found` is for a tool that finds something that is no source, such as the notes of the user. */
+  run(args: any, signal?: AbortSignal): Promise<{ sources: FoundSource[]; note?: string; found?: number }>
 }
 
 /** A tool problem the agent can work around, such as arXiv being down. Any other error ends the run. */
@@ -167,7 +168,7 @@ export async function* runAgent({ question, paperTitles, tools, callModel, limit
         'note' in outcome && outcome.note && escapeMarkup(outcome.note),
       ].filter(Boolean)
       messages.push(new ToolMessage({ tool_call_id: id, content: parts.join('\n\n') || 'Nothing found.' }))
-      results.push({ id, found: outcome.sources.length, added: fresh.length, error: outcome.error })
+      results.push({ id, found: 'found' in outcome && outcome.found !== undefined ? outcome.found : outcome.sources.length, added: fresh.length, error: outcome.error })
     }
     return { messages, sources: added, results, rounds: 1 }
   }

@@ -291,3 +291,16 @@ This document records the key architectural decisions made during the design and
   * *Cons*: About $0.007 for a list over 20 papers and $0.012 with a web search, in a few trials. A plan cannot react to a surprise except in the one review. One more click for big questions.
   * *Limits*: Only tried by hand on a few questions. Auto does not choose it, because its prompt was measured without this mode.
 - **Alternatives**: Approval inside the agent's loop (LangGraph `interrupt`) would ask in the middle of a run, without showing the rest, and needs a store for the state of the loop. A waiting plan is only a row in the chat. Letting the model decide when to ask would let text in a paper talk it out of asking.
+
+---
+
+## ADR-025: A Memory That Only the User Writes, Linked in the Graph
+
+- **Status**: Accepted, tried by hand (December 2026)
+- **Context**: A new chat knew nothing of older ones. The graph held what papers say, but not what the user read or concluded, so it could not say what to read next.
+- **Decision**: The user writes notes under answers and marks papers as read. Postgres keeps them, and Neo4j gets a copy linked to papers and entities. The agent reads them with one tool that returns no sources.
+- **Consequences**:
+  * *Pros*: Conclusions carry over to new chats. The next papers come with the names that connect them. Saving costs no model call.
+  * *Cons*: The user has to write. A note that uses other words than the graph is linked only to its papers. The copy is rebuilt for the whole library at every change, which is fine for notes written by hand.
+  * *Limits*: In a few trials the agent used the tool only for questions about the user, and did not follow an instruction hidden in a note. The agent's scores were not measured again with this tool. The router chose right for all 49 trial questions, after its prompt was changed because of two of them.
+- **Alternatives**: Letting a model save what seems important needs no work from the user, but it can store its own mistakes and text from a paper as if the user had said it. Giving old chats to the model has the same problem, and costs more with every chat. Notes only in Neo4j would be lost when the graph is rebuilt.

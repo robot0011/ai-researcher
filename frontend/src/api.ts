@@ -1,4 +1,4 @@
-import { AgentStep, ChatMessage, ChatSummary, NeedsPapers, PaperTask, PlanStep, SavedChat } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, Memory, NeedsPapers, NewNote, PaperTask, PlanStep, SavedChat, SubgraphData } from './types.ts'
 
 export interface ChatRequest {
   message: string
@@ -42,6 +42,26 @@ export const readChat = async (chatUid: string): Promise<SavedChat> =>
 
 export const deleteChat = async (chatUid: string): Promise<void> => {
   await request(`/api/chats/${encodeURIComponent(chatUid)}`, { method: 'DELETE' })
+}
+
+export const readMemory = async (libraryUid: string): Promise<Memory> =>
+  (await request(`/api/memory?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+
+export const readMemoryGraph = async (libraryUid: string): Promise<SubgraphData> =>
+  (await request(`/api/memory/graph?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+
+export const saveNote = async (libraryUid: string, note: NewNote): Promise<void> => {
+  await post('/api/memory/notes', { library_uid: libraryUid, ...note })
+}
+
+export const deleteNote = async (noteUid: string): Promise<void> => {
+  await request(`/api/memory/notes/${encodeURIComponent(noteUid)}`, { method: 'DELETE' })
+}
+
+export const markRead = async (paperUid: string, read: boolean): Promise<void> => {
+  await request(`/api/papers/${encodeURIComponent(paperUid)}/read`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ read }),
+  })
 }
 
 export async function askQuick(body: ChatRequest, signal: AbortSignal): Promise<ChatMessage> {

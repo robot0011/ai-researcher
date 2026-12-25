@@ -1,12 +1,14 @@
 import React, { useRef, useEffect } from 'react'
-import { AgentStep, ChatMessage, ChatMode, Citation, Paper, Plan, PlanStep } from '../types.ts'
+import { AgentStep, ChatMessage, ChatMode, Citation, NewNote, Paper, Plan, PlanStep } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
 import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
+import { NoteForm } from './NoteForm.tsx'
 import { PaperPicker } from './PaperPicker.tsx'
 import { PaperSuggestions } from './PaperSuggestions.tsx'
 import { PlanCard } from './PlanCard.tsx'
 import { SourceList } from './SourceList.tsx'
+import { splitByUse } from '../citations.ts'
 import { askedBefore, literatureOffer } from '../literature.ts'
 import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../tasks.ts'
 import { Send, Bot, User, Sparkles, Network, X, Loader2, Search, Square } from 'lucide-react'
@@ -36,6 +38,7 @@ interface ResearchChatProps {
   onFindPapers: (question: string) => void
   onAddPaper: (suggestion: Citation) => Promise<void>
   onAskAgain: (question: string) => void
+  onSaveNote: (note: NewNote) => Promise<void>
   onRunPlan: (plan: Plan, steps: PlanStep[]) => void
   onCancelPlan: (plan: Plan) => void
   /** The user says what an unclear question means. */
@@ -55,6 +58,14 @@ const WAITING: Record<ChatMode, string> = {
   compare: 'Reading the papers...',
   gaps: 'Reading the papers...',
   literature: 'Choosing words to search arXiv with...',
+}
+
+// Errors and "Stopped." have no kind and no sources, so only an answer with sources or from the web gets a note.
+const canNote = (m: ChatMessage) => m.kind !== 'literature' && Boolean(m.citations?.length)
+
+const citedPapers = (m: ChatMessage, papers: Paper[]) => {
+  const cited = new Set(splitByUse(m.content, m.citations ?? []).cited.map((c) => c.paper_uid))
+  return papers.filter((p) => cited.has(p.paper_uid))
 }
 
 export const ResearchChat: React.FC<ResearchChatProps> = ({
@@ -79,6 +90,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onFindPapers,
   onAddPaper,
   onAskAgain,
+  onSaveNote,
   onRunPlan,
   onCancelPlan,
   onClarify,
@@ -358,6 +370,13 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                       )}
                       <SourceList content={m.content} citations={m.citations} paperTitle={paperTitle} openSource={openSource} onOpenSource={onOpenSource} />
                     </div>
+                  )}
+
+                  {!isUser && question && canNote(m) && (
+                    <NoteForm
+                      papers={citedPapers(m, papers)}
+                      onSave={(text) => onSaveNote({ text, question, paper_uids: citedPapers(m, papers).map((p) => p.paper_uid) })}
+                    />
                   )}
 
                   {offer && (

@@ -21,6 +21,8 @@ export interface Paper {
   total_entities: number
   status: 'pending' | 'processing' | 'indexed' | 'failed'
   error_message?: string | null
+  /** When the user marked the paper as read. */
+  read_at?: string | null
   created_at: string
 }
 
@@ -45,6 +47,20 @@ export interface GraphEdge {
 export interface SubgraphData {
   nodes: GraphNode[]
   edges: GraphEdge[]
+}
+
+/** What the user saved in a library. Only the user adds to it. */
+export interface Memory {
+  notes: { note_uid: string; text: string; question: string | null; paper_uids: string[]; topics: string[]; created_at: string }[]
+  read: string[]
+  /** Papers that share names with what the user read or noted, but that they have not opened. */
+  next: { paper_uid: string; title: string; via: string[] }[]
+}
+
+export interface NewNote {
+  text: string
+  question: string | null
+  paper_uids: string[]
 }
 
 export interface Citation {

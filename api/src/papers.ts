@@ -8,6 +8,7 @@ import { env } from './env'
 import { extractKnowledge, retryOnce } from './extract'
 import { deletePaperGraph, readKnownEntities, readVocabulary, savePaperGraph } from './graph'
 import { generateText } from './llm'
+import { mirrorMemory } from './memory'
 import { type Knowledge, matchToKnown, placeInLibrary } from './ontology'
 import { chunkBlocks, readPaper } from './pdf'
 import { chunks, libraries, papers } from './schema'
@@ -97,6 +98,8 @@ async function addToGraph(paper: NewPaper, title: string, extracted: Knowledge):
   await deletePaperGraph([paper.uid])
   const { graph, merges } = matchToKnown(placed.graph, await readKnownEntities())
   await savePaperGraph({ uid: paper.uid, title }, graph, merges)
+  // The links of notes went with the old paper, and joined entities can belong to any library.
+  await mirrorMemory()
   return graph.entities.length + graph.findings.length
 }
 

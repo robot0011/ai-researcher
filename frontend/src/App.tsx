@@ -1,18 +1,20 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper, Plan, PlanStep } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askPlan, askQuick, cancelPlan, deleteChat, findPapers, listChats, readChat, runPlan, runTask } from './api.ts'
+import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, SubgraphData } from './types.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, askQuick, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readMemory, readMemoryGraph, saveNote, runPlan, runTask } from './api.ts'
 import { arxivId } from './literature.ts'
 import { isTask } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
 import { PaperList } from './components/PaperList.tsx'
 import { ResearchChat } from './components/ResearchChat.tsx'
 import { GraphCanvas } from './components/GraphCanvas.tsx'
+import { MemoryPanel } from './components/MemoryPanel.tsx'
 import { PanelErrorBoundary } from './components/PanelErrorBoundary.tsx'
 import { SidePanel, SideTab } from './components/SidePanel.tsx'
 import {
   BrainCircuit,
   FileText,
+  NotebookPen,
   RefreshCw,
   PanelRightClose,
   PanelRightOpen,
@@ -79,6 +81,23 @@ export default function App() {
     queryKey: ['chats', activeLibraryUid],
     queryFn: () => listChats(activeLibraryUid),
   })
+
+  const showsMemory = panelOpen && tab === 'memory'
+  const showsPaper = panelOpen && !showsMemory
+  const { data: memory, error: memoryError, refetch: refetchMemory } = useQuery<Memory>({
+    queryKey: ['memory', activeLibraryUid],
+    queryFn: () => readMemory(activeLibraryUid),
+    enabled: showsMemory,
+  })
+  const { data: memoryGraph, error: memoryGraphError, refetch: refetchMemoryGraph } = useQuery<SubgraphData>({
+    queryKey: ['memory-graph', activeLibraryUid],
+    queryFn: () => readMemoryGraph(activeLibraryUid),
+    enabled: showsMemory,
+  })
+  const changeMemory = async (change: Promise<void>) => {
+    await change
+    await Promise.all([refetchPapers(), ...(showsMemory ? [refetchMemory(), refetchMemoryGraph()] : [])])
+  }
 
   const chatMutation = useMutation({
     mutationFn: async ({ text, mode, paperUid, signal, clarified, approved }: Asked) => {
@@ -322,17 +341,40 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setPanelOpen((v) => !v)}
-            className={`btn-secondary ${panelOpen ? 'active' : ''}`}
+            onClick={() => {
+              setTab('memory')
+              setPanelOpen(!showsMemory)
+            }}
+            aria-pressed={showsMemory}
+            className="btn-secondary"
             style={{
               padding: '6px 11px',
               fontSize: '0.78rem',
-              borderColor: panelOpen ? 'var(--border-active)' : undefined,
-              color: panelOpen ? '#c7d2fe' : undefined,
+              borderColor: showsMemory ? 'var(--border-active)' : undefined,
+              color: showsMemory ? '#c7d2fe' : undefined,
             }}
-            title={panelOpen ? 'Hide the paper and graph' : 'Show the paper and graph'}
+            title="Your notes and the papers you have read"
           >
-            {panelOpen ? <PanelRightClose style={{ width: 14, height: 14 }} /> : <PanelRightOpen style={{ width: 14, height: 14 }} />}
+            <NotebookPen style={{ width: 14, height: 14 }} />
+            <span>Memory</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (showsMemory) setTab(openSource ? 'pdf' : 'graph')
+              else setPanelOpen((v) => !v)
+            }}
+            className={`btn-secondary ${showsPaper ? 'active' : ''}`}
+            style={{
+              padding: '6px 11px',
+              fontSize: '0.78rem',
+              borderColor: showsPaper ? 'var(--border-active)' : undefined,
+              color: showsPaper ? '#c7d2fe' : undefined,
+            }}
+            title={showsPaper ? 'Hide the paper and graph' : 'Show the paper and graph'}
+          >
+            {showsPaper ? <PanelRightClose style={{ width: 14, height: 14 }} /> : <PanelRightOpen style={{ width: 14, height: 14 }} />}
             <span>Paper & graph</span>
           </button>
 
@@ -375,6 +417,7 @@ export default function App() {
                 refetchPapers()
               }}
               onDeletePaper={handleDeletePaper}
+              onMarkRead={(uid, read) => changeMemory(markRead(uid, read))}
             />
             <ChatHistory
               chats={chats}
@@ -409,6 +452,7 @@ export default function App() {
               onFindPapers={(question) => ask(question, 'literature', null)}
               onAddPaper={handleAddPaper}
               onAskAgain={handleAskAgain}
+              onSaveNote={(note: NewNote) => changeMemory(saveNote(activeLibraryUid, note))}
               onRunPlan={handleRunPlan}
               onCancelPlan={handleCancelPlan}
               onClarify={(question, meaning) => ask(`${question} (${meaning})`, 'plan', selectedPaperUid, true)}
@@ -442,6 +486,15 @@ export default function App() {
                     <FileText style={{ width: 28, height: 28, opacity: 0.4 }} />
                     <p>Click a source number in an answer to see the passage it comes from.</p>
                   </div>
+                ) : tab === 'memory' ? (
+                  <MemoryPanel
+                    memory={memory}
+                    graph={memoryGraph}
+                    error={memoryError?.message ?? memoryGraphError?.message ?? null}
+                    papers={papers}
+                    onDeleteNote={(uid) => changeMemory(deleteNote(uid))}
+                    onMarkRead={(uid, read) => changeMemory(markRead(uid, read))}
+                  />
                 ) : (
                   <GraphCanvas
                     key={messages[shownAnswer]?.created_at}
