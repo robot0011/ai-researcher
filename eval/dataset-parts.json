@@ -1,0 +1,290 @@
+[
+  {
+    "id": "parts-01",
+    "paper": null,
+    "language": "en",
+    "question": "What batch size did REALM use for pre-training, DPR for its main experiments, and Fusion-in-Decoder for fine-tuning?",
+    "answer": "REALM 512, DPR 128, Fusion-in-Decoder 64.",
+    "evidence": [
+      {
+        "paper": "2002.08909",
+        "page": 7,
+        "quote": "with a batch size of 512"
+      },
+      {
+        "paper": "2004.04906",
+        "page": 5,
+        "quote": "with a batch size of 128"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "with a batch size of 64"
+      }
+    ]
+  },
+  {
+    "id": "parts-02",
+    "paper": null,
+    "language": "en",
+    "question": "Compare the learning rates used to train DPR, Fusion-in-Decoder and Self-RAG.",
+    "answer": "DPR 1e-5, Fusion-in-Decoder 1e-4 (constant), Self-RAG a peak of 2e-5.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 5,
+        "quote": "learning rate of 10−5 using Adam"
+      },
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "learning rate of 10−4"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 19,
+        "quote": "peak learning rate of 2e-5"
+      }
+    ]
+  },
+  {
+    "id": "parts-03",
+    "paper": null,
+    "language": "id",
+    "question": "GPU apa dan berapa banyak yang dipakai untuk melatih RAG, Toolformer, dan Self-RAG?",
+    "answer": "RAG: 8 NVIDIA V100 32GB. Toolformer: 8 NVIDIA A100 40GB. Self-RAG: 4 Nvidia A100 80GB.",
+    "evidence": [
+      {
+        "paper": "2005.11401",
+        "page": 17,
+        "quote": "32GB NVIDIA V100 GPUs"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 17,
+        "quote": "8 NVIDIA A100 40GB GPUs"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 19,
+        "quote": "4 Nvidia A100 with 80GB"
+      }
+    ]
+  },
+  {
+    "id": "parts-04",
+    "paper": null,
+    "language": "en",
+    "question": "Which sampling temperature do HyDE, Tree of Thoughts and the GPT-4 data collection of Self-RAG use?",
+    "answer": "HyDE 0.7, Tree of Thoughts 0.7, Self-RAG 1.",
+    "evidence": [
+      {
+        "paper": "2212.10496",
+        "page": 4,
+        "quote": "default temperature of 0.7"
+      },
+      {
+        "paper": "2305.10601",
+        "page": 5,
+        "quote": "sampling temperature of 0.7"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 17,
+        "quote": "We use the temperature 1"
+      }
+    ]
+  },
+  {
+    "id": "parts-05",
+    "paper": null,
+    "language": "en",
+    "question": "How many documents are retrieved for each question or input in Corrective RAG, in Self-RAG, and in RAG during training?",
+    "answer": "Corrective RAG generally 10. Self-RAG up to ten. RAG 5 or 10 during training.",
+    "evidence": [
+      {
+        "paper": "2401.15884",
+        "page": 4,
+        "quote": "generally 10 documents retrieved"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 7,
+        "quote": "retrieve up to ten documents"
+      },
+      {
+        "paper": "2005.11401",
+        "page": 4,
+        "quote": "{5, 10} for training"
+      }
+    ]
+  },
+  {
+    "id": "parts-06",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa contoh yang ditaruh di prompt oleh Chain-of-Thought untuk soal cerita matematika, ReAct untuk HotpotQA dan Fever, serta prompt IO Tree of Thoughts untuk Game of 24?",
+    "answer": "Chain-of-Thought 8. ReAct 6 untuk HotpotQA dan 3 untuk Fever. Tree of Thoughts 5.",
+    "evidence": [
+      {
+        "paper": "2201.11903",
+        "page": 4,
+        "quote": "this single set of eight chain of thought exemplars"
+      },
+      {
+        "paper": "2210.03629",
+        "page": 4,
+        "quote": "randomly select 6 and 3 cases"
+      },
+      {
+        "paper": "2305.10601",
+        "page": 5,
+        "quote": "prompt with 5 in-context examples"
+      }
+    ]
+  },
+  {
+    "id": "parts-07",
+    "paper": null,
+    "language": "en",
+    "question": "Which exact OpenAI model runs the prompts of RAGAS, which one is used to build the graph index in GraphRAG, and which GPT-3.5 model is evaluated in Adaptive-RAG?",
+    "answer": "RAGAS gpt-3.5-turbo-16k, GraphRAG gpt-4-turbo, Adaptive-RAG gpt-3.5-turbo-instruct.",
+    "evidence": [
+      {
+        "paper": "2309.15217",
+        "page": 3,
+        "quote": "evaluated using the gpt-3.5-turbo-16k model"
+      },
+      {
+        "paper": "2404.16130",
+        "page": 9,
+        "quote": "public OpenAI endpoint for gpt-4-turbo"
+      },
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "gpt-3.5-turbo-instruct"
+      }
+    ]
+  },
+  {
+    "id": "parts-08",
+    "paper": null,
+    "language": "en",
+    "question": "How large is the sample that RAPTOR checked for hallucinations, the CCNet subset on which Toolformer measured perplexity, and the test on Game of 24 in Tree of Thoughts?",
+    "answer": "RAPTOR 150 nodes (across 40 stories), Toolformer 10,000 documents, Tree of Thoughts 100 games.",
+    "evidence": [
+      {
+        "paper": "2401.18059",
+        "page": 17,
+        "quote": "randomly sampled 150 nodes"
+      },
+      {
+        "paper": "2302.04761",
+        "page": 8,
+        "quote": "10,000 randomly selected documents"
+      },
+      {
+        "paper": "2305.10601",
+        "page": 5,
+        "quote": "across 100 games"
+      }
+    ]
+  },
+  {
+    "id": "parts-09",
+    "paper": null,
+    "language": "id",
+    "question": "Berapa lama Fusion-in-Decoder, REALM (pre-training), dan Self-RAG dilatih, dalam langkah atau epoch?",
+    "answer": "Fusion-in-Decoder 10 ribu langkah, REALM 200 ribu langkah, Self-RAG 3 epoch.",
+    "evidence": [
+      {
+        "paper": "2007.01282",
+        "page": 4,
+        "quote": "10k gradient steps"
+      },
+      {
+        "paper": "2002.08909",
+        "page": 7,
+        "quote": "pre-train for 200k steps"
+      },
+      {
+        "paper": "2310.11511",
+        "page": 19,
+        "quote": "trained for 3 epochs"
+      }
+    ]
+  },
+  {
+    "id": "parts-10",
+    "paper": null,
+    "language": "en",
+    "question": "How many test samples per dataset does Adaptive-RAG use, how many questions per dataset does LightRAG use, and from how many Wikipedia pages was WikiEval built for RAGAS?",
+    "answer": "Adaptive-RAG 500 samples, LightRAG 125 questions, RAGAS 50 pages.",
+    "evidence": [
+      {
+        "paper": "2403.14403",
+        "page": 6,
+        "quote": "500 samples per dataset"
+      },
+      {
+        "paper": "2410.05779",
+        "page": 6,
+        "quote": "125 questions for each dataset"
+      },
+      {
+        "paper": "2309.15217",
+        "page": 4,
+        "quote": "first selected 50 Wikipedia pages"
+      }
+    ]
+  },
+  {
+    "id": "parts-11",
+    "paper": null,
+    "language": "en",
+    "question": "How large is the collection that DPR searches, that REALM searches, and the Legal dataset of LightRAG?",
+    "answer": "DPR 21,015,324 passages (about 21 million), REALM just over 13 million candidates, the Legal dataset 94 documents with 5,081,069 tokens.",
+    "evidence": [
+      {
+        "paper": "2004.04906",
+        "page": 4,
+        "quote": "21,015,324 passages"
+      },
+      {
+        "paper": "2002.08909",
+        "page": 6,
+        "quote": "just over 13 million retrieval candidates"
+      },
+      {
+        "paper": "2410.05779",
+        "page": 13,
+        "quote": "comprising 94 documents"
+      }
+    ]
+  },
+  {
+    "id": "parts-12",
+    "paper": null,
+    "language": "id",
+    "question": "Batas apa yang dipakai: berapa iterasi maksimum di Self-Refine, berapa refleksi terakhir yang disimpan Reflexion, dan berapa kandidat yang disimpan tiap langkah oleh Tree of Thoughts di Game of 24?",
+    "answer": "Self-Refine paling banyak 4 iterasi, Reflexion 3 refleksi terakhir, Tree of Thoughts 5 kandidat.",
+    "evidence": [
+      {
+        "paper": "2303.17651",
+        "page": 4,
+        "quote": "up to a maximum of 4 iterations"
+      },
+      {
+        "paper": "2303.11366",
+        "page": 5,
+        "quote": "last 3 self-reflections"
+      },
+      {
+        "paper": "2305.10601",
+        "page": 5,
+        "quote": "keep the best b = 5 candidates"
+      }
+    ]
+  }
+]

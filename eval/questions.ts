@@ -5,6 +5,7 @@ import type { Question } from './score'
 // "graph" has questions made for a graph: lists over all papers (wide) and facts found through
 // another paper (chain). "graph-final" has the same kinds and is only for the last measurement.
 // "lists" asks which papers do something, in a library of 20 or 50 papers. eval/lists.ts scores how complete each list is.
+// "parts" asks for the same kind of detail from three papers, to measure splitting a question into searches.
 // "dev" is the older set, about three papers. "final" is only for the last measurement,
 // because choosing ideas by it would make its score too high.
 const FILES = {
@@ -13,6 +14,7 @@ const FILES = {
   graph: ['dataset-graph.json'],
   'graph-final': ['dataset-graph-final.json'],
   lists: ['dataset-lists.json'],
+  parts: ['dataset-parts.json'],
   dev: ['dataset.json', 'dataset-multi.json'],
   final: ['dataset-final.json'],
 }
