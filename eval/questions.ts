@@ -4,6 +4,7 @@ import type { Question } from './score'
 // "cross" asks about results that several papers report, to compare RAG with the graph.
 // "graph" has questions made for a graph: lists over all papers (wide) and facts found through
 // another paper (chain). "graph-final" has the same kinds and is only for the last measurement.
+// "lists" asks which papers do something, in a library of 20 or 50 papers. eval/lists.ts scores how complete each list is.
 // "dev" is the older set, about three papers. "final" is only for the last measurement,
 // because choosing ideas by it would make its score too high.
 const FILES = {
@@ -11,6 +12,7 @@ const FILES = {
   cross: ['dataset-cross.json'],
   graph: ['dataset-graph.json'],
   'graph-final': ['dataset-graph-final.json'],
+  lists: ['dataset-lists.json'],
   dev: ['dataset.json', 'dataset-multi.json'],
   final: ['dataset-final.json'],
 }

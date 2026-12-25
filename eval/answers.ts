@@ -6,7 +6,7 @@ import '../api/test-db/setup'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Answer, Mode, Step } from './judge'
 import { loadQuestions, questionSet, resultFile } from './questions'
-import { indexSamplePapers } from './papers'
+import { indexSamplePapers, librarySize, listAnswersFile } from './papers'
 import { type Chunk, type Question, containsQuote } from './score'
 
 const { answerQuestion, answerWithAgent } = await import('../api/src/answer')
@@ -152,7 +152,7 @@ await Promise.all(
     }
   }),
 )
-const recorded = resultFile('answers.json')
+const recorded = questionSet === 'lists' ? listAnswersFile(librarySize) : resultFile('answers.json')
 const kept = (await recorded.exists()) ? ((await recorded.json()) as Answer[]).filter((a) => ALL_MODES.includes(a.mode) && !asked.includes(a.mode)) : []
 await Bun.write(recorded, JSON.stringify([...kept, ...answers], null, 1))
 const failed = answers.filter((a) => a.error)
