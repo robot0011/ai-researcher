@@ -105,9 +105,11 @@ The other roles are one model call each, in an order fixed by code. All of them 
 
 ```mermaid
 flowchart TD
-    question([Question]):::person --> vector["<b>Qdrant</b><br/>50 closest passages"]:::data
-    vector --> rerank["<b>Reranker</b><br/>keeps the best 5"]:::data
-    rerank -->|"5 passages"| numbered["Number the passages"]:::code
+    question([Question]):::person --> split["<b>Splitter</b><br/>one search for each fact"]:::model
+    question --> vector["<b>Qdrant</b><br/>50 closest passages"]:::data
+    split -->|"up to 4 searches,<br/>each in its paper"| vector
+    vector --> rerank["<b>Reranker</b><br/>keeps the best 5 of each search"]:::data
+    rerank --> numbered["Merge in turns and number<br/>5 passages, or 10 if split"]:::code
     numbered --> writer["<b>Answer writer</b><br/>uses only these passages"]:::model
     writer --> answer([Answer, sources with pages,<br/>and the graph behind them]):::person
 
@@ -117,9 +119,10 @@ flowchart TD
     classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
 
-1. Qdrant finds the 50 passages closest to the question, and a reranker keeps 5 (`search.ts`, `rerank.ts`).
-2. Quick hands the numbered passages to the answer writer (`answer-writer.ts`). It answers from those only, or says they do not contain the answer.
-3. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The graph is only shown: it does not add passages. Quick is the RAG without a graph that the agent is compared with.
+1. A small model call splits a question that needs several facts into up to four searches, and names the paper of each (`split-question.ts`). Code checks the paper numbers. A question about one fact, or about one paper, is searched as it is.
+2. For the question and for each part, Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`). The searches take turns to fill 10 places, so no part is crowded out.
+3. Quick hands the numbered passages to the answer writer (`answer-writer.ts`). It answers from those only, or says they do not contain the answer.
+4. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The graph is only shown: it does not add passages. The evaluation turns the splitting off (mode `quick`) to compare with plain RAG.
 
 ## Answering a question: Agent
 
@@ -146,7 +149,7 @@ flowchart LR
 
 | Tool | What it does |
 |---|---|
-| `search_papers` | The same search as Quick, plus up to 3 passages that the graph links to the ones it found |
+| `search_papers` | One search as in Quick, without splitting, plus up to 3 passages that the graph links to the ones it found |
 | `query_facts` | Results by method, comparison, dataset or metric, across papers |
 | `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
 | `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |

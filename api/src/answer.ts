@@ -14,6 +14,7 @@ import { type Mode, chooseRoute, isPaperTask, papersForTask } from './route'
 import { planSearch } from './search-plan'
 import { type SearchScope, type Source, findPassages, listPapers, searchChunks } from './search'
 import { type ChatReply, replyToChat } from './small-talk'
+import { mergeParts, splitQuestion } from './split-question'
 import { MAX_QUERY, createTools } from './tools'
 import { describeSources, observeAgent } from './tracing'
 import { type WebAnswer, explainFromWeb } from './web'
@@ -23,9 +24,13 @@ const EMPTY_LIBRARY = 'There are no indexed papers here yet. Upload a PDF first.
 interface QuickOptions {
   signal?: AbortSignal
   language?: string
+  /** The evaluation turns this off to measure plain RAG. */
+  split?: boolean
 }
 
-/** Plain RAG: one search, whose passages go to the answer writer. The graph only shows what the cited passages say. */
+const PASSAGES_OF_PARTS = 10
+
+/** Plain RAG, with one search for each fact the question needs. The passages go to the answer writer. The graph only shows what the cited passages say. */
 export const answerQuestion = (question: string, scope: SearchScope, options: QuickOptions = {}) =>
   startActiveObservation('answer-question', async (chain) => {
     chain.update({ input: question, metadata: { ...scope } })
@@ -34,15 +39,16 @@ export const answerQuestion = (question: string, scope: SearchScope, options: Qu
     return answer
   }, { asType: 'chain' })
 
-async function answerFromSearch(question: string, scope: SearchScope, { signal, language }: QuickOptions) {
-  const { matches: sources } = await startActiveObservation('retrieve-passages', async (retriever) => {
+async function answerFromSearch(question: string, scope: SearchScope, { signal, language, split = true }: QuickOptions) {
+  const { sources, searchCost } = await startActiveObservation('retrieve-passages', async (retriever) => {
     retriever.update({ input: question })
-    const found = await findPassages(question, scope)
-    retriever.update({ output: describeSources(found.matches) })
-    return found
+    const [whole, parts] = await Promise.all([findPassages(question, scope), split ? searchParts(question, scope, signal) : null])
+    const sources = parts?.found.length ? mergeParts([whole.matches, ...parts.found], PASSAGES_OF_PARTS) : whole.matches
+    retriever.update({ output: describeSources(sources) })
+    return { sources, searchCost: parts?.cost ?? 0 }
   }, { asType: 'retriever' })
   if (sources.length === 0) {
-    return { content: EMPTY_LIBRARY, sources, graph: { nodes: [], edges: [] }, cost: 0, missing: true }
+    return { content: EMPTY_LIBRARY, sources, graph: { nodes: [], edges: [] }, cost: searchCost, missing: true }
   }
 
   const { content, cited, missing, cost } = await writeAnswer({
@@ -52,7 +58,16 @@ async function answerFromSearch(question: string, scope: SearchScope, { signal, 
     generate: (system, user) => generate('generate-answer', system, user, { signal }),
   })
   const graph = await readEvidenceGraph(sources.filter((_, i) => cited.has(i + 1)).map((s) => s.uid))
-  return { content, sources, graph, cost, missing }
+  return { content, sources, graph, cost: cost + searchCost, missing }
+}
+
+/** Finds passages for each fact that a question needs. A question about one fact, or a library of one paper, has no parts. */
+async function searchParts(question: string, scope: SearchScope, signal?: AbortSignal) {
+  const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
+  if (papers.length < 2) return { found: [], cost: 0 }
+  const { searches, cost } = await splitQuestion({ question, papers, generate: (system, user) => generate('split-question', system, user, { json: true, signal }) })
+  const found = await Promise.all(searches.map(async ({ query, paperUid }) => (await findPassages(query, paperUid ? { ...scope, paperUid } : scope)).matches))
+  return { found, cost }
 }
 
 type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData }

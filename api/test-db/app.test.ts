@@ -33,6 +33,8 @@ const webSearches: string[] = []
 let placedWith = ''
 let completed: string | null = null
 let searchPlan: object = { kind: 'text', links: [] }
+let searches: object[] = []
+let lastSplit = ''
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
     if (qdrantIsDown) throw new TypeError('Unable to connect')
@@ -78,6 +80,10 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   }
   if (/"mode": /.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
+  }
+  if (/the key "searches"/.test(system)) {
+    lastSplit = body.messages[1].content
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ searches }) } }], usage: { cost: 0.0005 } })
   }
   if (/"kind" and "links"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify(searchPlan) } }], usage: { cost: 0.0005 } })
@@ -474,6 +480,31 @@ test('explore_graph covers the members of a family', async () => {
   const { library, remove } = await inLibrary('Explore', ['Self-RAG scores 54.9 on PopQA against GPT-4'], ['Corrective-RAG scores 59.8 on PopQA against Self-RAG'])
   expect((await useGraphTool('explore_graph', { topic: 'retrieval methods' }, library)).result.found).toBe(2)
   await remove()
+})
+
+test('a question about two papers is searched in each of them, and never outside the library', async () => {
+  const hidden = await inLibrary('Hidden part', ['Secret cats'])
+  const { library, uids, remove } = await inLibrary('Parts', ['Cats sleep in Alpha', 'Cats run in Alpha'], ['Cats sleep in Beta'])
+  searches = [{ query: 'cats in the first', paper: 1 }, { query: 'cats in the second', paper: 2 }]
+  try {
+    forgetTraces()
+    const { body } = await call('POST', '/api/chat/message', { message: 'What do cats do in both?', library_uid: library })
+    expect(body.citations.map((c: any) => c.text).sort()).toEqual(['Cats run in Alpha', 'Cats sleep in Alpha', 'Cats sleep in Beta'])
+    expect(lastSplit.match(/^\d+\. /gm)).toHaveLength(uids.length)
+    const { tree, sent } = await traceOf('answer-question')
+    expect(tree).toContainEqual(['split-question', 'generation', 'retrieve-passages'])
+    expect(tree.filter(([name]) => name === 'embed-texts')).toHaveLength(3)
+    expect(sent).not.toContain('Cats run in Alpha') // Page 2, because the first line of a paper is its title.
+    expect(JSON.stringify(body)).not.toContain('Secret')
+
+    lastSplit = ''
+    await call('POST', '/api/chat/message', { message: 'What do cats do?', library_uid: library, paper_uid: uids[0] })
+    expect(lastSplit).toBe('') // One paper has nothing to split.
+  } finally {
+    searches = []
+    await remove()
+    await hidden.remove()
+  }
 })
 
 test('an agent that chooses opens the graph only when the plan says so', async () => {

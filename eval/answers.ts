@@ -4,6 +4,7 @@
 // MAX_COST=0.05 changes how many dollars one run may spend.
 // AT_ONCE=4 asks fewer questions at the same time, for when little credit is left.
 // RETRY=1 asks only what failed or was not asked in the last run, and keeps every other answer.
+// ONLY=multi-41,multi-42 asks only these questions.
 import '../api/test-db/setup'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Answer, Mode, Step } from './judge'
@@ -25,10 +26,11 @@ const AT_ONCE = Number(process.env.AT_ONCE ?? 12) // OpenRouter holds back money
 // The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
 const REPEATS = Number(process.env.REPEATS ?? (questionSet === 'library' ? 1 : 3))
 const MAX_COST = Number(process.env.MAX_COST ?? 0.15)
-const questions = await loadQuestions()
+const only = process.env.ONLY?.split(',')
+const questions = (await loadQuestions()).filter((q) => !only || only.includes(q.id))
 // Quick is plain RAG. The agent without the graph shows what the graph itself adds.
 // With 20 passages it reads as much as an agent does, so it cannot lose only because it saw less.
-const ALL_MODES: Mode[] = ['quick', 'quick with 20 passages', 'agent', 'agent that chooses', 'agent without graph']
+const ALL_MODES: Mode[] = ['quick', 'quick that splits', 'quick with 10 passages', 'quick with 20 passages', 'agent', 'agent that chooses', 'agent without graph']
 const chosen = process.argv.slice(2)
 const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
 if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
@@ -70,14 +72,14 @@ for (const q of questions) {
 const scope = { libraryUid: DEFAULT_LIBRARY }
 type Reply = { content: string; steps?: Step[]; sources: { paperUid?: string; page?: number; text: string; url?: string }[] }
 
-async function quick(question: string): Promise<Reply> {
-  const { content, sources } = await answerQuestion(question, scope)
+async function quick(question: string, split = false): Promise<Reply> {
+  const { content, sources } = await answerQuestion(question, scope, { split })
   const cited = new Set([...content.matchAll(/\[([\d,\s]+)\]/g)].flatMap((m) => m[1]!.split(',').map(Number)))
   return { content, sources: sources.filter((_, i) => cited.has(i + 1)) }
 }
 
-async function quickWith20(question: string): Promise<Reply> {
-  const { matches } = await findPassages(question, scope, 20)
+async function quickWith(limit: number, question: string): Promise<Reply> {
+  const { matches } = await findPassages(question, scope, limit)
   const { content, cited } = await writeAnswer({ question, passages: matches, generate: (system, user) => generate('generate-answer', system, user) })
   return { content, sources: matches.filter((_, i) => cited.has(i + 1)) }
 }
@@ -104,8 +106,10 @@ async function agent(question: string, graph: boolean | 'choose'): Promise<Reply
 }
 
 const modes: Record<Mode, (question: string) => Promise<Reply>> = {
-  quick,
-  'quick with 20 passages': quickWith20,
+  quick: (q) => quick(q),
+  'quick that splits': (q) => quick(q, true),
+  'quick with 10 passages': (q) => quickWith(10, q),
+  'quick with 20 passages': (q) => quickWith(20, q),
   agent: (q) => agent(q, true),
   'agent that chooses': (q) => agent(q, 'choose'),
   'agent without graph': (q) => agent(q, false),

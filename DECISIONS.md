@@ -265,3 +265,16 @@ This document records the key architectural decisions made during the design and
   * *Privacy*: The web search gets no word that only an answer about the papers holds. This check is strict and can also stop a harmless question.
   * *Measured*: 16 of 16 trial messages were right in two runs, after one mistake was fixed in the prompt. The trial set was used for that fix, so this shows that it works and not how often it fails.
 - **Alternatives**: Giving the whole chat to the model that answers is simpler, but it could then answer from its own earlier words, without a page. A long memory over several chats is not needed for questions about papers.
+
+---
+
+## ADR-023: Split a Question Into One Search for Each Fact
+
+- **Status**: Accepted for Quick, rejected for the agent (December 2026)
+- **Context**: In 69 of 75 wrong or partial answers over all question sets, the needed text never reached the model. The search found about 95% of the facts for questions about one fact, and about 61% for questions about several. One vector for "the batch size of REALM, DPR and Fusion-in-Decoder" lies between the three papers.
+- **Decision**: A small model call names up to four searches and the paper of each. Every search is reranked by itself, and they fill 10 places in turns together with the search for the whole question. An unusable reply is asked again once and then fails visibly.
+- **Consequences**:
+  * *Measured*: On 12 new questions with three facts each, the search found 33 of 36 facts instead of 25 with the same 10 passages. Quick was right 9 times, against 3 with one search and 3 with one search for 10 passages. On the 20 `library` questions that are split it was right 17 times instead of 13, and none got worse.
+  * *Cons*: One more model call for every question in a library of several papers, and more reranking when it splits: $0.0016 instead of $0.0008 per split question, and about one to three seconds.
+  * *Limits*: 12 questions asked once, of the kind this was built for, written and graded by Claude. Lists over many papers need more than four searches and are not helped.
+- **Alternatives**: The same splitting in the agent gave 21 of 24 with it and without it, so it was removed. It was faster (5.9 instead of 8.6 seconds), but that was not the goal. Keyword search next to vectors found 74% of the facts of questions with several facts instead of 70%, before the reranker. Searching inside the right paper found 85%.

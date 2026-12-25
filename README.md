@@ -12,7 +12,7 @@ Ask questions about your own research papers and check every answer on the page 
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
 | **Agent** | Ask a question. It plans its own searches in your papers and a knowledge graph, and shows each step. |
-| **Quick** | Ask a simple question. It searches once and answers. |
+| **Quick** | Ask a simple question. It searches once for each fact the question needs, and answers. |
 | **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
 | **Find papers** | Get up to five papers from arXiv on a topic, each with a reason, and add the ones you want. |
@@ -51,6 +51,20 @@ What these numbers do not show:
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
 - The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions.
 - The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
+
+### One search is not enough
+
+A question such as "what batch size did REALM, DPR and Fusion-in-Decoder use?" needs a fact from each of three papers. One search for all of it often found only one or two. Quick now splits such a question into up to four searches, each inside the paper it is about (December 2026). 12 new questions of this kind were written and committed before any answer:
+
+| | Plain RAG, 5 passages | Plain RAG, 10 passages | Quick with split searches, 10 passages |
+|---|---|---|---|
+| Complete and correct | 3 of 12 | 3 of 12 | **9 of 12** |
+| Cost per answer | **$0.0008** | $0.0011 | $0.0016 |
+
+- Reading more did not help. Searching for each part did.
+- On the 20 older questions that are split, it was right 17 times instead of 13, and none got worse.
+- The same idea in the agent changed nothing: 21 of 24 with it and without it. An agent already searches again by itself, so the app does not use it there.
+- Each question was asked once, all are of the kind this was built for, and Claude wrote and graded them. The older results of Quick on this page are from before this change.
 
 ### Does the graph help?
 
