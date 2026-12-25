@@ -26,6 +26,7 @@ export const env = {
   rerankModel: process.env.RERANK_MODEL || 'cohere/rerank-5-fast',
   agentMaxRounds: positiveNumber('AGENT_MAX_ROUNDS', 5),
   agentMaxCostUsd: positiveNumber('AGENT_MAX_COST_USD', 0.01),
+  planMaxCostUsd: positiveNumber('PLAN_MAX_COST_USD', 0.05),
   get openRouterKey() {
     const key = process.env.OPENROUTER_API_KEY
     if (!key) throw new Error('OPENROUTER_API_KEY is empty. Set it in .env.')

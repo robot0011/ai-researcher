@@ -22,7 +22,7 @@ This is the development setup. In the Docker image there is no Vite: the API als
 
 ## The agents
 
-In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. The router, Quick, Compare and Gaps are workflows: code fixes their steps. Only the research agent and the literature agent choose their own.
+In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A sixth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Quick, Compare and Gaps are workflows: code fixes their steps. Only the research agent and the literature agent choose their own.
 
 ```mermaid
 flowchart TD
@@ -97,6 +97,9 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Combiner | Which notes belong together | The table and the source numbers | `paper-tasks.ts` |
 | Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 5 papers. Only the user adds one | `literature.ts` |
 | Web explainer | The words of the explanation | One search. A link that the search did not return is removed | `web.ts` |
+| Planner | The steps, or one question back when the message is unclear | Which steps exist, that every paper is real, and whether the user must approve | `plan.ts` |
+| Paper checker | Whether one paper meets a condition | A yes without a real passage does not count. Eight checks run at a time | `plan-run.ts` |
+| Source reviewer | Which searches are still missing | One review, with a fixed number of extra searches in the library only | `plan-run.ts` |
 | Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it. A question sent here by mistake goes on to Quick | `small-talk.ts` |
 
 The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
@@ -166,6 +169,42 @@ flowchart LR
 - No tool writes, deletes or opens a web address.
 - Source text is escaped, so it cannot close its own tag.
 - Citations of sources that do not exist are removed, and answers never show images.
+
+## Answering a question: Plan
+
+The agent decides its next step after each result. Plan writes all steps first, so the user can read, change or refuse them before anything runs (plan and execute, with a human in the loop).
+
+```mermaid
+flowchart TD
+    question([Question]):::person --> planner["<b>Planner</b><br/>writes up to 6 steps"]:::model
+    planner -->|"unclear"| ask([One question<br/>with options]):::person
+    ask --> planner
+    planner --> check["Code checks the steps<br/>and estimates the cost"]:::code
+    check -->|"web, or more<br/>than 10 papers"| approve([User runs, changes<br/>or cancels the plan]):::person
+    check -->|"cheap"| run
+    approve -->|"checked again"| run["Code runs the steps,<br/>independent ones together"]:::code
+    run <--> tools["search · check_all<br/>search_each · web"]:::data
+    run --> review["<b>Source reviewer</b><br/>names missing searches, once"]:::model
+    review --> writer["<b>Answer writer</b>"]:::model
+    writer --> answer([Answer with sources]):::person
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+| Step | What it does |
+|---|---|
+| `search` | Finds passages about one fact, in one paper or in the whole library |
+| `check_all` | Asks a small model call about every paper whether it meets a condition. For questions that want a list |
+| `search_each` | Looks for one fact in every paper that `check_all` found |
+| `web` | One web search. Always waits for the user, who sees the exact words that are sent |
+
+- Code decides when to ask the user, never the model.
+- The planner sees the question and the paper titles, but no passage. A web step therefore cannot carry text from inside a paper, and the reviewer cannot add one.
+- A waiting plan is saved in its chat, so it is still there after closing the page. It can run only once. If it fails or is stopped, it waits again.
+- When some papers could not be checked, the step and the answer say so.
 
 ## When the library has no answer
 

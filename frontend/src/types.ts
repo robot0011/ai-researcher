@@ -74,7 +74,7 @@ export interface AgentStep {
 
 export type PaperTask = 'compare' | 'gaps'
 
-export type ChatMode = 'auto' | 'quick' | 'agent' | 'literature' | PaperTask
+export type ChatMode = 'auto' | 'quick' | 'agent' | 'plan' | 'literature' | PaperTask
 
 /** Auto chose a task, but the user has to pick the papers. */
 export interface NeedsPapers {
@@ -83,12 +83,32 @@ export interface NeedsPapers {
   paper_uids: string[]
 }
 
+export interface PlanStep {
+  id: string
+  do: 'search' | 'check_all' | 'search_each' | 'web'
+  query: string
+  paper_uid: string | null
+  /** The step whose papers this one opens. */
+  from: string | null
+  cost?: number
+}
+
+export interface Plan {
+  uid: string
+  status: 'waiting' | 'running' | 'done' | 'cancelled'
+  steps: PlanStep[]
+  base_cost: number
+}
+
 export interface ChatMessage {
   id?: number
   role: 'user' | 'assistant'
   content: string
-  /** Suggested papers, a reply to a greeting, or an explanation from the web, instead of an answer from the library. */
-  kind?: 'literature' | 'chat' | 'web'
+  /** Suggested papers, a reply to a greeting, an explanation from the web, a plan to approve, or a question back, instead of an answer from the library. */
+  kind?: 'literature' | 'chat' | 'web' | 'plan' | 'clarify'
+  plan?: Plan
+  /** Only with `clarify`: what the question can mean. */
+  options?: string[]
   /** The library does not answer this question. */
   missing?: boolean
   subgraph?: SubgraphData

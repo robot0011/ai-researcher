@@ -12,6 +12,7 @@ Ask questions about your own research papers and check every answer on the page 
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
 | **Agent** | Ask a question. It plans its own searches in your papers and a knowledge graph, and shows each step. |
+| **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. |
 | **Quick** | Ask a simple question. It searches once for each fact the question needs, and answers. |
 | **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
@@ -28,6 +29,8 @@ question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers wi
 ```
 
 In Agent mode, the graph (Neo4j) adds related passages to this and answers questions such as "which methods were tested on PopQA?" across papers.
+
+Plan mode writes all steps first and code runs them. A plan that searches the web, or checks more than 10 papers, waits until you approve it. Its answers have not been measured yet, so the scores below do not cover it.
 
 The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are a fixed pipeline instead, because every chosen paper has to be read. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
 

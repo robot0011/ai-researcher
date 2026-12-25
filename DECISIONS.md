@@ -278,3 +278,16 @@ This document records the key architectural decisions made during the design and
   * *Cons*: One more model call for every question in a library of several papers, and more reranking when it splits: $0.0016 instead of $0.0008 per split question, and about one to three seconds.
   * *Limits*: 12 questions asked once, of the kind this was built for, written and graded by Claude. Lists over many papers need more than four searches and are not helped.
 - **Alternatives**: The same splitting in the agent gave 21 of 24 with it and without it, so it was removed. It was faster (5.9 instead of 8.6 seconds), but that was not the goal. Keyword search next to vectors found 74% of the facts of questions with several facts instead of 70%, before the reranker. Searching inside the right paper found 85%.
+
+---
+
+## ADR-024: Plan First and Ask the User Before Big Steps
+
+- **Status**: Accepted as a mode of its own, not measured yet (December 2026)
+- **Context**: The agent opens a few papers and stops, so lists over many papers stay incomplete: 30 of 52 were complete with 50 papers. Checking every paper fixes the cause but costs more, and a web search sends words to another company. Both should be the user's choice.
+- **Decision**: A planner writes all steps, code checks and runs them, and one reviewer may add searches once. Code asks for approval when a plan searches the web or checks more than 10 papers. The user can change words, remove steps, run or cancel. An unclear question gets one question back.
+- **Consequences**:
+  * *Pros*: The steps, the price and the web words are visible before anything happens. Every paper is checked, and a failed check is named.
+  * *Cons*: About $0.007 for a list over 20 papers and $0.012 with a web search, in a few trials. A plan cannot react to a surprise except in the one review. One more click for big questions.
+  * *Limits*: Only tried by hand on a few questions. Auto does not choose it, because its prompt was measured without this mode.
+- **Alternatives**: Approval inside the agent's loop (LangGraph `interrupt`) would ask in the middle of a run, without showing the rest, and needs a store for the state of the loop. A waiting plan is only a row in the chat. Letting the model decide when to ask would let text in a paper talk it out of asking.

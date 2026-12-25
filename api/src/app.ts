@@ -4,8 +4,9 @@ import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
 import type { AgentEvent, NumberedSource } from './agent'
 import { type AutoEvent, answerAutomatically, answerQuestion, answerWithAgent, answerWithPaperTask, numberSources } from './answer'
+import { type ClarifyAnswer, type PlanAnswer, answerWithPlan, papersOfPlan, runSteps } from './answer-plan'
 import { ArxivError, downloadArxivPdf, isArxivId, isPdf } from './arxiv'
-import { type StoredAnswer, deleteChat, listChats, readChat, saveTurn } from './chats'
+import { type StoredAnswer, deleteChat, finishPlan, listChats, movePlan, readChat, saveTurn } from './chats'
 import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
 import { RerankError } from './rerank'
@@ -16,6 +17,7 @@ import { LLMError } from './llm'
 import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
 import { TASKS } from './paper-tasks'
+import { findProblem } from './plan'
 import { listPaperUids, listPapers } from './search'
 import { VectorStoreError, deletePaperVectors } from './vectors'
 
@@ -198,10 +200,12 @@ function describeError(error: unknown): { status: number; detail: string } {
   return { status: 500, detail: 'Internal server error' }
 }
 
+type ChatEvent = AutoEvent | PlanAnswer | ClarifyAnswer
+
 const readMessage = (body: ChatTurn, signal?: AbortSignal) => readInChat(body.message, { chatUid: body.chat_uid, libraryUid: body.library_uid }, signal)
 
 /** Completes a follow-up such as "and the newest version?" from the chat, shows how it was understood, and then answers it. */
-async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read: CompleteQuestion) => AsyncGenerator<AutoEvent>): AsyncGenerator<AutoEvent> {
+async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read: CompleteQuestion) => AsyncGenerator<ChatEvent>): AsyncGenerator<ChatEvent> {
   const read = await readMessage(body, signal)
   if (read.changed) {
     const step = chatStep(read.question)
@@ -211,8 +215,11 @@ async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read:
   for await (const event of answer(read)) yield event.type === 'answer' ? { ...event, cost: event.cost + read.cost } : event
 }
 
-/** Sends one JSON object per line and saves the answer to the chat. */
-function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<AutoEvent>): Response {
+const streamEvents = (body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<ChatEvent>) =>
+  streamAndSave(request, answer, (shown) => withChat(body, shown))
+
+/** Sends one JSON object per line. The last one is the answer as it was saved. */
+function streamAndSave(request: Request, answer: (signal: AbortSignal) => AsyncGenerator<ChatEvent>, save: (answer: StoredAnswer) => Promise<object>): Response {
   const stop = new AbortController()
   const signal = AbortSignal.any([request.signal, stop.signal])
   const events = answer(signal)
@@ -231,7 +238,7 @@ function streamEvents(body: ChatTurn, request: Request, answer: (signal: AbortSi
           } else {
             const { type, sources, graph, ...answer } = event
             const shown = { ...answer, role: 'assistant' as const, citations: sources.map(citationJson), subgraph: graph, steps, created_at: new Date().toISOString() }
-            send({ type, ...(await withChat(body, shown)) })
+            send({ type, ...(await save(shown)) })
           }
         }
       } catch (error) {
@@ -329,6 +336,81 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     },
   )
 
+const planRoutes = new Elysia({ prefix: '/api/chat/plan', tags: ['Chat'] })
+  .post(
+    '',
+    ({ body, request }) => {
+      const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
+      return streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => answerWithPlan(read.question, scope, { signal, mayAsk: body.may_ask, mayUseWeb: read.mayUseWeb })))
+    },
+    {
+      // A plan is kept in a chat until it is approved, and a chat needs a library.
+      body: t.Composite([t.Omit(chatBody, ['library_uid']), t.Object({ library_uid: t.String(), may_ask: t.Optional(t.Boolean()) })]),
+      detail: {
+        description: 'Writes a plan and runs it. If the plan searches the web or reads many papers, nothing runs yet: the answer has `kind: "plan"` and waits for `/run` or `/cancel`. If the question has several meanings, the answer has `kind: "clarify"` with `options`.',
+      },
+    },
+  )
+  .post(
+    '/run',
+    async ({ body, request }) => {
+      const claimed = await movePlan(body.plan_uid, 'waiting', 'running')
+      if (!claimed) return status(409, { detail: 'This plan is running, was cancelled, or is no longer there' })
+      const { plan, libraryUid, chatUid } = claimed
+      const release = () => movePlan(plan.uid, 'running', 'waiting')
+      const steps = body.steps.map((s) => ({ ...s, query: s.query.trim(), paper_uid: s.paper_uid ?? null, from: s.from ?? null }))
+      const papers = await papersOfPlan(plan, libraryUid).catch(async (error) => {
+        await release()
+        throw error
+      })
+      const problem = papers.length === 0 ? 'The papers of this plan are gone' : findProblem(steps, papers)
+      if (problem) {
+        await release()
+        return status(400, { detail: problem })
+      }
+      const planned = typeof claimed.cost === 'number' ? claimed.cost : 0
+      const before = Array.isArray(claimed.steps) ? claimed.steps : []
+      async function* run(signal: AbortSignal) {
+        let finished = false
+        try {
+          for await (const event of runSteps(plan.question, plan.language, steps, papers, { libraryUid, paperUid: plan.paper_uid }, signal)) {
+            yield event.type === 'answer' ? { ...event, cost: event.cost + planned } : event
+          }
+          finished = true
+        } finally {
+          // Stopped or failed: the user can start the same plan again.
+          if (!finished) await release()
+        }
+      }
+      return streamAndSave(request, run, async (answer) => {
+        const shown = { ...answer, steps: [...before, ...(answer.steps as object[])], plan: { ...plan, steps, status: 'done' } }
+        await finishPlan(plan.uid, shown)
+        return { ...shown, chat_uid: chatUid }
+      })
+    },
+    {
+      body: t.Object({
+        plan_uid: t.String({ maxLength: 60 }),
+        steps: t.Array(t.Object({
+          id: t.String({ maxLength: 20 }),
+          do: t.Union([t.Literal('search'), t.Literal('check_all'), t.Literal('search_each'), t.Literal('web')]),
+          query: t.String({ maxLength: 300 }),
+          paper_uid: t.Optional(t.Nullable(t.String())),
+          from: t.Optional(t.Nullable(t.String())),
+        }), { maxItems: 20 }),
+      }),
+      detail: { description: 'Runs an approved plan with the steps as the user left them. Streams the events of `/api/chat/agent`, and the answer takes the place of the plan in the chat.' },
+    },
+  )
+  .post(
+    '/cancel',
+    async ({ body }) => {
+      if (!(await movePlan(body.plan_uid, 'waiting', 'cancelled'))) return status(409, { detail: 'This plan is no longer waiting' })
+      return { cancelled: true, plan_uid: body.plan_uid }
+    },
+    { body: t.Object({ plan_uid: t.String({ maxLength: 60 }) }) },
+  )
+
 const historyRoutes = new Elysia({ prefix: '/api/chats', tags: ['Chat'] })
   .get(
     '',
@@ -372,4 +454,5 @@ export const app = new Elysia()
   .use(paperRoutes)
   .use(graphRoutes)
   .use(chatRoutes)
+  .use(planRoutes)
   .use(historyRoutes)

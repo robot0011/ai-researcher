@@ -34,6 +34,7 @@ let placedWith = ''
 let completed: string | null = null
 let searchPlan: object = { kind: 'text', links: [] }
 let searches: object[] = []
+let plannedReply: object = {}
 let lastSplit = ''
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
@@ -81,6 +82,11 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (/"mode": /.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
   }
+  if (/^You plan how a question/.test(system)) return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'English', ...plannedReply }) } }], usage: { cost: 0.0005 } })
+  if (/^You decide whether one research paper/.test(system)) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ fits: /Cats like/.test(body.messages[1].content), sources: [1] }) } }], usage: { cost: 0.0001 } })
+  }
+  if (/^You check whether the sources/.test(system)) return Response.json({ choices: [{ message: { content: '{"missing": []}' } }], usage: { cost: 0.0001 } })
   if (/the key "searches"/.test(system)) {
     lastSplit = body.messages[1].content
     return Response.json({ choices: [{ message: { content: JSON.stringify({ searches }) } }], usage: { cost: 0.0005 } })
@@ -989,4 +995,77 @@ test('rejects bad requests with a readable reason', async () => {
   expect(typeof invalid.body.detail).toBe('string')
   expect((await call('DELETE', '/api/libraries/lib_default')).status).toBe(400)
   expect((await call('DELETE', '/api/papers/none')).status).toBe(404)
+})
+
+const stream = async (path: string, body: object) => {
+  const response = await app.handle(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+  return { status: response.status, events: (await response.text()).trim().split('\n').map((line) => JSON.parse(line)) }
+}
+
+test('a cheap plan runs at once and keeps what it found out of the trace', async () => {
+  const { library, remove } = await inLibrary('Cheap plan', ['First title', 'Cats like boxes'], ['Second title', 'Rockets fly'])
+  plannedReply = { steps: [{ do: 'check_all', query: 'is about cats' }, { do: 'search_each', query: 'boxes', step: 1 }] }
+  forgetTraces()
+  const { events } = await stream('/api/chat/plan', { message: 'Which papers are about cats?', library_uid: library })
+  expect(events.filter((e) => e.type === 'calls').flatMap((e) => e.calls).map((c: any) => c.tool)).toEqual(['make_plan', 'check_papers', 'search_each', 'review_sources'])
+  expect(events.flatMap((e) => e.results ?? []).find((r: any) => r.id === 's1').found).toBe(1)
+  expect(events.at(-1)).toMatchObject({ type: 'answer', content: 'Cats sleep [1].' })
+  expect(events.at(-1).kind).toBeUndefined()
+  const { tree, sent } = await traceOf('run-plan')
+  expect(tree).toContainEqual(['write-plan-answer', 'generation', 'run-plan'])
+  expect(sent).not.toContain('Cats like boxes')
+  await remove()
+})
+
+test('a plan that uses the web waits, can be edited, and runs only once', async () => {
+  const { library, remove } = await inLibrary('Web plan', ['Cats like boxes'])
+  plannedReply = { steps: [{ do: 'web', query: 'cats news' }, { do: 'search', query: 'boxes' }] }
+  const searched = webSearches.length
+  const asked = (await stream('/api/chat/plan', { message: 'Any news about cats?', library_uid: library })).events.at(-1)
+  expect(asked).toMatchObject({ kind: 'plan', plan: { status: 'waiting', question: 'Any news about cats?' } })
+  expect(webSearches).toHaveLength(searched)
+
+  // The page was closed: the plan is still in the chat.
+  const read = async () => (await call('GET', `/api/chats/${asked.chat_uid}`)).body.messages
+  const { plan } = (await read())[1]
+  expect(plan.steps.map((s: any) => s.do)).toEqual(['web', 'search'])
+
+  const run = (steps: object[]) => stream('/api/chat/plan/run', { plan_uid: plan.uid, steps })
+  expect(await run([{ ...plan.steps[1], paper_uid: 'someone_elses' }])).toMatchObject({ status: 400 })
+  webIsDown = false
+  const edited = [{ ...plan.steps[0], query: 'cat news today' }, plan.steps[1]]
+  const { events } = await run(edited)
+  expect(webSearches.slice(searched)).toEqual(['cat news today'])
+  expect(events.at(-1)).toMatchObject({ type: 'answer', chat_uid: asked.chat_uid })
+  const messages = await read()
+  expect(messages).toHaveLength(2)
+  expect(messages[1]).toMatchObject({ content: events.at(-1).content, plan: { status: 'done' } })
+  expect(messages[1].steps.map((s: any) => s.tool)).toEqual(['make_plan', 'search_web', 'search_papers', 'review_sources'])
+  expect((await run(edited)).status).toBe(409)
+  await remove()
+})
+
+test('a plan that fails can be started again, and a cancelled one cannot', async () => {
+  const { library, remove } = await inLibrary('Failing plan', ['Cats like boxes'])
+  plannedReply = { steps: [{ do: 'web', query: 'cats news' }] }
+  const { plan } = (await stream('/api/chat/plan', { message: 'News?', library_uid: library })).events.at(-1)
+  const run = () => stream('/api/chat/plan/run', { plan_uid: plan.uid, steps: plan.steps })
+  failWith = 'No credit'
+  try {
+    expect((await run()).events.at(-1)).toMatchObject({ type: 'error' })
+  } finally {
+    failWith = null
+  }
+  expect((await call('POST', '/api/chat/plan/cancel', { plan_uid: plan.uid })).status).toBe(200)
+  expect((await run()).status).toBe(409)
+  await remove()
+})
+
+test('an unclear question is answered with options, and not asked twice', async () => {
+  const { library, remove } = await inLibrary('Unclear', ['Cats like boxes'])
+  plannedReply = { steps: [{ do: 'search', query: 'boxes' }], ask: { question: 'Which cats?', options: ['Big', 'Small'] } }
+  const ask = async (more: object) => (await stream('/api/chat/plan', { message: 'Cats?', library_uid: library, ...more })).events.at(-1)
+  expect(await ask({})).toMatchObject({ kind: 'clarify', content: 'Which cats?', options: ['Big', 'Small'] })
+  expect((await ask({ may_ask: false })).kind).toBeUndefined()
+  await remove()
 })

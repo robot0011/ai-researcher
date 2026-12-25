@@ -1,4 +1,4 @@
-import { AgentStep, ChatMessage, ChatSummary, NeedsPapers, PaperTask, SavedChat } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, NeedsPapers, PaperTask, PlanStep, SavedChat } from './types.ts'
 
 export interface ChatRequest {
   message: string
@@ -18,7 +18,7 @@ export interface TaskRequest {
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
   | NeedsPapers
   | { type: 'error'; detail: string }
 
@@ -31,7 +31,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   return res
 }
 
-const post = (path: string, body: ChatRequest | TaskRequest, signal: AbortSignal) =>
+const post = (path: string, body: object, signal?: AbortSignal) =>
   request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
 
 export const listChats = async (libraryUid: string): Promise<ChatSummary[]> =>
@@ -58,6 +58,17 @@ export const askAgent = async (body: ChatRequest, signal: AbortSignal, onSteps: 
 
 export const findPapers = async (body: ChatRequest, signal: AbortSignal, onSteps: OnSteps) =>
   readEvents(await post('/api/chat/literature', body, signal), onSteps)
+
+/** `mayAsk` is false once the user has said what the question means. */
+export const askPlan = async (body: ChatRequest, mayAsk: boolean, signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/chat/plan', { ...body, may_ask: mayAsk }, signal), onSteps)
+
+export const runPlan = async (planUid: string, steps: PlanStep[], signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/chat/plan/run', { plan_uid: planUid, steps: steps.map(({ cost, ...step }) => step) }, signal), onSteps)
+
+export const cancelPlan = async (planUid: string): Promise<void> => {
+  await post('/api/chat/plan/cancel', { plan_uid: planUid })
+}
 
 export const addFromArxiv = async (arxivId: string, libraryUid: string): Promise<{ paper_uid: string }> =>
   (await request('/api/papers/arxiv', {

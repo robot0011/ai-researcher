@@ -1,10 +1,11 @@
 import React, { useRef, useEffect } from 'react'
-import { AgentStep, ChatMessage, ChatMode, Citation, Paper } from '../types.ts'
+import { AgentStep, ChatMessage, ChatMode, Citation, Paper, Plan, PlanStep } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
 import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { PaperPicker } from './PaperPicker.tsx'
 import { PaperSuggestions } from './PaperSuggestions.tsx'
+import { PlanCard } from './PlanCard.tsx'
 import { SourceList } from './SourceList.tsx'
 import { askedBefore, literatureOffer } from '../literature.ts'
 import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../tasks.ts'
@@ -35,6 +36,10 @@ interface ResearchChatProps {
   onFindPapers: (question: string) => void
   onAddPaper: (suggestion: Citation) => Promise<void>
   onAskAgain: (question: string) => void
+  onRunPlan: (plan: Plan, steps: PlanStep[]) => void
+  onCancelPlan: (plan: Plan) => void
+  /** The user says what an unclear question means. */
+  onClarify: (question: string, meaning: string) => void
   graphShownFor: number | null
   onShowGraph: (messageIndex: number) => void
   paperTitle: (source: Citation) => string
@@ -45,6 +50,7 @@ interface ResearchChatProps {
 const WAITING: Record<ChatMode, string> = {
   auto: 'Choosing how to answer...',
   agent: 'Planning the search...',
+  plan: 'Writing a plan...',
   quick: 'Searching and writing the answer...',
   compare: 'Reading the papers...',
   gaps: 'Reading the papers...',
@@ -73,6 +79,9 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onFindPapers,
   onAddPaper,
   onAskAgain,
+  onRunPlan,
+  onCancelPlan,
+  onClarify,
   graphShownFor,
   onShowGraph,
   paperTitle,
@@ -298,6 +307,27 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     <CitationContext.Provider value={{ citations: m.citations ?? [], paperTitle, onOpenSource }}>
                       <MarkdownText content={m.content} />
                     </CitationContext.Provider>
+                  )}
+
+                  {m.kind === 'plan' && m.plan && (
+                    <PlanCard
+                      key={m.plan.uid}
+                      plan={m.plan}
+                      paperName={(uid) => papers.find((p) => p.paper_uid === uid)?.title ?? 'a removed paper'}
+                      disabled={isLoading}
+                      onRun={(steps) => m.plan && onRunPlan(m.plan, steps)}
+                      onCancel={() => m.plan && onCancelPlan(m.plan)}
+                    />
+                  )}
+
+                  {m.kind === 'clarify' && (
+                    <div role="group" aria-label="What do you mean?" className="plan-actions" style={{ marginTop: '12px' }}>
+                      {m.options?.map((option) => (
+                        <button type="button" key={option} className="btn-secondary" disabled={isLoading || idx < messages.length - 1} onClick={() => onClarify(question, option)}>
+                          {option}
+                        </button>
+                      ))}
+                    </div>
                   )}
 
                   {m.kind === 'literature' && (

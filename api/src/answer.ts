@@ -19,7 +19,7 @@ import { MAX_QUERY, createTools } from './tools'
 import { describeSources, observeAgent } from './tracing'
 import { type WebAnswer, explainFromWeb } from './web'
 
-const EMPTY_LIBRARY = 'There are no indexed papers here yet. Upload a PDF first.'
+export const EMPTY_LIBRARY = 'There are no indexed papers here yet. Upload a PDF first.'
 
 interface QuickOptions {
   signal?: AbortSignal

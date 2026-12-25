@@ -1,4 +1,5 @@
 import { app } from './app'
+import { releaseInterruptedPlans } from './chats'
 import { prepareDatabase } from './db'
 import { env } from './env'
 import { countOutdatedPapers, prepareGraph } from './graph'
@@ -16,6 +17,7 @@ console.log(account ? `Tracing to ${account.baseUrl}` : 'Tracing is off: no Lang
 
 await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
 await failInterruptedPapers()
+await releaseInterruptedPlans()
 const restored = await restoreVectors()
 if (restored > 0) console.log(`Copied ${restored} vectors from Postgres to Qdrant`)
 const outdated = await countOutdatedPapers()

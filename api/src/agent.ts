@@ -101,7 +101,7 @@ const State = Annotation.Root({
 export const escapeMarkup = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 
 export function describeSource(s: NumberedSource): string {
-  const place = s.page ? ` page="${s.page}"` : ' from="arXiv, not in the library"'
+  const place = s.page ? ` page="${s.page}"` : ` from="${s.id.startsWith('web:') ? 'a website' : 'arXiv'}, not in the library"`
   return `<source number="${s.number}" paper="${escapeMarkup(s.title)}"${place}>\n${escapeMarkup(s.text)}\n</source>`
 }
 
@@ -209,13 +209,18 @@ export async function* runAgent({ question, paperTitles, tools, callModel, limit
   if (!state) throw new LLMError('The language model returned an empty response.')
   const { content, missing } = readMissing(state.messages.at(-1)?.text ?? '')
   const { sources, cost } = state
+  const checked = keepRealCitations(content, sources.length)
+  yield { type: 'answer', content: checked.content, sources: sources.filter((s) => checked.cited.has(s.number)), cost, stopped, missing }
+}
+
+/** Accepts [1] and [1, 2], and drops numbers that no source has. */
+export function keepRealCitations(text: string, sources: number): { content: string; cited: Set<number> } {
   const cited = new Set<number>()
-  // Accepts [1] and [1, 2], and drops numbers that no source has.
-  const checked = content.replace(/\s*\[(\d+(?:\s*,\s*\d+)*)\]/g, (match, list: string) => {
-    const real = list.split(',').map(Number).filter((n) => n >= 1 && n <= sources.length)
+  const content = text.replace(/\s*\[(\d+(?:\s*,\s*\d+)*)\]/g, (match, list: string) => {
+    const real = list.split(',').map(Number).filter((n) => n >= 1 && n <= sources)
     for (const n of real) cited.add(n)
     const before = match.slice(0, match.indexOf('['))
     return real.length > 0 ? `${before}${real.map((n) => `[${n}]`).join('')}` : before.includes('\n') ? before : ''
   })
-  yield { type: 'answer', content: checked, sources: sources.filter((s) => cited.has(s.number)), cost, stopped, missing }
+  return { content, cited }
 }

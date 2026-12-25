@@ -715,3 +715,59 @@ textarea {
   color: var(--text-dim);
   font-size: 0.6875rem;
 }
+
+.plan-title {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.plan ol {
+  list-style: none;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plan li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+}
+
+.plan li > svg {
+  margin-top: 2px;
+  color: var(--accent-cyan);
+}
+
+.plan label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.plan .input-field {
+  width: 100%;
+}
+
+.plan-paper {
+  color: var(--text-muted);
+}
+
+.plan-note {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.plan .plan-actions {
+  margin-top: 12px;
+}

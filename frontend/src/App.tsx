@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askQuick, deleteChat, findPapers, listChats, readChat, runTask } from './api.ts'
+import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Paper, Plan, PlanStep } from './types.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, askQuick, cancelPlan, deleteChat, findPapers, listChats, readChat, runPlan, runTask } from './api.ts'
 import { arxivId } from './literature.ts'
 import { isTask } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
@@ -21,6 +21,17 @@ import {
 
 // pdf.js is large, so it loads when the first source is opened.
 const PdfViewer = lazy(() => import('./components/PdfViewer.tsx'))
+
+interface Asked {
+  text: string
+  mode: ChatMode
+  paperUid: string | null
+  signal: AbortSignal
+  /** The user has already said what the question means. */
+  clarified?: boolean
+  /** A plan the user approved, with their changes. Then there is no new question. */
+  approved?: { uid: string; steps: PlanStep[] }
+}
 
 export default function App() {
   const [panelOpen, setPanelOpen] = useState(false)
@@ -70,16 +81,18 @@ export default function App() {
   })
 
   const chatMutation = useMutation({
-    mutationFn: async ({ text, mode, paperUid, signal }: { text: string; mode: ChatMode; paperUid: string | null; signal: AbortSignal }) => {
+    mutationFn: async ({ text, mode, paperUid, signal, clarified, approved }: Asked) => {
+      if (approved) return runPlan(approved.uid, approved.steps, signal, setLiveSteps)
       const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
       if (mode === 'literature') return findPapers({ ...shared, paper_uid: null }, signal, setLiveSteps)
       if (isTask(mode)) return runTask({ ...shared, task: mode, paper_uids: pickedPapers }, signal, setLiveSteps)
       const body = { ...shared, paper_uid: paperUid }
       if (mode === 'quick') return askQuick(body, signal)
+      if (mode === 'plan') return askPlan(body, !clarified, signal, setLiveSteps)
       return (mode === 'auto' ? askAuto : askAgent)(body, signal, setLiveSteps)
     },
     onSettled: () => refetchChats(),
-    onSuccess: (answer, { text, signal }) => {
+    onSuccess: (answer, { text, signal, approved }) => {
       if (signal.aborted) return
       if ('task' in answer) {
         // Nothing was answered, so the question goes back to where it can be sent again.
@@ -91,7 +104,8 @@ export default function App() {
         return
       }
       showChat(answer.chat_uid ?? null)
-      setMessages((prev) => [...prev, answer])
+      // The answer takes the place of its plan, as it does in the saved chat.
+      setMessages((prev) => approved ? prev.map((m) => (m.plan?.uid === approved.uid ? answer : m)) : [...prev, answer])
     },
     onError: (err: unknown, { signal }) => {
       if (signal.aborted) return
@@ -145,7 +159,25 @@ export default function App() {
     await Promise.all([refetchLibraries(), refetchPapers()])
   }
 
-  const ask = (text: string, mode: ChatMode, paperUid: string | null) => {
+  const start = (asked: Omit<Asked, 'signal'>) => {
+    setLiveSteps([])
+    requestRef.current = new AbortController()
+    chatMutation.mutate({ ...asked, signal: requestRef.current.signal })
+  }
+
+  const handleRunPlan = (plan: Plan, steps: PlanStep[]) => start({ text: '', mode: 'plan', paperUid: null, approved: { uid: plan.uid, steps } })
+
+  const handleCancelPlan = async (plan: Plan) => {
+    try {
+      await cancelPlan(plan.uid)
+      setMessages((prev) => prev.map((m) => (m.plan?.uid === plan.uid ? { ...m, plan: { ...m.plan, status: 'cancelled' } } : m)))
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'The plan could not be cancelled.'
+      setMessages((prev) => [...prev, { role: 'assistant', content: `Error: ${message}`, created_at: new Date().toISOString() }])
+    }
+  }
+
+  const ask = (text: string, mode: ChatMode, paperUid: string | null, clarified = false) => {
     openRef.current = null
     setPickedAnswer(null)
     setMessages((prev) => [
@@ -156,9 +188,7 @@ export default function App() {
         created_at: new Date().toISOString(),
       },
     ])
-    setLiveSteps([])
-    requestRef.current = new AbortController()
-    chatMutation.mutate({ text, mode, paperUid, signal: requestRef.current.signal })
+    start({ text, mode, paperUid, clarified })
   }
 
   const handleStartNewSession = () => {
@@ -379,6 +409,9 @@ export default function App() {
               onFindPapers={(question) => ask(question, 'literature', null)}
               onAddPaper={handleAddPaper}
               onAskAgain={handleAskAgain}
+              onRunPlan={handleRunPlan}
+              onCancelPlan={handleCancelPlan}
+              onClarify={(question, meaning) => ask(`${question} (${meaning})`, 'plan', selectedPaperUid, true)}
               graphShownFor={panelOpen && tab === 'graph' ? shownAnswer : null}
               onShowGraph={(index) => {
                 setPickedAnswer(index)

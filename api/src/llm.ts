@@ -36,15 +36,19 @@ interface GenerateOptions {
   /** Lets the model search the web once. OpenRouter runs the search and returns the pages. */
   web?: boolean
   json?: boolean
+  /** Keeps the user text out of the trace, for a prompt that holds what was found in the papers. */
+  hidden?: boolean
   /** Lets the model reason a little before it writes JSON. Without a cap it once reasoned for two minutes and wrote nothing. */
   think?: boolean
+  /** OpenRouter holds back credit for the longest reply it may get, so many short calls at once need a limit. */
+  maxTokens?: number
   signal?: AbortSignal
 }
 
 /** With `json`, the prompt is raw paper text and the reply is taken from it, so the trace records only their size. */
 export function generate(name: string, system: string, user: string, options: GenerateOptions = {}): Promise<{ text: string; pages: WebPage[]; cost: number }> {
   return startActiveObservation(name, async (generation) => {
-    const userText = options.json ? `[${user.length} characters of paper text, not sent]` : user
+    const userText = options.json || options.hidden ? `[${user.length} characters of paper text, not sent]` : user
     generation.update({
       model: env.chatModel,
       input: [{ role: 'system', content: system }, { role: 'user', content: userText }],
@@ -66,6 +70,7 @@ async function requestText(system: string, user: string, options: GenerateOption
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
       ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
       ...(options.web && WEB_SEARCH),
+      ...(options.maxTokens && { max_tokens: options.maxTokens }),
     }),
     signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(options.signal ? [options.signal] : [])]),
   })
