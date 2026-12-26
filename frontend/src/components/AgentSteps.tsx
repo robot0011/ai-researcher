@@ -15,6 +15,7 @@ const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string 
   search_each: { label: 'Looked in each paper found for', icon: FileSearch },
   review_sources: { label: 'Checked', icon: ListTodo, unit: 'more searches' },
   search_papers: { label: 'Searched papers', icon: BookOpen },
+  read_section: { label: 'Read a section', icon: FileText },
   query_facts: { label: 'Looked up results', icon: Table2 },
   explore_graph: { label: 'Explored graph', icon: Network },
   follow_links: { label: 'Followed links', icon: Waypoints },

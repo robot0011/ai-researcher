@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
 import { mentions } from './ontology'
+import { type Part, partsOf } from './paper-parts'
 import { chunkUid } from './papers'
 import { rerank } from './rerank'
 import { chunks, libraries, papers } from './schema'
@@ -60,6 +61,13 @@ export async function findNaming(paperUid: string, first: string[], second: stri
   const named = naming(second, rows)
   const both = naming(first, named)
   return (both.length > 0 ? both : named).map(({ position }) => chunkUid(paperUid, position))
+}
+
+/** The passages of one part of a paper, in reading order. */
+export async function findPart(paperUid: string, part: Part): Promise<string[]> {
+  const rows = await db.select({ position: chunks.position, section: chunks.section }).from(chunks).innerJoin(papers, eq(chunks.paperId, papers.id)).where(eq(papers.uid, paperUid)).orderBy(chunks.position)
+  const parts = partsOf(rows.map((r) => r.section))
+  return rows.filter((_, i) => parts[i] === part).map((r) => chunkUid(paperUid, r.position))
 }
 
 export async function listPapers(scope: SearchScope) {

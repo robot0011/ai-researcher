@@ -166,6 +166,7 @@ flowchart LR
 | Tool | What it does |
 |---|---|
 | `search_papers` | One search as in Quick, without splitting, plus up to 3 passages that the graph links to the ones it found |
+| `read_section` | The abstract, introduction, method, results or limitations of one paper, in reading order, at most 12 passages. `paper-parts.ts` maps section names to these parts. If a paper has no such section, it says so and searches the paper instead |
 | `query_facts` | Results by method, comparison, dataset or metric, across papers |
 | `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
 | `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |

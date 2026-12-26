@@ -32,7 +32,7 @@ question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers wi
 
 In Agent mode, the graph (Neo4j) adds related passages to this and answers questions such as "which methods were tested on PopQA?" across papers.
 
-The graph also holds your notes and the papers you read, linked to the same papers and names. So the agent can answer "what did I conclude about CRAG, and what should I read next?" in a new chat. The scores below were measured before this tool was added.
+The graph also holds your notes and the papers you read, linked to the same papers and names. So the agent can answer "what did I conclude about CRAG, and what should I read next?" in a new chat. The scores below were measured before this tool, and the one that reads a single section of a paper, were added.
 
 Plan mode writes all steps first and code runs them. A plan that searches the web, or checks more than 10 papers, waits until you approve it. Its answers have not been measured yet, so the scores below do not cover it.
 

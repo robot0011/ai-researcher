@@ -43,6 +43,7 @@ Research assistant for PDF papers. It finds passages with vector search (Qdrant)
 - Qdrant (`api/src/vectors.ts`) only finds passages. Their text comes from Postgres, which also keeps a copy of each vector. When the API starts, it copies vectors that Qdrant does not have, so Qdrant can be emptied without paying for embeddings again. pgvector is only the type of that column.
 - A chunk never crosses a page or a section heading, so its page and section are always right. Headings are recognised by font and numbering (`api/src/sections.ts`). Bibliography chunks are skipped.
 - A search takes 50 passages by vector and a reranker keeps five (`findPassages` in `api/src/search.ts`). The score shown is still the vector similarity, so it need not fall from the first source to the last.
+- `api/src/paper-parts.ts` maps section names to five parts for the tool `read_section`. Of the 20 sample papers, only Self-Refine lacks one (its method heading is not recognised, so the method sits in the introduction). No model is involved, and nothing has to be indexed again after a change.
 - What is embedded is the paper title, the section and the text. What is stored and shown is only the text.
 - `api/src/ontology.ts` is the semantic model of the graph: kinds, relations and which name means which entity. Papers are placed in the graph one at a time, because each must see the names of the one before it.
 - The API warns at start when Neo4j holds a graph from before the semantic model. That graph is not searched until its papers are indexed again.

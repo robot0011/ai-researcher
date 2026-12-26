@@ -2,7 +2,7 @@ import './setup'
 import { makePdf } from './make-pdf'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { readdir, rm } from 'node:fs/promises'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import neo4j from 'neo4j-driver'
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-base'
 
@@ -12,6 +12,7 @@ const { closeGraph, countOutdatedPapers, prepareGraph } = await import('../src/g
 const { env } = await import('../src/env')
 const { reindexPaper, restoreVectors } = await import('../src/papers')
 const { chunks, papers } = await import('../src/schema')
+const { createTools } = await import('../src/tools')
 const { startTracing } = await import('../src/tracing')
 const { countVectors, deletePaperVectors, prepareVectors } = await import('../src/vectors')
 
@@ -1143,5 +1144,42 @@ test('the agent can recall notes, never as a source, and never sends them to Lan
   expect(sent).toContain('recall_memory')
   expect(sent).not.toContain('Secret thought')
   expect(sent).not.toContain('Cats sleep [1]')
+  await remove()
+})
+
+test('read_section reads one part of one paper in order, and says when it cannot', async () => {
+  const pages = ['Alpha title', 'Cats are the problem', 'Cats are sorted by box', 'Best cats score 5', ...Array.from({ length: 13 }, (_, i) => `Rockets score ${i}`), 'Cats in the appendix']
+  const { library, uids, remove } = await inLibrary('Sections', pages, ['Beta title', 'Rockets fly'])
+  const [paper] = await db.select().from(papers).where(eq(papers.uid, uids[0]!))
+  const titles = (await call('GET', `/api/papers?library_uid=${library}`)).body.map((p: any) => p.title)
+  const alpha = titles.find((t: string) => t.includes('Alpha'))
+  const sections = ['Title and authors', '1 Introduction', '2 Box Sorting', ...Array(14).fill('3 Experiments'), 'A Results']
+  for (const [position, section] of sections.entries()) {
+    await db.update(chunks).set({ section }).where(and(eq(chunks.paperId, paper!.id), eq(chunks.position, position)))
+  }
+  const readIn = async (libraryUid: string, args: object) => {
+    const { sources, note } = await createTools({ libraryUid }).find((tool) => tool.name === 'read_section')!.run({ paper: alpha, about: 'cats', ...args })
+    return { texts: sources.map((s) => s.text), note }
+  }
+  const read = (args: object) => readIn(library, args)
+
+  expect(await read({ part: 'method' })).toEqual({ texts: ['Cats are sorted by box'], note: undefined })
+
+  const results = await read({ part: 'results' })
+  expect(results.texts).toHaveLength(12)
+  expect(results.texts[0]).toBe('Best cats score 5')
+  expect(results.note).toContain('This part has 14 passages. These 12')
+  const numbers = results.texts.slice(1).map((text) => Number(text.match(/\d+/)?.[0]))
+  expect(numbers).toEqual([...numbers].sort((a, b) => a - b))
+
+  const missing = await read({ part: 'limitations' })
+  expect(missing.note).toContain('No section of this paper is recognised as its limitations')
+  expect(missing.texts.length).toBeGreaterThan(0)
+
+  expect((await read({ paper: 'Gamma', part: 'method' })).note).toContain('No paper in the library is called')
+  expect((await read({ paper: 'title', part: 'method' })).note).toContain('Several papers match')
+  const elsewhere = await inLibrary('No sections', ['Gamma title'])
+  expect((await readIn(elsewhere.library, { part: 'method' })).texts).toEqual([])
+  await elsewhere.remove()
   await remove()
 })

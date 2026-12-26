@@ -4,8 +4,9 @@ import type { AgentTool } from './agent'
 import { embed } from './embeddings'
 import { type Memory, notesAbout, readMemory } from './memory'
 import { type Fact, type Link, commonNames, findFindings, findLinks, findRelatedChunks, queryFacts } from './graph'
-import { RELATIONS, type RelationType } from './ontology'
-import { type SearchScope, type Source, findNaming, findPassages, listPaperUids, searchChunks } from './search'
+import { RELATIONS, type RelationType, toKey } from './ontology'
+import { PARTS, type Part } from './paper-parts'
+import { type SearchScope, type Source, findNaming, findPart, findPassages, listPaperUids, listPapers, searchChunks } from './search'
 import { describeSources } from './tracing'
 
 export const MAX_QUERY = 300
@@ -13,6 +14,7 @@ const FINDINGS = 8
 const FACTS = 15
 const LINKS = 12
 const LINKED_PASSAGES = 3
+const PART_PASSAGES = 12
 /** Everything after this line stays out of the traces, so every note with something from a paper starts with it. */
 export const FINDINGS_NOTE = 'Findings in these passages:'
 /** The same for what the user wrote. */
@@ -187,6 +189,34 @@ function defineTools(scope: SearchScope, graph: boolean): AgentTool[] {
         const { vector, matches } = await findPassages(query, scope)
         const linked = graph && matches.length > 0 ? await followGraph(vector, matches, scope) : []
         return { sources: [...matches, ...linked].map(({ uid, ...s }) => ({ id: uid, ...s })) }
+      },
+    },
+    {
+      name: 'read_section',
+      description:
+        `Read one part of one paper instead of searching it. Best when you know the paper and need its whole method, or how and on what it was tested. Parts: ${Object.entries(PARTS).map(([part, what]) => `${part} (${what})`).join('; ')}.`,
+      schema: z.object({
+        paper: z.string().trim().min(2).max(200).describe('The title from the library, or a part of it that no other title has'),
+        part: z.enum(Object.keys(PARTS) as [Part, ...Part[]]),
+        about: z.string().trim().min(2).max(MAX_QUERY).describe('What you want to know, in English. A long part shows only the passages closest to this'),
+      }),
+      async run({ paper, part, about }) {
+        const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed' && toKey(p.title).includes(toKey(paper)))
+        const [found, another] = papers
+        if (!found) return { sources: [], note: `No paper in the library is called "${paper}". Use the words of its title.` }
+        if (another) return { sources: [], note: `Several papers match "${paper}": ${papers.map((p) => p.title).join('; ')}. Name one.` }
+        const uids = await findPart(found.uid, part)
+        if (uids.length === 0) {
+          const { matches } = await findPassages(about, { ...scope, paperUid: found.uid })
+          return { sources: matches.map(({ uid, ...s }) => ({ id: uid, ...s })), note: `No section of this paper is recognised as its ${part}. These are the passages of the whole paper that are closest to what you asked.` }
+        }
+        const [vector] = (await embed([about])) as [number[]]
+        const passages = await searchChunks(vector, { ...scope, chunkUids: uids }, PART_PASSAGES)
+        const place = new Map(uids.map((uid, i) => [uid, i]))
+        return {
+          sources: passages.sort((a, b) => (place.get(a.uid) ?? 0) - (place.get(b.uid) ?? 0)).map(({ uid, ...s }) => ({ id: uid, ...s })),
+          note: passages.length < uids.length ? `This part has ${uids.length} passages. These ${passages.length} are the closest to what you asked.` : undefined,
+        }
       },
     },
     ...(graph ? graphTools : []),
