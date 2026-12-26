@@ -155,7 +155,7 @@ export function mentions(passage: string, key: string): boolean {
 }
 
 /** A quote may differ from the PDF in spaces, hyphens and quotation marks. */
-const toLetters = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+export const toLetters = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
 const numbersIn = (value: string) => (value.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => Number(n.replaceAll(',', '')))
 

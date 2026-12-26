@@ -145,7 +145,7 @@ const cell = (text: string) => text.replaceAll('|', '\\|')
 const pick = <T>(items: T[], positions: number[]) => [...new Set(positions)].flatMap((n) => items[n - 1] ?? [])
 
 /** Runs a few at a time and yields each result as soon as it is there. */
-async function* inParallel<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>) {
+export async function* inParallel<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>) {
   type Outcome = { item: T; value: R } | { item: T; error: unknown }
   const running = new Map<T, Promise<Outcome>>()
   const waiting = [...items]

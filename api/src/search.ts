@@ -70,6 +70,16 @@ export async function findPart(paperUid: string, part: Part): Promise<string[]> 
   return rows.filter((_, i) => parts[i] === part).map((r) => chunkUid(paperUid, r.position))
 }
 
+const REVIEW_PARTS: [Part, number][] = [['abstract', 4], ['results', 4], ['method', 2], ['limitations', 2]]
+
+/** What a review reads of one paper: its abstract, what fits the topic best, and the closest passages of the parts that hold results and conditions. */
+export async function openForReview(paperUid: string, topic: string) {
+  const { vector, matches } = await findPassages(topic, { paperUid })
+  const parts = await Promise.all(REVIEW_PARTS.map(async ([part, limit]) => searchChunks(vector, { paperUid, chunkUids: await findPart(paperUid, part) }, limit)))
+  const found = new Map([...matches, ...parts.flat()].map((p) => [p.uid, p]))
+  return [...found.values()].map(({ uid, ...p }) => ({ id: uid, ...p }))
+}
+
 export async function listPapers(scope: SearchScope) {
   return db
     .select({ uid: papers.uid, title: papers.title, status: papers.status, readAt: papers.readAt })
