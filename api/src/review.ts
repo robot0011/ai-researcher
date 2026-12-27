@@ -5,16 +5,19 @@ import { LLMError, parseReply } from './llm'
 import { toLetters } from './ontology'
 import { type TaskPaper, inParallel } from './paper-tasks'
 
-// topic --> one reader for each paper --> code checks every quote --> one model links the claims --> another look at each link next to its passages
+// topic --> 3 to 5 questions --> one reader for each paper, twice --> code checks every quote --> one model links the claims --> another look at each link next to its passages
 // The files in skills/literature-review say what to note and how to link. The order and the checks are code.
 
 const skill = (name: string) => Bun.file(new URL(`skills/literature-review/${name}.md`, import.meta.url)).text()
+const PLAN_SKILL = await skill('plan-questions')
 const READER_SKILL = await skill('read-paper')
 const LINK_SKILL = await skill('link-claims')
 const CHECK_SKILL = await skill('check-links')
 
 const READERS_AT_ONCE = 5
-const MOST_CLAIMS = 5
+const CLAIMS_PER_QUESTION = 2
+// One reading had 71% of the claims that came back in four trials, and two together had 93%.
+const READINGS = 2
 const SHORTEST_QUOTE = 15
 // The reply for 16 pairs at once was longer than the model may write.
 const PAIRS_PER_CHECK = 4
@@ -23,6 +26,8 @@ const MOST_PAIRS = 20
 export interface Claim {
   id: number
   paper: TaskPaper
+  /** The number of the question it answers, from 1. */
+  question: number
   text: string
   conditions: string | null
   quote: string
@@ -53,13 +58,16 @@ export interface Review {
 
 export interface ReviewOptions {
   topic: string
+  questions: string[]
   papers: TaskPaper[]
   openPaper: (paperUid: string, topic: string) => Promise<FoundSource[]>
   generate: (name: string, system: string, user: string, options: { think: boolean }) => Promise<{ text: string; cost: number }>
 }
 
 const line = z.string().trim().min(1).max(600)
+const questionsShape = z.array(line).min(3).max(5)
 const claimShape = z.object({ claim: line, conditions: line.nullish(), quote: z.string().max(2000) })
+const answerShape = z.object({ question: z.number().int(), claims: z.array(z.unknown()) })
 const pairShape = z.object({ from: z.number().int(), to: z.number().int() })
 const sideShape = z.object({ change: line, effect: line, measured: z.boolean() })
 const checkShape = z.object({ pair: z.number().int(), first: sideShape, second: sideShape, same_change: z.boolean(), same_effect: z.boolean(), comparable: z.boolean(), why: line })
@@ -98,7 +106,25 @@ export async function checkLinks(links: Pick<ClaimLink, 'from' | 'to'>[], claims
   })
 }
 
-export async function reviewPapers({ topic, papers, openPaper, generate }: ReviewOptions): Promise<Review> {
+/** Every reader gets the same questions. With only the topic, each noted something else at every run. */
+export async function planQuestions(topic: string, generate: ReviewOptions['generate']): Promise<{ questions: string[]; cost: number }> {
+  let cost = 0
+  const questions = await retryOnce(async () => {
+    const reply = await generate('plan-questions', PLAN_SKILL, `Topic: ${topic}`, { think: false })
+    cost += reply.cost
+    const parsed = questionsShape.safeParse(parseReply(reply.text).questions)
+    if (!parsed.success) throw new LLMError('The language model returned an unreadable reply.')
+    return parsed.data
+  })
+  return { questions, cost }
+}
+
+const isSame = (a: Omit<Claim, 'id'>, b: Omit<Claim, 'id'>) => {
+  const [one, other] = [toLetters(a.quote), toLetters(b.quote)]
+  return a.source.id === b.source.id && (one.includes(other) || other.includes(one))
+}
+
+export async function reviewPapers({ topic, questions, papers, openPaper, generate }: ReviewOptions): Promise<Review> {
   let cost = 0
   let dropped = 0
   const ask = async (name: string, system: string, user: string, think = false) => {
@@ -108,15 +134,37 @@ export async function reviewPapers({ topic, papers, openPaper, generate }: Revie
   }
 
   async function read(paper: TaskPaper): Promise<Omit<Claim, 'id'>[]> {
-    const passages = await openPaper(paper.uid, topic)
+    const passages = await retryOnce(() => openPaper(paper.uid, topic))
+    // Asked about nothing, the reader made up claims with quotes.
+    if (passages.length === 0) throw new LLMError('No passages were found in this paper.')
+    const claims: Omit<Claim, 'id'>[] = []
+    for (let i = 0; i < READINGS; i++) {
+      for (const claim of await readOnce(paper, passages)) if (!claims.some((c) => isSame(c, claim))) claims.push(claim)
+    }
+    return claims.sort((a, b) => a.question - b.question)
+  }
+
+  async function readOnce(paper: TaskPaper, passages: FoundSource[]): Promise<Omit<Claim, 'id'>[]> {
     const text = passages.map((p, i) => describeSource({ ...p, number: i + 1 })).join('\n\n')
-    const proposed = await retryOnce(async () => readList(await ask('read-for-review', READER_SKILL, `${text}\n\nTopic: ${topic}`), 'claims', claimShape))
-    const claims = proposed.slice(0, MOST_CLAIMS).flatMap(({ claim, conditions, quote }) => {
-      const source = findQuote(quote, passages)
-      return source ? [{ paper, text: claim, conditions: conditions ?? null, quote, source }] : []
+    const list = questions.map((q, i) => `${i + 1}. ${q}`).join('\n')
+    const answers = await retryOnce(async () => {
+      const found = readList(await ask('read-for-review', READER_SKILL, `${text}\n\nTopic: ${topic}\nQuestions:\n${list}`), 'answers', answerShape)
+      // Allowed to leave a question out, the reader often left out one that the paper answers.
+      return questions.map((_, i) => {
+        const answer = found.find((a) => a.question === i + 1)
+        if (!answer) throw new LLMError('The reader did not answer every question.')
+        return answer
+      })
     })
-    dropped += Math.min(proposed.length, MOST_CLAIMS) - claims.length
-    return claims
+    return answers.flatMap(({ question, claims: proposed }) => {
+      const claims = proposed.flatMap((item) => {
+        const { quote = '', claim = '', conditions } = claimShape.safeParse(item).data ?? {}
+        const source = findQuote(quote, passages)
+        return source ? [{ paper, question, text: claim, conditions: conditions ?? null, quote, source }] : []
+      })
+      dropped += proposed.length - claims.length
+      return claims.slice(0, CLAIMS_PER_QUESTION)
+    })
   }
 
   const claimsOf = new Map<TaskPaper, Omit<Claim, 'id'>[]>()
