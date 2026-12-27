@@ -16,23 +16,24 @@ interface Turn {
   chatUid?: string | null
   question: string
   answer: StoredAnswer
+  memoryKey?: string | null
 }
 
 /** Saves a question with its answer and returns the chat it went to. Without a library there is nothing to list it under. */
-export async function saveTurn({ libraryUid, chatUid, question, answer }: Turn): Promise<string | null> {
+export async function saveTurn({ libraryUid, chatUid, question, answer, memoryKey }: Turn): Promise<string | null> {
   if (!libraryUid) return null
   return db.transaction(async (tx) => {
     const [library] = await tx.select({ id: libraries.id }).from(libraries).where(eq(libraries.uid, libraryUid))
     if (!library) return null
     const [existing] = chatUid
-      ? await tx.update(chats).set({ updatedAt: new Date() }).where(and(eq(chats.uid, chatUid), eq(chats.libraryId, library.id))).returning()
+      ? await tx.update(chats).set({ updatedAt: sql`now()` }).where(and(eq(chats.uid, chatUid), eq(chats.libraryId, library.id))).returning()
       : []
     const [chat] = existing ? [existing] : await tx
       .insert(chats)
       .values({ uid: `chat_${crypto.randomUUID().replaceAll('-', '')}`, libraryId: library.id, title: question.replace(/\s+/g, ' ').trim().slice(0, 120) })
       .returning()
     if (!chat) throw new Error('The chat was not saved.')
-    await tx.insert(chatTurns).values({ chatId: chat.id, question, answer })
+    await tx.insert(chatTurns).values({ chatId: chat.id, question, answer, memoryKey })
     return chat.uid
   })
 }
@@ -57,7 +58,7 @@ export async function movePlan(uid: string, from: StoredPlan['status'], to: Stor
 /** Puts the answer in the place of the plan. */
 export async function finishPlan(uid: string, answer: StoredAnswer) {
   const saved = await db.update(chatTurns).set({ answer }).where(eq(planField('uid'), uid)).returning({ chatId: chatTurns.chatId })
-  if (saved[0]) await db.update(chats).set({ updatedAt: new Date() }).where(eq(chats.id, saved[0].chatId))
+  if (saved[0]) await db.update(chats).set({ updatedAt: sql`now()` }).where(eq(chats.id, saved[0].chatId))
 }
 
 /** A plan that was running when the API stopped can be started again. */

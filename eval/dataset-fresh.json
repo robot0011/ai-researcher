@@ -1,0 +1,345 @@
+[
+ {
+  "id": "one-71",
+  "paper": null,
+  "language": "en",
+  "question": "What weight does DPR give its own score when it is combined with BM25?",
+  "answer": "Lambda = 1.1.",
+  "evidence": [
+   {
+    "paper": "2004.04906",
+    "page": 5,
+    "quote": "We used λ = 1.1"
+   }
+  ]
+ },
+ {
+  "id": "one-72",
+  "paper": null,
+  "language": "id",
+  "question": "Berapa game mini crossword yang dipakai untuk menguji Tree of Thoughts?",
+  "answer": "20 game.",
+  "evidence": [
+   {
+    "paper": "2305.10601",
+    "page": 7,
+    "quote": "we use 20 games with indices"
+   }
+  ]
+ },
+ {
+  "id": "one-73",
+  "paper": null,
+  "language": "en",
+  "question": "Which language model answers the questions for the question answering tool of Toolformer?",
+  "answer": "Atlas.",
+  "evidence": [
+   {
+    "paper": "2302.04761",
+    "page": 4,
+    "quote": "we use Atlas"
+   }
+  ]
+ },
+ {
+  "id": "one-74",
+  "paper": null,
+  "language": "id",
+  "question": "Seberapa sering dua annotator WikiEval sepakat soal answer relevance?",
+  "answer": "Sekitar 90% kasus.",
+  "evidence": [
+   {
+    "paper": "2309.15217",
+    "page": 4,
+    "quote": "For answer relevance, they agreed in around 90%"
+   }
+  ]
+ },
+ {
+  "id": "one-75",
+  "paper": null,
+  "language": "en",
+  "question": "What retrieval threshold does Self-RAG use for most tasks?",
+  "answer": "0.2.",
+  "evidence": [
+   {
+    "paper": "2310.11511",
+    "page": 7,
+    "quote": "retrieval threshold to 0.2 for most tasks"
+   }
+  ]
+ },
+ {
+  "id": "one-76",
+  "paper": null,
+  "language": "id",
+  "question": "Berapa lama membangun indeks FAISS untuk 21 juta vektor di satu server?",
+  "answer": "8,5 jam.",
+  "evidence": [
+   {
+    "paper": "2004.04906",
+    "page": 7,
+    "quote": "on a single server takes 8.5 hours"
+   }
+  ]
+ },
+ {
+  "id": "multi-71",
+  "paper": null,
+  "language": "en",
+  "question": "How many trainable parameters does RAG have in total, and how many parameters does the model that Toolformer is based on have?",
+  "answer": "RAG has 626M trainable parameters. Toolformer is based on GPT-J with 6.7B parameters.",
+  "evidence": [
+   {
+    "paper": "2005.11401",
+    "page": 18,
+    "quote": "a total of 626M trainable"
+   },
+   {
+    "paper": "2302.04761",
+    "page": 2,
+    "quote": "with 6.7B parameters"
+   }
+  ]
+ },
+ {
+  "id": "multi-72",
+  "paper": null,
+  "language": "id",
+  "question": "Apa yang dipakai LightRAG untuk menyimpan dan mencari vektornya, dan apa yang dipakai DPR untuk mengindeks passage-nya?",
+  "answer": "LightRAG memakai nano vector database. DPR memakai FAISS.",
+  "evidence": [
+   {
+    "paper": "2410.05779",
+    "page": 6,
+    "quote": "we utilize the nano vector database"
+   },
+   {
+    "paper": "2004.04906",
+    "page": 3,
+    "quote": "index them using FAISS"
+   }
+  ]
+ },
+ {
+  "id": "multi-73",
+  "paper": null,
+  "language": "en",
+  "question": "How many queries does Lost in the Middle use for multi-document question answering, how many test questions does GraphRAG use per dataset, and how many questions are in LeetcodeHardGym of Reflexion?",
+  "answer": "Lost in the Middle 2655, GraphRAG 125, LeetcodeHardGym 40.",
+  "evidence": [
+   {
+    "paper": "2307.03172",
+    "page": 3,
+    "quote": "2655 queries"
+   },
+   {
+    "paper": "2404.16130",
+    "page": 7,
+    "quote": "total of 125 test questions per dataset"
+   },
+   {
+    "paper": "2303.11366",
+    "page": 2,
+    "quote": "40 challenging Leetcode questions"
+   }
+  ]
+ },
+ {
+  "id": "multi-74",
+  "paper": null,
+  "language": "en",
+  "question": "Which dropout rates do DPR and Fusion-in-Decoder use in training?",
+  "answer": "Both use 0.1 (10%).",
+  "evidence": [
+   {
+    "paper": "2004.04906",
+    "page": 5,
+    "quote": "dropout rate 0.1"
+   },
+   {
+    "paper": "2007.01282",
+    "page": 4,
+    "quote": "dropout rate of 10%"
+   }
+  ]
+ },
+ {
+  "id": "multi-75",
+  "paper": null,
+  "language": "id",
+  "question": "Dump Wikipedia tanggal berapa yang dipakai DPR dan REALM, dan tanggal berapa yang dipakai Fusion-in-Decoder khusus untuk SQuAD?",
+  "answer": "DPR 20 Desember 2018, REALM 20 Desember 2018, Fusion-in-Decoder untuk SQuAD 21 Desember 2016.",
+  "evidence": [
+   {
+    "paper": "2004.04906",
+    "page": 4,
+    "quote": "dump from Dec. 20, 2018"
+   },
+   {
+    "paper": "2002.08909",
+    "page": 6,
+    "quote": "December 20, 2018 snapshot"
+   },
+   {
+    "paper": "2007.01282",
+    "page": 4,
+    "quote": "Dec. 21, 2016 for SQuAD"
+   }
+  ]
+ },
+ {
+  "id": "multi-76",
+  "paper": null,
+  "language": "en",
+  "question": "How many trajectories were used to fine-tune the smaller models in ReAct, and how many instruction-output pairs to train Self-RAG?",
+  "answer": "ReAct 3,000 trajectories. Self-RAG 150k instruction-output pairs.",
+  "evidence": [
+   {
+    "paper": "2210.03629",
+    "page": 5,
+    "quote": "using 3,000 trajectories"
+   },
+   {
+    "paper": "2310.11511",
+    "page": 7,
+    "quote": "we use 150k instruction-output pairs"
+   }
+  ]
+ },
+ {
+  "id": "multi-77",
+  "paper": null,
+  "language": "id",
+  "question": "Berapa trajectory CoT yang diambil untuk baseline self-consistency di ReAct, dan berapa vote yang diambil di tiap langkah Creative Writing di Tree of Thoughts?",
+  "answer": "ReAct 21 trajectory. Tree of Thoughts 5 vote.",
+  "evidence": [
+   {
+    "paper": "2210.03629",
+    "page": 5,
+    "quote": "sampling 21 CoT trajectories"
+   },
+   {
+    "paper": "2305.10601",
+    "page": 6,
+    "quote": "sample 5 votes at both steps"
+   }
+  ]
+ },
+ {
+  "id": "multi-78",
+  "paper": null,
+  "language": "en",
+  "question": "In the manual analyses, how many wrong chains of thought did the Chain-of-Thought authors examine, and how many trajectories did the ReAct authors label in total?",
+  "answer": "Chain-of-Thought: 50 samples with a wrong answer. ReAct: 200 examples in total.",
+  "evidence": [
+   {
+    "paper": "2201.11903",
+    "page": 5,
+    "quote": "50 random sam- ples for which the model gave the wrong answer"
+   },
+   {
+    "paper": "2210.03629",
+    "page": 6,
+    "quote": "200 examples in total"
+   }
+  ]
+ },
+ {
+  "id": "multi-79",
+  "paper": null,
+  "language": "id",
+  "question": "Berapa dimensi vektor DPR, berapa parameter model penerjemah yang dipakai Toolformer, dan berapa parameter model LaMDA terbesar yang diuji Chain-of-Thought?",
+  "answer": "DPR 768, penerjemah Toolformer (NLLB) 600M, LaMDA terbesar 137B.",
+  "evidence": [
+   {
+    "paper": "2004.04906",
+    "page": 3,
+    "quote": "so d = 768"
+   },
+   {
+    "paper": "2302.04761",
+    "page": 4,
+    "quote": "600M parameter NLLB"
+   },
+   {
+    "paper": "2201.11903",
+    "page": 4,
+    "quote": "68B, and 137B parameters"
+   }
+  ]
+ },
+ {
+  "id": "chain-71",
+  "paper": null,
+  "language": "en",
+  "question": "RAG starts from the retriever of another paper. How long did computing the embeddings of all 21 million passages take in that paper, and on how many GPUs?",
+  "answer": "The retriever is DPR. It took roughly 8.8 hours on 8 GPUs.",
+  "evidence": [
+   {
+    "paper": "2005.11401",
+    "page": 1,
+    "quote": "DPR"
+   },
+   {
+    "paper": "2004.04906",
+    "page": 7,
+    "quote": "roughly 8.8 hours on 8 GPUs"
+   }
+  ]
+ },
+ {
+  "id": "chain-72",
+  "paper": null,
+  "language": "id",
+  "question": "Reflexion menguji soal penalaran dengan sebuah dataset tanya jawab dari Wikipedia. Lewat platform apa contoh dataset itu dikumpulkan?",
+  "answer": "Datasetnya HotpotQA, dikumpulkan lewat Amazon Mechanical Turk.",
+  "evidence": [
+   {
+    "paper": "2303.11366",
+    "page": 2,
+    "quote": "HotPotQA"
+   },
+   {
+    "paper": "1809.09600",
+    "page": 3,
+    "quote": "Amazon Mechanical Turk"
+   }
+  ]
+ },
+ {
+  "id": "chain-73",
+  "paper": null,
+  "language": "en",
+  "question": "Corrective RAG is also combined with another method, giving Self-CRAG. Which beam width does that other method use at the segment level?",
+  "answer": "The method is Self-RAG, with a beam width of 2.",
+  "evidence": [
+   {
+    "paper": "2401.15884",
+    "page": 7,
+    "quote": "Self-CRAG"
+   },
+   {
+    "paper": "2310.11511",
+    "page": 7,
+    "quote": "we adopt a beam width of 2"
+   }
+  ]
+ },
+ {
+  "id": "none-71",
+  "paper": null,
+  "language": "en",
+  "question": "Which learning rate does GraphRAG use to fine-tune its language model?",
+  "answer": "Not in the papers.",
+  "evidence": []
+ },
+ {
+  "id": "none-72",
+  "paper": null,
+  "language": "id",
+  "question": "Berapa skor Toolformer di HotpotQA?",
+  "answer": "Tidak ada di paper-paper ini.",
+  "evidence": []
+ }
+]

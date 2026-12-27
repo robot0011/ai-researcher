@@ -90,7 +90,7 @@ export interface AgentStep {
 
 export type PaperTask = 'compare' | 'gaps'
 
-export type ChatMode = 'auto' | 'quick' | 'agent' | 'plan' | 'literature' | PaperTask
+export type ChatMode = 'auto' | 'agent' | 'plan' | 'literature' | PaperTask
 
 /** Auto chose a task, but the user has to pick the papers. */
 export interface NeedsPapers {
@@ -132,6 +132,8 @@ export interface ChatMessage {
   steps?: AgentStep[]
   cost?: number
   stopped?: 'rounds' | 'cost' | null
+  /** When this answer was first written, if it was not written for this question. */
+  remembered_at?: string
   /** The saved chat this answer belongs to. Only on a fresh answer. */
   chat_uid?: string | null
   created_at: string

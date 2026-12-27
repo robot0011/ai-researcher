@@ -57,6 +57,9 @@ export async function indexSamplePapers({ graph, only = '' }: { graph: boolean; 
   // Qdrant answers differently each time, so only OpenRouter is kept.
   const fetch: Send = (input, init) => (String(input).startsWith(env.openRouterUrl) ? cache.fetch(input, init) : realFetch(input, init))
   globalThis.fetch = Object.assign(fetch, { preconnect: realFetch.preconnect })
+  // Another provider may write the answers, but the papers keep the graph that is in the cache.
+  const { chatUrl, chatModel } = env
+  Object.assign(env, { chatUrl: env.openRouterUrl, chatModel: env.openRouterModel })
   try {
     // The graph depends on the order of the papers, so they come one by one and every run gets the same graph.
     await Promise.all(Array.from({ length: graph ? 1 : PAPERS_AT_ONCE }, async () => {
@@ -70,6 +73,7 @@ export async function indexSamplePapers({ graph, only = '' }: { graph: boolean; 
     }))
   } finally {
     globalThis.fetch = realFetch
+    Object.assign(env, { chatUrl, chatModel })
   }
   for (const paper of await db.select().from(papers)) {
     if (paper.status !== 'indexed') throw new Error(`${paper.title}: ${paper.errorMessage}`)

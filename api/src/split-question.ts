@@ -35,7 +35,7 @@ interface SplitOptions {
   generate: (system: string, user: string) => Promise<{ text: string; cost: number }>
 }
 
-/** Returns no searches if the question has one part, because the question itself is then the best search. */
+/** Returns no searches for one part in no known paper, because the question itself is then the best search. */
 export async function splitQuestion({ question, papers, generate }: SplitOptions): Promise<{ searches: PartSearch[]; cost: number }> {
   const titles = papers.map((p, i) => `${i + 1}. ${escapeMarkup(p.title)}`).join('\n')
   let cost = 0
@@ -48,7 +48,7 @@ export async function splitQuestion({ question, papers, generate }: SplitOptions
   })
   const parts = searches.map(({ query, paper }) => ({ query, paperUid: (paper && papers[paper - 1]?.uid) || null }))
   const unique = [...new Map(parts.map((p) => [`${p.query}|${p.paperUid}`, p])).values()].slice(0, MOST_PARTS)
-  return { searches: unique.length > 1 ? unique : [], cost }
+  return { searches: unique.length > 1 || unique[0]?.paperUid ? unique : [], cost }
 }
 
 /** Takes the passages of the parts in turns, so no part is crowded out by another. */

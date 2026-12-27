@@ -15,6 +15,7 @@ const FACTS = 15
 const LINKS = 12
 const LINKED_PASSAGES = 3
 const PART_PASSAGES = 12
+const PAPER_TITLE = 'The title from the library, or a part of it that no other title has'
 /** Everything after this line stays out of the traces, so every note with something from a paper starts with it. */
 export const FINDINGS_NOTE = 'Findings in these passages:'
 /** The same for what the user wrote. */
@@ -128,6 +129,14 @@ function defineTools(scope: SearchScope, graph: boolean): AgentTool[] {
     return { sources: [], note: names ? `${problem} Names in the graph: ${names}` : undefined }
   }
 
+  /** The one paper whose title holds these words, or a note that tells the model why there is none. */
+  async function findPaper(words: string) {
+    const [found, another, ...more] = (await listPapers(scope)).filter((p) => p.status === 'indexed' && toKey(p.title).includes(toKey(words)))
+    if (!found) return { note: `No paper in the library is called "${words}". Use the words of its title.` }
+    if (another) return { note: `Several papers match "${words}": ${[found, another, ...more].map((p) => p.title).join('; ')}. Name one.` }
+    return { uid: found.uid }
+  }
+
   const graphTools: AgentTool[] = [
     {
       name: 'query_facts',
@@ -181,11 +190,18 @@ function defineTools(scope: SearchScope, graph: boolean): AgentTool[] {
     {
       name: 'search_papers',
       description:
-        'Find passages in the library whose meaning is close to the query. Best for specific facts, methods and explanations.',
+        'Find passages whose meaning is close to the query, in the whole library or inside one paper. Best for specific facts, methods and explanations. If you know which paper states a fact, name it in "paper": this finds much more than putting its name in the query.',
       schema: z.object({
-        query: z.string().trim().min(2).max(MAX_QUERY).describe('What to look for, in English, as a short phrase or question'),
+        query: z.string().trim().min(2).max(MAX_QUERY).describe('What to look for, in English, as a short phrase or question. With "paper", leave out the name of that paper and of its method, because its passages rarely repeat it'),
+        paper: z.string().trim().min(2).max(200).nullish().describe(`${PAPER_TITLE}. Leave it out to search the whole library`),
       }),
-      async run({ query }) {
+      async run({ query, paper }) {
+        if (paper) {
+          const { uid: paperUid, note } = await findPaper(paper)
+          if (!paperUid) return { sources: [], note }
+          const { matches } = await findPassages(query, { ...scope, paperUid })
+          return { sources: matches.map(({ uid, ...s }) => ({ id: uid, ...s })) }
+        }
         const { vector, matches } = await findPassages(query, scope)
         const linked = graph && matches.length > 0 ? await followGraph(vector, matches, scope) : []
         return { sources: [...matches, ...linked].map(({ uid, ...s }) => ({ id: uid, ...s })) }
@@ -196,18 +212,16 @@ function defineTools(scope: SearchScope, graph: boolean): AgentTool[] {
       description:
         `Read one part of one paper instead of searching it. Best when you know the paper and need its whole method, or how and on what it was tested. Parts: ${Object.entries(PARTS).map(([part, what]) => `${part} (${what})`).join('; ')}.`,
       schema: z.object({
-        paper: z.string().trim().min(2).max(200).describe('The title from the library, or a part of it that no other title has'),
+        paper: z.string().trim().min(2).max(200).describe(PAPER_TITLE),
         part: z.enum(Object.keys(PARTS) as [Part, ...Part[]]),
         about: z.string().trim().min(2).max(MAX_QUERY).describe('What you want to know, in English. A long part shows only the passages closest to this'),
       }),
       async run({ paper, part, about }) {
-        const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed' && toKey(p.title).includes(toKey(paper)))
-        const [found, another] = papers
-        if (!found) return { sources: [], note: `No paper in the library is called "${paper}". Use the words of its title.` }
-        if (another) return { sources: [], note: `Several papers match "${paper}": ${papers.map((p) => p.title).join('; ')}. Name one.` }
-        const uids = await findPart(found.uid, part)
+        const { uid: paperUid, note } = await findPaper(paper)
+        if (!paperUid) return { sources: [], note }
+        const uids = await findPart(paperUid, part)
         if (uids.length === 0) {
-          const { matches } = await findPassages(about, { ...scope, paperUid: found.uid })
+          const { matches } = await findPassages(about, { ...scope, paperUid })
           return { sources: matches.map(({ uid, ...s }) => ({ id: uid, ...s })), note: `No section of this paper is recognised as its ${part}. These are the passages of the whole paper that are closest to what you asked.` }
         }
         const [vector] = (await embed([about])) as [number[]]

@@ -22,8 +22,10 @@ test('has every mode that Auto can choose, and Plan, which only the user can', (
   // Only Auto chooses to chat, so there is no button for it.
   expect(MODES.map((m) => m.id).sort()).toEqual([...Object.keys(API_MODES).filter((mode) => mode !== 'chat'), 'auto', 'plan'].sort() as never)
   expect(autoChoice([{ id: 'route', tool: 'choose_mode', input: 'chat', found: 1, added: 1 }])).toBe('Chat')
-  const corrected = ['chat', 'quick'].map((input) => ({ id: input, tool: 'choose_mode', input, found: 1, added: 1 }))
-  expect(autoChoice(corrected)).toBe('Quick')
+  const corrected = ['chat', 'agent'].map((input) => ({ id: input, tool: 'choose_mode', input, found: 1, added: 1 }))
+  expect(autoChoice(corrected)).toBe('Agent')
+  // Saved chats still name the mode that is gone.
+  expect(autoChoice([{ id: 'route', tool: 'choose_mode', input: 'quick', found: 1, added: 1 }])).toBe('Quick')
   const step = { id: 'route', tool: 'choose_mode', input: 'gaps', found: 1, added: 1 }
   expect(autoChoice([step, { id: 'a', tool: 'read_paper', input: 'A paper' }])).toBe('Gaps')
   expect(autoChoice([{ id: 'a', tool: 'read_paper', input: 'A paper' }])).toBeNull()

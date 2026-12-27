@@ -5,6 +5,8 @@ export interface ChatRequest {
   library_uid: string
   paper_uid: string | null
   chat_uid: string | null
+  /** Search again, also if this question was answered before. */
+  fresh?: boolean
 }
 
 export interface TaskRequest {
@@ -18,7 +20,7 @@ export interface TaskRequest {
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
   | NeedsPapers
   | { type: 'review'; review: Review }
   | { type: 'error'; detail: string }
@@ -63,10 +65,6 @@ export const markRead = async (paperUid: string, read: boolean): Promise<void> =
   await request(`/api/papers/${encodeURIComponent(paperUid)}/read`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ read }),
   })
-}
-
-export async function askQuick(body: ChatRequest, signal: AbortSignal): Promise<ChatMessage> {
-  return (await post('/api/chat/message', body, signal)).json()
 }
 
 type OnSteps = (steps: AgentStep[]) => void

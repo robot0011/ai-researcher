@@ -276,6 +276,7 @@ This document records the key architectural decisions made during the design and
 - **Consequences**:
   * *Measured*: On 12 new questions with three facts each, the search found 33 of 36 facts instead of 25 with the same 10 passages. Quick was right 9 times, against 3 with one search and 3 with one search for 10 passages. On the 20 `library` questions that are split it was right 17 times instead of 13, and none got worse.
   * *Changed on 27 December 2026*: A search inside one paper no longer names that paper, and is always in English. The passages often do not repeat the name, so the reranker preferred others that do. On the 26 split questions with several facts (`parts` and `library`), Quick was right 25 times instead of 21, with old and new answers graded together. The prompt was tuned on these questions, so this is not a final measurement.
+  * *Also changed on 27 December 2026*: One search is kept when it names a paper, and no longer dropped. The question "which beam width does the method behind Self-CRAG use" never found the passage in Self-RAG, and now does. On the 30 `library` questions about one fact, the search still finds 29.
   * *Cons*: One more model call for every question in a library of several papers, and more reranking when it splits: $0.0016 instead of $0.0008 per split question, and about one to three seconds.
   * *Limits*: 12 questions asked once, of the kind this was built for, written and graded by Claude. Lists over many papers need more than four searches and are not helped.
 - **Alternatives**: The same splitting in the agent gave 21 of 24 with it and without it, so it was removed. It was faster (5.9 instead of 8.6 seconds), but that was not the goal. Keyword search next to vectors found 74% of the facts of questions with several facts instead of 70%, before the reranker. Searching inside the right paper found 85%.
@@ -305,3 +306,29 @@ This document records the key architectural decisions made during the design and
   * *Cons*: The user has to write. A note that uses other words than the graph is linked only to its papers. The copy is rebuilt for the whole library at every change, which is fine for notes written by hand.
   * *Limits*: In a few trials the agent used the tool only for questions about the user, and did not follow an instruction hidden in a note. The agent's scores were not measured again with this tool. The router chose right for all 49 trial questions, after its prompt was changed because of two of them.
 - **Alternatives**: Letting a model save what seems important needs no work from the user, but it can store its own mistakes and text from a paper as if the user had said it. Giving old chats to the model has the same problem, and costs more with every chat. Notes only in Neo4j would be lost when the graph is rebuilt.
+
+---
+
+## ADR-026: The Agent Takes Over From Quick
+
+- **Status**: Accepted (December 2026)
+- **Context**: Auto had two paths for facts: Quick, with a fixed number of searches, and the agent. Its first search is the question itself, as in Quick, so it already did the same work. Two paths made the app harder to explain, and Quick could not recover when its first search missed.
+- **Decision**: Remove the mode Quick. Auto sends every question about the papers to the agent and names the language of the answer for it. The agent is told to search again for each fact that no source states yet. Quick stays as the baseline of the evaluation.
+- **Consequences**:
+  * *Measured*: On 20 new questions asked twice (`EVAL_SET=fresh`), written before either answered and graded blind, the agent was right 38 of 40 times and Quick 36. Neither was wrong. The median was 12.9 and 11.3 seconds, and for one fact both took about 8. Auto still chose right for all 49 trial questions.
+  * *Pros*: One path less. The agent recovers from a search that missed, as with the beam width of Self-RAG.
+  * *Cons*: When the library has no answer, the agent needs about 36 seconds instead of 9. In a trial of Auto, an explanation from the web came after 28 to 59 seconds. A rule in the prompt to stop sooner did not help and was removed.
+  * *Limits*: The difference is one question, so this shows that they are equal, not that the agent is better. One question was ambiguous and cost both modes two answers. It was corrected afterwards. The answers came from another provider (`CHAT_BASE_URL`), so they cannot be compared with older ones. The questions have been read, so a new claim needs new ones.
+- **Alternatives**: Quick as a tool of the agent repeats `search_papers`. Letting Quick hand over to the agent when it finds too little keeps both paths, and needs a reliable sign that a fact is missing.
+
+---
+
+## ADR-027: Remember Answers to the Same Question
+
+- **Status**: Accepted, tried by hand (December 2026)
+- **Context**: Every question was searched from nothing, also when it was answered a minute before in another chat. This hurt most for topics outside the library, which take the agent 25 to 60 seconds.
+- **Decision**: Save each answer under a key of the question and the exact state of the papers, and show it again when the key matches. The user sees that it is an old answer and can search again.
+- **Consequences**:
+  * *Pros*: In a trial, the second time took 0.02 seconds instead of 23.5 and 12.2, and cost nothing. A changed library can never bring back an old answer, because no code has to remember to delete it.
+  * *Cons*: The first time is as slow as before. The same question in other words is searched again. A wrong answer also comes back until the user searches again. After a change of a prompt, old answers stay until a paper changes.
+- **Alternatives**: Matching questions by meaning would hit more often, but questions that differ in one name have almost the same vector and need different answers. Keeping answers in Neo4j adds nothing, because they are found by a key and not by their links. Skipping the agent when the first search scores low would also help the first time, but could send a question to the web that the papers answer. It has not been measured.

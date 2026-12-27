@@ -39,6 +39,13 @@ test('searches, numbers sources across rounds and keeps only cited ones', async 
   expect(lastText(seen[2]!.messages)).toContain('number="3"')
 })
 
+test('names the language of the answer only when it is known', async () => {
+  const { callModel, seen } = script(new AIMessage('Ya.'))
+  await collect({ callModel, tools: [], language: 'Indonesian' })
+  await collect({ callModel, tools: [] })
+  expect(seen.map((s) => lastText(s.messages).split('Question: ')[1])).toEqual(['Q?\n\nWrite in Indonesian.', 'Q?'])
+})
+
 test('a source found twice keeps its number and is not sent again', async () => {
   const { callModel, seen } = script(ask('a'), ask('b'), new AIMessage('Yes [1].'))
   const { results } = await collect({ callModel, tools: [search(async () => ({ sources: [source('same')] }))] })

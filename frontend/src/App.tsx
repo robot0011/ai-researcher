@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, SubgraphData } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askPlan, askQuick, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readMemory, readMemoryGraph, readReview, saveNote, runPlan, runTask } from './api.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readMemory, readMemoryGraph, readReview, saveNote, runPlan, runTask } from './api.ts'
 import { arxivId } from './literature.ts'
 import { isTask } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
@@ -33,6 +33,8 @@ interface Asked {
   signal: AbortSignal
   /** The user has already said what the question means. */
   clarified?: boolean
+  /** Not from memory. */
+  fresh?: boolean
   /** A plan the user approved, with their changes. Then there is no new question. */
   approved?: { uid: string; steps: PlanStep[] }
 }
@@ -104,15 +106,14 @@ export default function App() {
   }
 
   const chatMutation = useMutation({
-    mutationFn: async ({ text, mode, paperUid, signal, clarified, approved }: Asked) => {
+    mutationFn: async ({ text, mode, paperUid, signal, clarified, fresh, approved }: Asked) => {
       if (approved) return runPlan(approved.uid, approved.steps, signal, setLiveSteps)
       const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
       if (mode === 'literature') return findPapers({ ...shared, paper_uid: null }, signal, setLiveSteps)
       if (isTask(mode)) return runTask({ ...shared, task: mode, paper_uids: pickedPapers }, signal, setLiveSteps)
       const body = { ...shared, paper_uid: paperUid }
-      if (mode === 'quick') return askQuick(body, signal)
       if (mode === 'plan') return askPlan(body, !clarified, signal, setLiveSteps)
-      return (mode === 'auto' ? askAuto : askAgent)(body, signal, setLiveSteps)
+      return (mode === 'auto' ? askAuto : askAgent)({ ...body, fresh }, signal, setLiveSteps)
     },
     onSettled: () => refetchChats(),
     onSuccess: (answer, { text, signal, approved }) => {
@@ -194,7 +195,7 @@ export default function App() {
     }
   }
 
-  const ask = (text: string, mode: ChatMode, paperUid: string | null, clarified = false) => {
+  const ask = (text: string, mode: ChatMode, paperUid: string | null, options: Pick<Asked, 'clarified' | 'fresh'> = {}) => {
     openRef.current = null
     setPickedAnswer(null)
     setMessages((prev) => [
@@ -205,7 +206,7 @@ export default function App() {
         created_at: new Date().toISOString(),
       },
     ])
-    start({ text, mode, paperUid, clarified })
+    start({ text, mode, paperUid, ...options })
   }
 
   const handleStartNewSession = () => {
@@ -509,10 +510,11 @@ export default function App() {
               onFindPapers={(question) => ask(question, 'literature', null)}
               onAddPaper={handleAddPaper}
               onAskAgain={handleAskAgain}
+              onSearchAgain={(question) => ask(question, chatMode === 'agent' ? 'agent' : 'auto', selectedPaperUid, { fresh: true })}
               onSaveNote={(note: NewNote) => changeMemory(saveNote(activeLibraryUid, note))}
               onRunPlan={handleRunPlan}
               onCancelPlan={handleCancelPlan}
-              onClarify={(question, meaning) => ask(`${question} (${meaning})`, 'plan', selectedPaperUid, true)}
+              onClarify={(question, meaning) => ask(`${question} (${meaning})`, 'plan', selectedPaperUid, { clarified: true })}
               graphShownFor={panelOpen && tab === 'graph' ? shownAnswer : null}
               onShowGraph={(index) => {
                 setPickedAnswer(index)

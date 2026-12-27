@@ -11,16 +11,15 @@ Ask questions about your own research papers and check every answer on the page 
 | Mode | Use it to |
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
-| **Agent** | Ask a question. It plans its own searches in your papers and a knowledge graph, and shows each step. |
+| **Agent** | Ask a question. It searches your papers and a knowledge graph until it has every fact, and shows each step. |
 | **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. |
-| **Quick** | Ask a simple question. It searches once for each fact the question needs, and answers. |
 | **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
 | **Find papers** | Get up to five papers from arXiv on a topic, each with a reason, and add the ones you want. |
 
 **Reviews** writes a literature review of up to 20 papers on one topic: themes with page citations, and which papers agree, disagree, or tested under different conditions. It is saved on its own page.
 
-The app also remembers. Write a note under an answer, or mark a paper as read, and every new chat in that library can use it. **Memory** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.
+The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer, or mark a paper as read, and every new chat in that library can use it. **Memory** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.
 
 Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so. In Auto mode it then explains the topic briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the library, and then you can ask the question again.
 
@@ -58,7 +57,7 @@ What these numbers do not show:
 
 - Claude wrote most of the questions and graded the answers. No person has checked the grades.
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
-- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions.
+- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions. Quick is no longer a mode of the app: since December 2026 the agent answers those questions too, and Quick is only the baseline here.
 - The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
 
 ### One search is not enough

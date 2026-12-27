@@ -23,8 +23,9 @@ test('each part is searched in the paper it is about', async () => {
   expect(seen[0]).toContain('2. Beta &lt;b>')
 })
 
-test('a question with one part keeps its single search', async () => {
-  expect((await split({ searches: [{ query: 'size of Alpha', paper: 1 }] }).run).searches).toEqual([])
+test('one part is searched again only when its paper is known', async () => {
+  expect((await split({ searches: [{ query: 'size', paper: 1 }] }).run).searches).toEqual([{ query: 'size', paperUid: 'a' }])
+  expect((await split({ searches: [{ query: 'size of Alpha', paper: null }] }).run).searches).toEqual([])
   expect((await split({ searches: [] }).run).searches).toEqual([])
 })
 

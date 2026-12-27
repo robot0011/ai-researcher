@@ -5,7 +5,7 @@ import { chunkBlocks, readPaper } from '../api/src/pdf'
 import { loadQuestions } from './questions'
 import { holds } from './score'
 
-const sets = await Promise.all((['library', 'cross', 'graph', 'graph-final', 'dev', 'final'] as const).map((set) => loadQuestions(set)))
+const sets = await Promise.all((['library', 'cross', 'graph', 'graph-final', 'parts', 'fresh', 'dev', 'final'] as const).map((set) => loadQuestions(set)))
 const questions = sets.flat()
 
 test('the library set asks 50 questions about all 20 papers', async () => {

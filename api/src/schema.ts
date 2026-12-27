@@ -68,9 +68,11 @@ export const chatTurns = pgTable(
     chatId: integer('chat_id').notNull().references(() => chats.id, { onDelete: 'cascade' }),
     question: text().notNull(),
     answer: jsonb().$type<StoredAnswer>().notNull(),
+    /** Finds this answer when the same question is asked again. Null if it may not be used again. */
+    memoryKey: text('memory_key'),
     createdAt: createdAt(),
   },
-  (t) => [index().on(t.chatId)],
+  (t) => [index().on(t.chatId), index().on(t.memoryKey)],
 )
 
 // Kept as it was written, with its passages, so it still reads the same after a paper is deleted or indexed again.

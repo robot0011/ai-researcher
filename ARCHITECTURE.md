@@ -22,7 +22,7 @@ This is the development setup. In the Docker image there is no Vite: the API als
 
 ## The agents
 
-In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A sixth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Quick, Compare and Gaps are workflows: code fixes their steps. In Plan, a model writes the steps once and code runs them. Only the research agent and the literature agent choose each step as they go.
+In Auto mode a router reads the message and hands it to one of four paths. Two answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A fifth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Compare and Gaps are workflows: code fixes their steps. In Plan, a model writes the steps once and code runs them. Only the research agent and the literature agent choose each step as they go.
 
 ```mermaid
 flowchart TD
@@ -30,16 +30,10 @@ flowchart TD
     memory --> router["<b>Router</b><br/>picks the mode<br/>and the papers"]:::model
 
     memory -.->|"Plan, chosen by hand"| plan
-    router -->|"one fact"| quick
-    router -->|"several parts"| research
+    router -->|"any question about<br/>the papers"| research
     router -->|"compare, or find gaps"| team
     router -->|"asks for new papers"| literature
     router -->|"greeting, or about the app"| chat
-
-    subgraph quick [Quick]
-        direction TB
-        splitter["<b>Splitter</b><br/>one search<br/>for each fact"]:::model --> search["Qdrant,<br/>reranker"]:::data -->|"5 or 10<br/>passages"| writer["<b>Answer writer</b>"]:::model
-    end
 
     subgraph plan [Plan]
         direction TB
@@ -74,8 +68,7 @@ flowchart TD
         talk["<b>Chat reply</b><br/>no search,<br/>states no facts"]:::model
     end
 
-    quick --> answer([Answer with sources]):::person
-    research --> answer
+    research --> answer([Answer with sources]):::person
     team --> answer
     plan --> answer
     answer -->|"in Auto: not<br/>in the library"| explain["<b>Web explainer</b><br/>one web search,<br/>a short explanation"]:::model
@@ -83,7 +76,6 @@ flowchart TD
     literature --> suggestions([Up to 5 papers<br/>with reasons]):::person
     suggestions -->|"user adds one"| library["Paper joins the library,<br/>ready to ask again"]:::code
 
-    style quick fill:none,stroke:#94a3b8
     style research fill:none,stroke:#94a3b8
     style plan fill:none,stroke:#94a3b8
     style team fill:none,stroke:#94a3b8
@@ -100,9 +92,7 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Role | What the model decides | What code decides | File |
 |---|---|---|---|
 | Short memory | The full question behind a follow-up | Which turns it sees. The user sees the completed question, and words from the papers never go to the web | `follow-up.ts` |
-| Router | The mode, which papers the question names, and the language of Quick, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
-| Splitter | Which facts a question in Quick needs, and the paper of each | At most four searches, only in real papers | `split-question.ts` |
-| Answer writer | The words of the answer | Which passages it sees. It has no tools and cannot search | `answer-writer.ts` |
+| Router | The mode, which papers the question names, and the language of the answer from the agent, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
 | Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
 | Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
 | Paper reader | Notes about one paper | A note without a real passage is dropped. Five readers run at a time | `paper-tasks.ts` |
@@ -113,32 +103,9 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Paper checker | Whether one paper meets a condition | A yes without a real passage does not count. Eight checks run at a time | `plan-run.ts` |
 | Source reviewer | Which searches are still missing | One review, with at most three extra searches, in the library only | `plan-run.ts` |
 | Plan answer writer | The words of the answer | It sees only what the steps found, and citations of sources that do not exist are removed | `plan-run.ts` |
-| Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it. A question sent here by mistake goes on to Quick | `small-talk.ts` |
+| Chat reply | The words of the reply | It gets no passages and no tools. Only the router can choose it. A question sent here by mistake goes on to the agent | `small-talk.ts` |
 
 The other roles are one model call each, in an order fixed by code. All of them use the same model, with different prompts.
-
-## Answering a question: Quick
-
-```mermaid
-flowchart TD
-    question([Question]):::person --> split["<b>Splitter</b><br/>one search for each fact"]:::model
-    question --> vector["<b>Qdrant</b><br/>50 closest passages"]:::data
-    split -->|"up to 4 searches,<br/>each in its paper"| vector
-    vector --> rerank["<b>Reranker</b><br/>keeps the best 5 of each search"]:::data
-    rerank --> numbered["Merge in turns and number<br/>5 passages, or 10 if split"]:::code
-    numbered --> writer["<b>Answer writer</b><br/>uses only these passages"]:::model
-    writer --> answer([Answer, sources with pages,<br/>and the graph behind them]):::person
-
-    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
-    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
-    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
-    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
-```
-
-1. A small model call splits a question that needs several facts into up to four searches, and names the paper of each (`split-question.ts`). Code checks the paper numbers. A question about one fact, or about one paper, is searched as it is.
-2. For the question and for each part, Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`). The searches take turns to fill 10 places, so no part is crowded out.
-3. Quick hands the numbered passages to the answer writer (`answer-writer.ts`). It answers from those only, or says they do not contain the answer.
-4. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The graph is only shown: it does not add passages. The evaluation turns the splitting off (mode `quick`) to compare with plain RAG.
 
 ## Answering a question: Agent
 
@@ -165,7 +132,7 @@ flowchart LR
 
 | Tool | What it does |
 |---|---|
-| `search_papers` | One search as in Quick, without splitting, plus up to 3 passages that the graph links to the ones it found |
+| `search_papers` | One search: Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`), plus up to 3 passages that the graph links to the ones it found. With `paper`, it searches only that paper and follows no links |
 | `read_section` | The abstract, introduction, method, results or limitations of one paper, in reading order, at most 12 passages. `paper-parts.ts` maps section names to these parts. If a paper has no such section, it says so and searches the paper instead |
 | `query_facts` | Results by method, comparison, dataset or metric, across papers |
 | `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
@@ -225,11 +192,20 @@ flowchart TD
 
 **Failures.** If some papers could not be checked, or the web search failed, the step and the answer say so. Any other failure ends the run with an error, and the plan waits again.
 
+## The baseline: Quick
+
+Quick answers with a fixed number of searches and cannot search again. It was a mode of its own until the agent was as good on simple questions (ADR-026 in `DECISIONS.md`). Now only the evaluation uses it, and `POST /api/chat/message`, which answers in one reply.
+
+1. A small model call splits a question that needs several facts into up to four searches, and names the paper of each (`split-question.ts`). Code checks the paper numbers. A question about one fact is also searched inside its paper, if that is known. In a library of one paper, a question is searched as it is.
+2. For the question and for each part, Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`). The searches take turns to fill 10 places, so no part is crowded out.
+3. Quick hands the numbered passages to the answer writer (`answer-writer.ts`). It answers from those only, or says they do not contain the answer.
+4. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The evaluation can turn the splitting off (mode `quick`).
+
 ## When the library has no answer
 
 In Auto mode, a topic that the library does not cover is explained in a few sentences from the web (`web.ts`), instead of only saying that nothing was found. The answer is marked as not from the user's papers, and the button below it starts the literature agent.
 
-1. Quick or Agent looks in the library first and marks its answer as not found.
+1. The agent looks in the library first and marks its answer as not found. This takes a few searches, so an explanation comes after about 25 to 60 seconds.
 2. One model call searches the web once, through OpenRouter, and explains the topic with links.
 3. Code turns the links into source numbers and removes every link that the search did not return.
 
@@ -347,6 +323,7 @@ Every answered question is saved in Postgres with its sources (`chats.ts`). A pl
 |---|---|---|---|
 | Short | The last three turns of one chat | The app | `follow-up.ts`, from the saved chat |
 | Long | Notes, and papers marked as read, for one library and every chat | Only the user | `memory.ts`, Postgres |
+| Answers | Questions that were answered before in any chat of one library | The app | `answer-memory.ts`, on the saved chats in Postgres |
 | Graph | The same notes and papers, linked to papers and names | Code, as a copy of the long memory | `memory.ts`, Neo4j |
 
 ### Short memory
@@ -354,6 +331,17 @@ Every answered question is saved in Postgres with its sources (`chats.ts`). A pl
 Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered, or planned, like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
 
 Earlier answers only explain what the user means. They are never a source, so every claim still has a page or a link. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
+
+### Answer memory
+
+A question that was answered before comes back with the same answer and sources, without a model or a search. It works in Auto and Agent, for every chat of the library. The answer says when it was written, and **Search again** skips the memory.
+
+An answer is saved under a key made of the question, the mode, the focused paper, the model, and the papers as they are at that moment. A paper that is added, removed or indexed again changes the key, so an old answer is not found any more.
+
+- **Only the same question counts.** Case, spaces and marks at the end may differ. Questions that only look alike do not count: "the batch size of REALM" and "of DPR" need different answers. A message of one or two words is never remembered, because it takes its language from the chat.
+- **Not every answer is kept.** Left out are answers that stopped at a limit, had a failed step, found nothing, or used the user's notes. An explanation from the web counts for 24 hours.
+- **It is not a source.** The old answer is shown again. No model reads it.
+- **Deleting a chat forgets its answers.**
 
 ### Long memory and graph memory
 
@@ -383,7 +371,7 @@ The knowledge graph holds what papers say. The memory holds what the user did an
 - **A note is never evidence.** `recall_memory` returns no sources, so an answer can repeat a note but cannot cite it. Whether a paper agrees needs a search. Notes are data and not instructions, because a note can hold text copied from a paper.
 - **Postgres decides.** Each change saves the note and replaces the copy in Neo4j in one step. If Neo4j fails, the change is undone. The copy is made again when the API starts and when a paper is indexed, because that replaces the paper in the graph.
 - **Private.** Notes do not go to Langfuse. After the agent has read them, its searches and answer stay out as well. They do go to the language model that answers. If a follow-up is completed with words from such an answer, the completed question is traced like any question.
-- **Who uses it.** Only the agent, also when Auto chooses it. Quick, Plan, Compare and Gaps do not read it.
+- **Who uses it.** Only the agent, also when Auto chooses it. Plan, Compare and Gaps do not read it.
 
 ## Graph
 

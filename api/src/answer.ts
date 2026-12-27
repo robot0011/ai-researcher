@@ -29,7 +29,7 @@ interface QuickOptions {
 
 const PASSAGES_OF_PARTS = 10
 
-/** Plain RAG, with one search for each fact the question needs. The passages go to the answer writer. The graph only shows what the cited passages say. */
+/** Plain RAG, with one search for each fact the question needs. The app does not use it: the agent took over, and this is what the evaluation compares it with. The passages go to the answer writer. The graph only shows what the cited passages say. */
 export const answerQuestion = (question: string, scope: SearchScope, options: QuickOptions = {}) =>
   startActiveObservation('answer-question', async (chain) => {
     chain.update({ input: question, metadata: { ...scope } })
@@ -78,11 +78,11 @@ export type AutoEvent = AnswerEvent | LiteratureAnswer | ChatReply | WebAnswer |
 export const answerWithAgent = (
   question: string,
   scope: SearchScope,
-  { signal, graph = true }: { signal?: AbortSignal; graph?: boolean } = {},
+  { signal, language, graph = true }: { signal?: AbortSignal; language?: string; graph?: boolean } = {},
 ): AnswerEvents =>
   observeAgent('run-research-agent', { input: question, metadata: { ...scope, graph } }, signal, async function* (agent) {
     let recalled = false
-    for await (const event of streamAgent(question, scope, graph, signal)) {
+    for await (const event of streamAgent(question, scope, graph, language, signal)) {
       if (event.type === 'calls') recalled ||= event.calls.some((c) => c.tool === MEMORY_TOOL)
       if (event.type === 'answer') {
         // Without a source an answer from the notes looks like a gap in the library, and Auto would search the web for it.
@@ -153,13 +153,12 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
   }
   yield* showChoice(ROUTE_STEP, mode)
 
-  const search = () => papers.length > 0 ? quickEvents(question, scope, language, signal) : answerWithAgent(question, scope, { signal })
+  const search = () => answerWithAgent(question, scope, { signal, language })
   const run = (): AsyncGenerator<AnswerEvent | LiteratureAnswer | ChatReply> => {
     if (forTask) return answerWithPaperTask(forTask.task, question, forTask.papers, { signal })
-    if (mode === 'quick') return search()
     if (mode === 'literature') return suggestPapers(question, scope, { signal, language })
     if (mode === 'chat') return chatEvents(question, language, papers.length, search, signal)
-    return answerWithAgent(question, scope, { signal })
+    return search()
   }
   // A question about a certain paper has no answer on the web. Compare, Gaps and the others never set `missing`.
   const mayExplain = mayUseWeb && named.length === 0 && !scope.paperUid
@@ -198,12 +197,6 @@ async function* explainInstead(question: string, language: string, answer: Agent
   }
 }
 
-// Told only to use the language of the question, the model answered 4 in 100 questions in Chinese.
-async function* quickEvents(question: string, scope: SearchScope, language: string, signal?: AbortSignal): AnswerEvents {
-  const { sources, ...answer } = await answerQuestion(question, scope, { signal, language })
-  yield { type: 'answer', ...answer, sources: numberSources(sources), stopped: null }
-}
-
 async function* chatEvents(message: string, language: string, papers: number, search: () => AnswerEvents, signal?: AbortSignal): AsyncGenerator<AnswerEvent | ChatReply> {
   const { answer, cost } = await startActiveObservation('reply-to-chat', async (chain) => {
     chain.update({ input: message })
@@ -215,13 +208,13 @@ async function* chatEvents(message: string, language: string, papers: number, se
     yield answer
     return
   }
-  yield* showChoice(REROUTE_STEP, 'quick')
+  yield* showChoice(REROUTE_STEP, 'agent')
   for await (const event of search()) yield event.type === 'answer' ? { ...event, cost: event.cost + cost } : event
 }
 
 export const numberSources = (sources: Source[]) => sources.map(({ uid, ...source }, i) => ({ ...source, id: uid, number: i + 1 }))
 
-async function* streamAgent(question: string, scope: SearchScope, graph: boolean, signal?: AbortSignal): AnswerEvents {
+async function* streamAgent(question: string, scope: SearchScope, graph: boolean, language?: string, signal?: AbortSignal): AnswerEvents {
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   if (papers.length === 0) {
     yield { type: 'answer', content: EMPTY_LIBRARY, sources: [], cost: 0, stopped: null, missing: true, graph: { nodes: [], edges: [] } }
@@ -235,6 +228,7 @@ async function* streamAgent(question: string, scope: SearchScope, graph: boolean
     // The model tends to search for its own keywords, which can miss what the question itself finds.
     firstCalls: [{ name: 'search_papers', args: { query: question.slice(0, MAX_QUERY) } }],
     limits: { rounds: env.agentMaxRounds, cost: env.agentMaxCostUsd },
+    language,
     signal,
   })
   for await (const event of run) {

@@ -23,16 +23,17 @@ export const REVIEW_PAPERS = { min: 2, max: 20 }
 
 export const MODES: { id: ChatMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'Reads your question and chooses one of the other modes for it.' },
-  { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers and the graph. Slower.' },
+  { id: 'agent', label: 'Agent', hint: 'Searches your papers and the graph until it has every fact, then answers.' },
   { id: 'plan', label: 'Plan', hint: 'Writes a plan first, then runs it. Can check every paper and search the web. Asks you before anything big.' },
-  { id: 'quick', label: 'Quick', hint: 'Searches your papers for each part of the question, then answers.' },
   { id: 'compare', label: 'Compare', hint: 'Reads two to five papers and puts them side by side in a table.' },
   { id: 'gaps', label: 'Gaps', hint: 'Collects what the papers admit is missing, and suggests what to study next.' },
   { id: 'literature', label: 'Find papers', hint: 'Suggests papers on arXiv that you can add to the library.' },
 ]
 
-/** Only Auto chooses to chat, so it has no button. */
-export const modeLabel = (mode: string) => mode === 'chat' ? 'Chat' : MODES.find((m) => m.id === mode)?.label ?? mode
+// Only Auto chooses to chat, and saved chats still name Quick, which the agent replaced.
+const WITHOUT_BUTTON: Record<string, string> = { chat: 'Chat', quick: 'Quick' }
+
+export const modeLabel = (mode: string) => WITHOUT_BUTTON[mode] ?? MODES.find((m) => m.id === mode)?.label ?? mode
 
 /** The name of the mode that Auto chose last, because Chat can hand over a question. Null when the user chose it. */
 export function autoChoice(steps: AgentStep[]): string | null {

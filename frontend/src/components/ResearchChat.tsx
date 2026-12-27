@@ -38,6 +38,8 @@ interface ResearchChatProps {
   onFindPapers: (question: string) => void
   onAddPaper: (suggestion: Citation) => Promise<void>
   onAskAgain: (question: string) => void
+  /** Asks again without using the remembered answer. */
+  onSearchAgain: (question: string) => void
   onSaveNote: (note: NewNote) => Promise<void>
   onRunPlan: (plan: Plan, steps: PlanStep[]) => void
   onCancelPlan: (plan: Plan) => void
@@ -54,7 +56,6 @@ const WAITING: Record<ChatMode, string> = {
   auto: 'Choosing how to answer...',
   agent: 'Planning the search...',
   plan: 'Writing a plan...',
-  quick: 'Searching and writing the answer...',
   compare: 'Reading the papers...',
   gaps: 'Reading the papers...',
   literature: 'Choosing words to search arXiv with...',
@@ -90,6 +91,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onFindPapers,
   onAddPaper,
   onAskAgain,
+  onSearchAgain,
   onSaveNote,
   onRunPlan,
   onCancelPlan,
@@ -309,6 +311,12 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                       </summary>
                       <AgentSteps steps={m.steps} />
                     </details>
+                  )}
+                  {m.remembered_at && (
+                    <p className="web-note">
+                      You asked this before, about the same papers. This is the answer from {new Date(m.remembered_at).toLocaleString()}.{' '}
+                      <button type="button" className="btn-ghost" disabled={isLoading} onClick={() => onSearchAgain(question)}>Search again</button>
+                    </p>
                   )}
                   {m.kind === 'web' && <p className="web-note">Your library does not cover this. The explanation below is from the web, not from your papers.</p>}
                   {isUser ? (

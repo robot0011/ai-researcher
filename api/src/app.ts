@@ -4,6 +4,7 @@ import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
 import type { AgentEvent, NumberedSource } from './agent'
 import { type AutoEvent, answerAutomatically, answerQuestion, answerWithAgent, answerWithPaperTask, numberSources } from './answer'
+import { answerKey, findAnswer, mayRemember } from './answer-memory'
 import { type ClarifyAnswer, type PlanAnswer, answerWithPlan, papersOfPlan, runSteps } from './answer-plan'
 import { ArxivError, downloadArxivPdf, isArxivId, isPdf } from './arxiv'
 import { type StoredAnswer, deleteChat, finishPlan, listChats, movePlan, readChat, saveTurn } from './chats'
@@ -220,11 +221,14 @@ const chatBody = t.Object({
   chat_uid: t.Optional(t.Nullable(t.String())),
 })
 
+// Only these modes answer from memory.
+const questionBody = t.Composite([chatBody, t.Object({ fresh: t.Optional(t.Boolean({ description: 'Search again, also if this question was answered before.' })) })])
+
 type ChatTurn = Pick<typeof chatBody.static, 'message' | 'library_uid' | 'chat_uid'>
 
-const withChat = async (body: ChatTurn, answer: StoredAnswer) => ({
+const withChat = async (body: ChatTurn, answer: StoredAnswer, memoryKey?: string | null) => ({
   ...answer,
-  chat_uid: await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer }),
+  chat_uid: await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer, memoryKey }),
 })
 
 type StepEvent = Exclude<AgentEvent, { type: 'answer' }>
@@ -256,7 +260,13 @@ function describeError(error: unknown): { status: number; detail: string } {
   return { status: 500, detail: 'Internal server error' }
 }
 
-type ChatEvent = AutoEvent | PlanAnswer | ClarifyAnswer
+interface RememberedAnswer {
+  type: 'remembered'
+  answer: StoredAnswer
+  cost: number
+}
+
+type ChatEvent = AutoEvent | PlanAnswer | ClarifyAnswer | RememberedAnswer
 
 const readMessage = (body: ChatTurn, signal?: AbortSignal) => readInChat(body.message, { chatUid: body.chat_uid, libraryUid: body.library_uid }, signal)
 
@@ -268,11 +278,27 @@ async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read:
     yield { type: 'calls', calls: [step] }
     yield { type: 'results', results: [{ id: step.id, found: 1, added: 1 }] }
   }
-  for await (const event of answer(read)) yield event.type === 'answer' ? { ...event, cost: event.cost + read.cost } : event
+  for await (const event of answer(read)) yield event.type === 'answer' || event.type === 'remembered' ? { ...event, cost: event.cost + read.cost } : event
 }
 
 const streamEvents = (body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<ChatEvent>) =>
   streamAndSave(request, answer, (shown) => withChat(body, shown))
+
+/** Looks for an earlier answer to the same question about the same papers before `answer` runs. */
+const streamRemembered = (body: typeof questionBody.static, request: Request, mode: 'auto' | 'agent', answer: (read: CompleteQuestion, signal: AbortSignal) => AsyncGenerator<ChatEvent>) => {
+  let key: string | null = null
+  return streamAndSave(
+    request,
+    (signal) => answerInChat(body, signal, async function* (read) {
+      key = await answerKey({ question: read.question, mode, libraryUid: body.library_uid, paperUid: body.paper_uid })
+      const known = key && !body.fresh ? await findAnswer(key) : null
+      if (known) yield { type: 'remembered', answer: known, cost: 0 }
+      else yield* answer(read, signal)
+    }),
+    // The copy of a remembered answer gets no key, or it would never grow old.
+    (shown) => withChat(body, shown, !shown.remembered_at && mayRemember(shown) ? key : null),
+  )
+}
 
 /** Sends the steps of an answer, and then the answer as it was saved. */
 const streamAndSave = (request: Request, answer: (signal: AbortSignal) => AsyncGenerator<ChatEvent>, save: (answer: StoredAnswer) => Promise<object>) =>
@@ -281,6 +307,8 @@ const streamAndSave = (request: Request, answer: (signal: AbortSignal) => AsyncG
     for await (const event of answer(signal)) {
       if (event.type === 'needs_papers') {
         yield { type: event.type, task: event.task, paper_uids: event.papers.map((p) => p.uid) }
+      } else if (event.type === 'remembered') {
+        yield { type: 'answer', ...(await save({ ...event.answer, steps, cost: event.cost, remembered_at: event.answer.created_at, created_at: new Date().toISOString() })) }
       } else if (event.type !== 'answer') {
         steps = addToSteps(steps, event)
         yield event
@@ -321,18 +349,18 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
         created_at: new Date().toISOString(),
       })
     },
-    { body: chatBody },
+    { body: chatBody, detail: { description: 'Plain RAG in one reply, without the agent. The frontend does not use it. It is the baseline of the evaluation.' } },
   )
   .post(
     '/auto',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb })))
+      return streamRemembered(body, request, 'auto', (read, signal) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb }))
     },
     {
-      body: chatBody,
+      body: questionBody,
       detail: {
-        description: 'Chooses quick, agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Sends only `needs_papers` when the user has to pick the papers first.',
+        description: 'Chooses agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Sends only `needs_papers` when the user has to pick the papers first.',
       },
     },
   )
@@ -340,12 +368,12 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/agent',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamEvents(body, request, (signal) => answerInChat(body, signal, (read) => answerWithAgent(read.question, scope, { signal })))
+      return streamRemembered(body, request, 'agent', (read, signal) => answerWithAgent(read.question, scope, { signal }))
     },
     {
-      body: chatBody,
+      body: questionBody,
       detail: {
-        description: 'Streams one JSON object per line: `calls` and `results` for each round of tools, then `answer` or `error`.',
+        description: 'Streams one JSON object per line: `calls` and `results` for each round of tools, then `answer` or `error`. If the same question was answered before and the papers are still the same, only that answer comes, with `remembered_at`. `fresh` searches again.',
       },
     },
   )
