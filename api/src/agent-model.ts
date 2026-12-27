@@ -4,7 +4,7 @@ import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
 import type { CallModel } from './agent'
 import { env } from './env'
-import { LLMError, usageDetails } from './llm'
+import { LLMError, chatFetch, usageDetails } from './llm'
 import { MEMORY_NOTE, NOT_SENT, hideNotes } from './tools'
 
 const ROLES: Record<string, string> = { human: 'user', ai: 'assistant' }
@@ -40,8 +40,8 @@ export const callModel: CallModel = (messages, options) =>
 const requestMessage: CallModel = async (messages, { tools, mayUseTools, signal }) => {
   const model = new ChatOpenAI({
     model: env.chatModel,
-    apiKey: env.openRouterKey,
-    configuration: { baseURL: env.openRouterUrl },
+    apiKey: env.chatKey,
+    configuration: { baseURL: env.chatUrl, fetch: chatFetch },
     timeout: 60_000,
     maxRetries: 1,
     __includeRawResponse: true,
@@ -57,7 +57,8 @@ const requestMessage: CallModel = async (messages, { tools, mayUseTools, signal 
     const message = await model.invoke(messages, { signal })
     // OpenRouter reports the price of each call. LangChain does not pass it on, so read the raw response.
     const raw = message.additional_kwargs.__raw_response as { usage?: { cost?: number } } | undefined
-    const cost = raw?.usage?.cost
+    // Another provider may not report one. Then only the limit on rounds stops the agent.
+    const cost = raw?.usage?.cost ?? (env.chatUrl === env.openRouterUrl ? undefined : 0)
     if (cost === undefined) throw new LLMError('The price of a model call is unknown, so the cost limit cannot be kept.')
     delete message.additional_kwargs.__raw_response
     return { message, cost }

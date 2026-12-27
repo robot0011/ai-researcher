@@ -7,6 +7,15 @@ export function positiveNumber(name: string, fallback: number): number {
   return value
 }
 
+function requiredKey(name: string): string {
+  const key = process.env[name]
+  if (!key) throw new Error(`${name} is empty. Set it in .env.`)
+  return key
+}
+
+const openRouterUrl = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1'
+const openRouterModel = process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash'
+
 export const env = {
   host: process.env.API_HOST || '127.0.0.1',
   /** Folder of the built frontend. Empty in development, where Vite serves it. */
@@ -19,8 +28,11 @@ export const env = {
   neo4jUser: process.env.API_NEO4J_USER || 'neo4j',
   neo4jPassword: process.env.API_NEO4J_PASSWORD || 'researcher',
   uploadDir: process.env.API_UPLOAD_DIR || fileURLToPath(new URL('../data/uploads', import.meta.url)),
-  openRouterUrl: process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1',
-  chatModel: process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash',
+  openRouterUrl,
+  openRouterModel,
+  /** Another OpenAI-compatible provider can answer. Embeddings, the reranker and web searches stay with OpenRouter. */
+  chatUrl: process.env.CHAT_BASE_URL || openRouterUrl,
+  chatModel: (process.env.CHAT_BASE_URL && process.env.CHAT_MODEL) || openRouterModel,
   embeddingModel: process.env.EMBEDDING_MODEL || 'qwen/qwen3-embedding-8b',
   embeddingDimension: 768,
   rerankModel: process.env.RERANK_MODEL || 'cohere/rerank-5-fast',
@@ -28,8 +40,9 @@ export const env = {
   agentMaxCostUsd: positiveNumber('AGENT_MAX_COST_USD', 0.01),
   planMaxCostUsd: positiveNumber('PLAN_MAX_COST_USD', 0.05),
   get openRouterKey() {
-    const key = process.env.OPENROUTER_API_KEY
-    if (!key) throw new Error('OPENROUTER_API_KEY is empty. Set it in .env.')
-    return key
+    return requiredKey('OPENROUTER_API_KEY')
+  },
+  get chatKey() {
+    return requiredKey(this.chatUrl === this.openRouterUrl ? 'OPENROUTER_API_KEY' : 'CHAT_API_KEY')
   },
 }

@@ -17,6 +17,16 @@ export const usageDetails = (usage: Usage | undefined) => ({
   ...(usage?.cost !== undefined && { costDetails: { total: usage.cost } }),
 })
 
+/** Coding Portal reports a failure as `{ message, errors }`. This turns it into the OpenAI format, which LangChain reads too. */
+export async function chatFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const response = await fetch(input, init)
+  if (response.ok) return response
+  const body = (await response.clone().json().catch(() => null)) as { error?: unknown; message?: string; errors?: unknown } | null
+  if (!body || body.error) return response
+  const details = Array.isArray(body.errors) && body.errors.length ? body.errors.join('; ') : body.message
+  return details ? Response.json({ error: { message: details } }, { status: response.status }) : response
+}
+
 export const generateText = async (name: string, system: string, user: string, options: GenerateOptions = {}): Promise<string> =>
   (await generate(name, system, user, options)).text
 
@@ -50,7 +60,7 @@ export function generate(name: string, system: string, user: string, options: Ge
   return startActiveObservation(name, async (generation) => {
     const userText = options.json || options.hidden ? `[${user.length} characters of paper text, not sent]` : user
     generation.update({
-      model: env.chatModel,
+      model: options.web ? env.openRouterModel : env.chatModel,
       input: [{ role: 'system', content: system }, { role: 'user', content: userText }],
     })
     const { text, pages, usage } = await requestText(system, user, options)
@@ -61,11 +71,14 @@ export function generate(name: string, system: string, user: string, options: Ge
 }
 
 async function requestText(system: string, user: string, options: GenerateOptions) {
-  const response = await fetch(`${env.openRouterUrl}/chat/completions`, {
+  const { url, key, model } = options.web
+    ? { url: env.openRouterUrl, key: env.openRouterKey, model: env.openRouterModel }
+    : { url: env.chatUrl, key: env.chatKey, model: env.chatModel }
+  const response = await chatFetch(`${url}/chat/completions`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${env.openRouterKey}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: env.chatModel,
+      model,
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
       ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
