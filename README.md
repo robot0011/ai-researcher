@@ -86,7 +86,7 @@ A question such as "what batch size did REALM, DPR and Fusion-in-Decoder use?" n
 
 - **An agent is clearly better than plain RAG on these questions.**
 - **The agent with the graph came first, but its lead over the same agent without a graph is small enough to be luck.** After the second look, it won four questions and lost two.
-- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so the app does not use it. The agent in the app always has the graph and decides for itself when to open it.
+- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so it was removed from the code. The agent in the app always has the graph and decides for itself when to open it.
 - On 30 questions about one fact, all three older versions were right 29 times. The graph adds nothing there.
 
 About the numbers:

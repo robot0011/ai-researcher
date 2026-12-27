@@ -30,7 +30,7 @@ const only = process.env.ONLY?.split(',')
 const questions = (await loadQuestions()).filter((q) => !only || only.includes(q.id))
 // Quick is plain RAG. The agent without the graph shows what the graph itself adds.
 // With 20 passages it reads as much as an agent does, so it cannot lose only because it saw less.
-const ALL_MODES: Mode[] = ['quick', 'quick that splits', 'quick with 10 passages', 'quick with 20 passages', 'agent', 'agent that chooses', 'agent without graph']
+const ALL_MODES: Mode[] = ['quick', 'quick that splits', 'quick with 10 passages', 'quick with 20 passages', 'agent', 'agent without graph']
 const chosen = process.argv.slice(2)
 const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
 if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
@@ -84,7 +84,7 @@ async function quickWith(limit: number, question: string): Promise<Reply> {
   return { content, sources: matches.filter((_, i) => cited.has(i + 1)) }
 }
 
-async function agent(question: string, graph: boolean | 'choose'): Promise<Reply> {
+async function agent(question: string, graph: boolean): Promise<Reply> {
   const begin = performance.now()
   const now = () => (performance.now() - begin) / 1000
   const steps: Step[] = []
@@ -111,7 +111,6 @@ const modes: Record<Mode, (question: string) => Promise<Reply>> = {
   'quick with 10 passages': (q) => quickWith(10, q),
   'quick with 20 passages': (q) => quickWith(20, q),
   agent: (q) => agent(q, true),
-  'agent that chooses': (q) => agent(q, 'choose'),
   'agent without graph': (q) => agent(q, false),
 }
 

@@ -314,6 +314,8 @@ Panggilan baru, `list-setup`, membaca seluruh paper dan menyebut dataset, retrie
 
 ### Agent yang memilih kapan memakai graph (24 Desember 2026)
 
+Kode ini dihapus pada 27 Desember 2026 karena tidak lebih baik. Commit terakhir yang memuatnya: `45261f1`.
+
 Satu panggilan kecil (`plan-search`) menyebut jenis soalnya: `text`, `list` atau `chain`. Untuk `text`, agent tidak diberi alat graph. Untuk yang lain, kode membuka hubungan yang disebut bersama pencarian pertama.
 
 Hasil 14 jawaban yang sama dari soal latihan, dinilai AI tanpa tahu pesertanya:

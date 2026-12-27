@@ -172,7 +172,7 @@ flowchart LR
 | `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |
 | `recall_memory` | The user's own notes, the papers they read, and what to read next. It returns no sources, see [Memory](#memory) |
 
-**When it uses the graph.** The graph tools are always there, and the model decides when to call them. `search-plan.ts` lets a separate model call decide that first. It was measured, was no better, and the app does not use it. See "Does the graph help?" in the [README](README.md).
+**When it uses the graph.** The graph tools are always there, and the model decides when to call them. Letting a separate model call decide that first was measured, was no better, and was removed. See "Does the graph help?" in the [README](README.md).
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 

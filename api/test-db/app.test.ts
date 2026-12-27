@@ -33,7 +33,6 @@ let webIsDown = false
 const webSearches: string[] = []
 let placedWith = ''
 let completed: string | null = null
-let searchPlan: object = { kind: 'text', links: [] }
 let searches: object[] = []
 let plannedReply: object = {}
 let lastSplit = ''
@@ -91,9 +90,6 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (/the key "searches"/.test(system)) {
     lastSplit = body.messages[1].content
     return Response.json({ choices: [{ message: { content: JSON.stringify({ searches }) } }], usage: { cost: 0.0005 } })
-  }
-  if (/"kind" and "links"/.test(system)) {
-    return Response.json({ choices: [{ message: { content: JSON.stringify(searchPlan) } }], usage: { cost: 0.0005 } })
   }
   if (/Reply with only JSON: {"language"/.test(system)) {
     lastNaming = body.messages.at(-1).content
@@ -514,27 +510,11 @@ test('a question about two papers is searched in each of them, and never outside
   }
 })
 
-test('an agent that chooses opens the graph only when the plan says so', async () => {
-  const { answerWithAgent } = await import('../src/answer')
-  const { library, remove } = await inLibrary('Chooses', ['Searcher uses BM25'])
-  const run = async (plan: object) => {
-    searchPlan = plan
-    graphCall = ['explore_graph', { topic: 'Searcher' }]
-    const events = await Array.fromAsync(answerWithAgent('Which papers use BM25?', { libraryUid: library }, { graph: 'choose' }))
-    const calls = events.flatMap((e) => (e.type === 'calls' ? e.calls : []))
-    const results = events.flatMap((e) => (e.type === 'results' ? e.results : []))
-    return calls.map(({ id, tool, input }) => ({ tool, input, ...results.find((r) => r.id === id) }))
-  }
-  forgetTraces()
-  const list = await run({ kind: 'list', links: [{ name: 'BM25', relation: 'USES' }] })
-  expect(list.slice(0, 3)).toMatchObject([{ tool: 'plan_search', input: 'list' }, { tool: 'search_papers', found: 1 }, { tool: 'follow_links', found: 1 }])
-  // The trace of an earlier test can still arrive here, so this looks for the one with a plan.
-  expect((await traceOf('plan-search')).tree).toContainEqual(['plan-search', 'generation', 'run-research-agent'])
-
-  const text = await run({ kind: 'text', links: [] })
-  expect(text.map((c) => c.tool)).not.toContain('follow_links')
-  expect(text.find((c) => c.tool === 'explore_graph')!.error).toContain('There is no tool')
-  await remove()
+test('an agent without the graph gets no graph tools', async () => {
+  const { createTools } = await import('../src/tools')
+  const names = (graph: boolean) => createTools({}, { graph }).map((t) => t.name)
+  expect(names(false)).toEqual(['search_papers', 'read_section'])
+  expect(names(true)).toEqual(expect.arrayContaining(['explore_graph', 'follow_links', 'query_facts']))
 })
 
 test('follow_links shows what is connected to a name, each with a passage that names it', async () => {

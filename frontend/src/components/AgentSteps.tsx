@@ -3,13 +3,11 @@ import { AgentStep } from '../types.ts'
 import { modeLabel } from '../tasks.ts'
 import { BookOpen, Combine, FileSearch, FileText, Globe, ListChecks, ListTodo, Loader2, MessagesSquare, NotebookPen, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
 
-const PLANS: Record<string, string> = { text: 'the text', list: 'the graph and the text', chain: 'the graph and the text' }
-const CHOICES: Record<string, (input: string) => string | undefined> = { read_chat: (input) => input, choose_mode: modeLabel, plan_search: (input) => PLANS[input] }
+const CHOICES: Record<string, (input: string) => string | undefined> = { read_chat: (input) => input, choose_mode: modeLabel }
 
 const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string }> = {
   read_chat: { label: 'Understood as', icon: MessagesSquare },
   choose_mode: { label: 'Auto chose', icon: Route },
-  plan_search: { label: 'Looks up in', icon: Route },
   make_plan: { label: 'Planned', icon: ListTodo, unit: 'steps' },
   check_papers: { label: 'Checked every paper for', icon: ListChecks, unit: 'papers' },
   search_each: { label: 'Looked in each paper found for', icon: FileSearch },
