@@ -34,12 +34,13 @@ sample_papers/
 .archify/
 .archify-*
 .omo/
-docs/archify/*.html
+docs/archify/
 web-app-rendered.html
 /nul
 
-# Personal Claude settings
+# Personal Claude settings and working copies
 .claude/settings.local.json
+.claude/worktrees/
 
 # Evaluation output (contains paper text)
 eval/results/
