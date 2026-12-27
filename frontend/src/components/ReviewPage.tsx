@@ -140,7 +140,7 @@ export const ReviewPage: React.FC<ReviewPageProps> = ({ libraryUid, libraryName,
                 ) : (
                   <button type="submit" className="btn-primary" disabled={!canWrite}>Write review</button>
                 )}
-                <span>Every paper is read twice, so 20 papers take a minute or two.</span>
+                <span>Every paper is read twice, so 20 papers take several minutes.</span>
               </div>
             </form>
 
