@@ -1,4 +1,5 @@
 import type { StoredAnswer } from './chats'
+import type { StoredReview } from './reviews'
 import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, vector } from 'drizzle-orm/pg-core'
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity()
@@ -70,6 +71,20 @@ export const chatTurns = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index().on(t.chatId)],
+)
+
+// Kept as it was written, with its passages, so it still reads the same after a paper is deleted or indexed again.
+export const reviews = pgTable(
+  'reviews',
+  {
+    id: id(),
+    uid: text().notNull().unique(),
+    libraryId: integer('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
+    topic: text().notNull(),
+    content: jsonb().$type<StoredReview>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.libraryId)],
 )
 
 // The long memory: what the user concluded, in their own words. It is never evidence for what a paper says.

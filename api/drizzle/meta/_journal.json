@@ -36,6 +36,13 @@
       "when": 1798210252681,
       "tag": "0004_memory",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798364383011,
+      "tag": "0005_reviews",
+      "breakpoints": true
     }
   ]
 }

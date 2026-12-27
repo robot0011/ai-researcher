@@ -447,7 +447,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
       )}
 
       {task && indexedCount > 0 && (
-        <PaperPicker task={task} papers={indexedPapers} picked={pickedPapers} onChange={onPickPapers} disabled={isLoading} />
+        <PaperPicker limits={TASKS[task]} papers={indexedPapers} picked={pickedPapers} onChange={onPickPapers} disabled={isLoading} />
       )}
 
       <form

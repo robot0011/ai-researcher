@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test'
 import { TASKS as API_TASKS } from '../../api/src/paper-tasks'
+import { REVIEW_PAPERS as API_REVIEW_PAPERS } from '../../api/src/review'
 import { MODES as API_MODES } from '../../api/src/route'
-import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../src/tasks'
+import { MODES, REVIEW_PAPERS, TASKS, autoChoice, isTask, taskProblem } from '../src/tasks'
 
 test('has the same tasks and limits as the API', () => {
   const limits = (tasks: Record<string, { min: number; max: number }>) => Object.entries(tasks).map(([name, { min, max }]) => [name, min, max])
   expect(limits(TASKS)).toEqual(limits(Object.fromEntries(Object.entries(API_TASKS).map(([name, t]) => [name, t.papers]))))
+  expect(REVIEW_PAPERS).toEqual(API_REVIEW_PAPERS)
 })
 
 test('says why a task cannot start', () => {

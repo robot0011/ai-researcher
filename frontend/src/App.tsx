@@ -1,17 +1,19 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, SubgraphData } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askPlan, askQuick, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readMemory, readMemoryGraph, saveNote, runPlan, runTask } from './api.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, askQuick, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readMemory, readMemoryGraph, readReview, saveNote, runPlan, runTask } from './api.ts'
 import { arxivId } from './literature.ts'
 import { isTask } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
 import { PaperList } from './components/PaperList.tsx'
+import { ReviewPage } from './components/ReviewPage.tsx'
 import { ResearchChat } from './components/ResearchChat.tsx'
 import { GraphCanvas } from './components/GraphCanvas.tsx'
 import { MemoryPanel } from './components/MemoryPanel.tsx'
 import { PanelErrorBoundary } from './components/PanelErrorBoundary.tsx'
 import { SidePanel, SideTab } from './components/SidePanel.tsx'
 import {
+  BookOpenText,
   BrainCircuit,
   FileText,
   NotebookPen,
@@ -51,6 +53,8 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [pickedAnswer, setPickedAnswer] = useState<number | null>(null)
   const [chatUid, setChatUid] = useState<string | null>(null)
+  const [showsReviews, setShowsReviews] = useState(false)
+  const [reviewUid, setReviewUid] = useState<string | null>(null)
   const [addedPapers, setAddedPapers] = useState<Record<string, string>>({})
 
   const { data: libraries = [], refetch: refetchLibraries } = useQuery<Library[]>({
@@ -122,7 +126,7 @@ export default function App() {
         setPickingForAuto(true)
         return
       }
-      showChat(answer.chat_uid ?? null)
+      setChatUid(answer.chat_uid ?? null)
       // The answer takes the place of its plan, as it does in the saved chat.
       setMessages((prev) => approved ? prev.map((m) => (m.plan?.uid === approved.uid ? answer : m)) : [...prev, answer])
     },
@@ -135,12 +139,6 @@ export default function App() {
       ])
     },
   })
-
-  // The address keeps the open chat, so reloading the page brings it back.
-  const showChat = (uid: string | null) => {
-    setChatUid(uid)
-    window.history.replaceState(null, '', uid ? `#${uid}` : window.location.pathname)
-  }
 
   const cancelRequest = () => {
     requestRef.current?.abort()
@@ -213,11 +211,16 @@ export default function App() {
   const handleStartNewSession = () => {
     cancelRequest()
     openRef.current = null
-    showChat(null)
+    setChatUid(null)
     setMessages([])
     setPickedAnswer(null)
     setOpenSource(null)
     setPanelOpen(false)
+  }
+
+  const handleNewChat = () => {
+    handleStartNewSession()
+    setShowsReviews(false)
   }
 
   const handleOpenChat = async (uid: string) => {
@@ -226,9 +229,13 @@ export default function App() {
     if (openRef.current !== uid) return // Another chat was picked while this one was loading.
     handleStartNewSession()
     setActiveLibraryUid(chat.library_uid)
-    if (chat.library_uid !== activeLibraryUid) setSelectedPaperUid(null)
+    if (chat.library_uid !== activeLibraryUid) {
+      setSelectedPaperUid(null)
+      setReviewUid(null)
+    }
     setMessages(chat.messages)
-    showChat(uid)
+    setShowsReviews(false)
+    setChatUid(uid)
   }
 
   const handleDeleteChat = async (uid: string) => {
@@ -242,12 +249,26 @@ export default function App() {
     if (openedFromAddress.current) return
     openedFromAddress.current = true
     const uid = window.location.hash.slice(1)
-    if (uid.startsWith('chat_')) handleOpenChat(uid).catch(() => showChat(null))
+    if (uid.startsWith('chat_')) handleOpenChat(uid).catch(() => setChatUid(null))
+    if (uid.startsWith('review_')) {
+      readReview(uid).then((review) => {
+        setActiveLibraryUid(review.library_uid)
+        setReviewUid(uid)
+        setShowsReviews(true)
+      }).catch(() => setShowsReviews(true))
+    }
   })
+
+  // The address keeps the open chat or review, so reloading the page brings it back. This runs after the effect that reads it.
+  useEffect(() => {
+    const uid = showsReviews ? reviewUid : chatUid
+    window.history.replaceState(null, '', uid ? `#${uid}` : window.location.pathname)
+  }, [showsReviews, reviewUid, chatUid])
 
   const handleSelectLibrary = (libraryUid: string) => {
     setActiveLibraryUid(libraryUid)
     setSelectedPaperUid(null)
+    setReviewUid(null)
     handleStartNewSession()
   }
 
@@ -290,6 +311,12 @@ export default function App() {
   const paperTitle = (source: Citation) =>
     source.title ?? papers.find((p) => p.paper_uid === source.paper_uid)?.title ?? (source.url ? 'arXiv paper' : 'Removed paper')
 
+  const openInPanel = (source: Citation) => {
+    setOpenSource(source)
+    setTab('pdf')
+    setPanelOpen(true)
+  }
+
   const activeLibrary = libraries.find((l) => l.library_uid === activeLibraryUid) || null
   const activeLibraryName = activeLibrary?.name || 'General Library'
   const selectedPaper = papers.find((p) => p.paper_uid === selectedPaperUid) || null
@@ -330,13 +357,30 @@ export default function App() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
             type="button"
-            onClick={handleStartNewSession}
+            onClick={handleNewChat}
             className="btn-secondary"
             style={{ padding: '6px 11px', fontSize: '0.78rem' }}
             title="Start a fresh chat"
           >
             <Plus style={{ width: 14, height: 14 }} />
             <span>New Chat</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowsReviews(!showsReviews)}
+            aria-pressed={showsReviews}
+            className="btn-secondary"
+            style={{
+              padding: '6px 11px',
+              fontSize: '0.78rem',
+              borderColor: showsReviews ? 'var(--border-active)' : undefined,
+              color: showsReviews ? '#c7d2fe' : undefined,
+            }}
+            title={showsReviews ? 'Back to the chat' : 'Write or open a literature review'}
+          >
+            <BookOpenText style={{ width: 14, height: 14 }} />
+            <span>Reviews</span>
           </button>
 
           <button
@@ -425,11 +469,24 @@ export default function App() {
               openChatUid={chatUid}
               onOpen={handleOpenChat}
               onDelete={handleDeleteChat}
-              onNew={handleStartNewSession}
+              onNew={handleNewChat}
             />
           </section>
 
-          <section style={{ height: '100%', overflow: 'hidden' }}>
+          {/* Both stay on the page, so looking at one does not stop what the other is doing. */}
+          <section hidden={!showsReviews} style={{ height: '100%', overflow: 'hidden' }}>
+            <ReviewPage
+              key={activeLibraryUid}
+              libraryUid={activeLibraryUid}
+              libraryName={activeLibraryName}
+              indexedPapers={indexedPapers}
+              openUid={reviewUid}
+              onOpen={setReviewUid}
+              paperTitle={paperTitle}
+              onOpenSource={openInPanel}
+            />
+          </section>
+          <section hidden={showsReviews} style={{ height: '100%', overflow: 'hidden' }}>
             <ResearchChat
               messages={messages}
               activeLibraryName={activeLibraryName}
@@ -464,11 +521,7 @@ export default function App() {
               }}
               paperTitle={paperTitle}
               openSource={panelOpen && tab === 'pdf' ? openSource : null}
-              onOpenSource={(source) => {
-                setOpenSource(source)
-                setTab('pdf')
-                setPanelOpen(true)
-              }}
+              onOpenSource={openInPanel}
             />
           </section>
 

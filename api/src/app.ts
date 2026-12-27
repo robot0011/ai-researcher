@@ -18,6 +18,8 @@ import { deleteNote, markRead, readMemory, readMemoryMap, saveNote } from './mem
 import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
 import { TASKS } from './paper-tasks'
+import { REVIEW_PAPERS } from './review'
+import { deleteReview, listReviews, readReview, runReview, saveReview } from './reviews'
 import { findProblem } from './plan'
 import { listPaperUids, listPapers } from './search'
 import { VectorStoreError, deletePaperVectors } from './vectors'
@@ -271,29 +273,35 @@ async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read:
 const streamEvents = (body: ChatTurn, request: Request, answer: (signal: AbortSignal) => AsyncGenerator<ChatEvent>) =>
   streamAndSave(request, answer, (shown) => withChat(body, shown))
 
-/** Sends one JSON object per line. The last one is the answer as it was saved. */
-function streamAndSave(request: Request, answer: (signal: AbortSignal) => AsyncGenerator<ChatEvent>, save: (answer: StoredAnswer) => Promise<object>): Response {
+/** Sends the steps of an answer, and then the answer as it was saved. */
+const streamAndSave = (request: Request, answer: (signal: AbortSignal) => AsyncGenerator<ChatEvent>, save: (answer: StoredAnswer) => Promise<object>) =>
+  streamLines(request, async function* (signal) {
+    let steps: { id: string }[] = []
+    for await (const event of answer(signal)) {
+      if (event.type === 'needs_papers') {
+        yield { type: event.type, task: event.task, paper_uids: event.papers.map((p) => p.uid) }
+      } else if (event.type !== 'answer') {
+        steps = addToSteps(steps, event)
+        yield event
+      } else {
+        const { type, sources, graph, ...answer } = event
+        const shown = { ...answer, role: 'assistant' as const, citations: sources.map(citationJson), subgraph: graph, steps, created_at: new Date().toISOString() }
+        yield { type, ...(await save(shown)) }
+      }
+    }
+  })
+
+/** Sends one JSON object per line. */
+function streamLines(request: Request, run: (signal: AbortSignal) => AsyncGenerator<object>): Response {
   const stop = new AbortController()
   const signal = AbortSignal.any([request.signal, stop.signal])
-  const events = answer(signal)
+  const events = run(signal)
   const encoder = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (event: object) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
       try {
-        let steps: { id: string }[] = []
-        for await (const event of events) {
-          if (event.type === 'needs_papers') {
-            send({ type: event.type, task: event.task, paper_uids: event.papers.map((p) => p.uid) })
-          } else if (event.type !== 'answer') {
-            steps = addToSteps(steps, event)
-            send(event)
-          } else {
-            const { type, sources, graph, ...answer } = event
-            const shown = { ...answer, role: 'assistant' as const, citations: sources.map(citationJson), subgraph: graph, steps, created_at: new Date().toISOString() }
-            send({ type, ...(await save(shown)) })
-          }
-        }
+        for await (const event of events) send(event)
       } catch (error) {
         // The reader is gone, so there is nobody to tell.
         if (signal.aborted) return
@@ -307,6 +315,16 @@ function streamAndSave(request: Request, answer: (signal: AbortSignal) => AsyncG
     cancel: () => stop.abort(),
   })
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
+}
+
+/** The chosen papers, or why this choice cannot be read. */
+async function pickPapers(libraryUid: string, uids: string[], { min, max }: { min: number; max: number }) {
+  const indexed = (await listPapers({ libraryUid })).filter((p) => p.status === 'indexed')
+  const wanted = [...new Set(uids)]
+  const papers = wanted.flatMap((uid) => indexed.find((p) => p.uid === uid) ?? [])
+  if (papers.length < wanted.length) return { papers, problem: 'Some of these papers are not ready or not in this library' }
+  if (papers.length < min || papers.length > max) return { papers, problem: `Choose ${min} to ${max} papers for this task` }
+  return { papers, problem: null }
 }
 
 const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
@@ -369,12 +387,8 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
   .post(
     '/task',
     async ({ body, request }) => {
-      const indexed = (await listPapers({ libraryUid: body.library_uid })).filter((p) => p.status === 'indexed')
-      const wanted = [...new Set(body.paper_uids)]
-      const papers = wanted.flatMap((uid) => indexed.find((p) => p.uid === uid) ?? [])
-      if (papers.length < wanted.length) return status(400, { detail: 'Some of these papers are not ready or not in this library' })
-      const { min, max } = TASKS[body.task].papers
-      if (papers.length < min || papers.length > max) return status(400, { detail: `Choose ${min} to ${max} papers for this task` })
+      const { papers, problem } = await pickPapers(body.library_uid, body.paper_uids, TASKS[body.task].papers)
+      if (problem) return status(400, { detail: problem })
       return streamEvents(body, request, (signal) => answerWithPaperTask(body.task, body.message, papers, { signal }))
     },
     {
@@ -489,6 +503,56 @@ const historyRoutes = new Elysia({ prefix: '/api/chats', tags: ['Chat'] })
     return { deleted: true, chat_uid: params.uid }
   })
 
+const reviewJson = ({ uid, topic, content, createdAt, libraryUid }: NonNullable<Awaited<ReturnType<typeof readReview>>>) => {
+  const { sources, papers, silent, failed, claims, ...rest } = content
+  const paperJson = (p: { uid: string; title: string }) => ({ paper_uid: p.uid, title: p.title })
+  return {
+    ...rest,
+    review_uid: uid,
+    library_uid: libraryUid,
+    topic,
+    claims: claims.map(({ paper, ...c }) => ({ ...c, paper_uid: paper })),
+    citations: sources.map(citationJson),
+    papers: papers.map(paperJson),
+    silent: silent.map(paperJson),
+    failed: failed.map(paperJson),
+    created_at: createdAt.toISOString(),
+  }
+}
+
+const reviewRoutes = new Elysia({ prefix: '/api/reviews', tags: ['Reviews'] })
+  .get(
+    '',
+    async ({ query }) => (await listReviews(query.library_uid)).map((r) => ({ review_uid: r.uid, topic: r.topic, created_at: r.createdAt.toISOString() })),
+    { query: t.Object({ library_uid: t.String() }) },
+  )
+  .post(
+    '',
+    async ({ body, request }) => {
+      const topic = body.topic.trim()
+      if (!topic) return status(400, { detail: 'Name the topic of the review' })
+      const { papers, problem } = await pickPapers(body.library_uid, body.paper_uids, REVIEW_PAPERS)
+      if (problem) return status(400, { detail: problem })
+      return streamLines(request, async function* (signal) {
+        for await (const event of runReview(topic, papers, { signal })) {
+          yield event.type === 'review' ? { type: event.type, review: reviewJson(await saveReview(body.library_uid, topic, event.review)) } : event
+        }
+      })
+    },
+    {
+      body: t.Object({ library_uid: t.String(), topic: t.String({ minLength: 1, maxLength: 300 }), paper_uids: t.Array(t.String(), { maxItems: 100 }) }),
+      detail: { description: 'Writes a literature review of the chosen papers on one topic and saves it. Streams `calls` and `results` for each step, then `review` or `error`.' },
+    },
+  )
+  .get('/:uid', async ({ params }) => {
+    const review = await readReview(params.uid)
+    return review ? reviewJson(review) : status(404, { detail: 'Review not found' })
+  })
+  .delete('/:uid', async ({ params }) => {
+    if (!(await deleteReview(params.uid))) return status(404, { detail: 'Review not found' })
+    return { deleted: true, review_uid: params.uid }
+  })
+
 export const app = new Elysia()
   .use(openapi({ documentation: { info: { title: 'AI Researcher API', version: '0.1.0' } } }))
   .onError(({ code, error, set }) => {
@@ -510,3 +574,4 @@ export const app = new Elysia()
   .use(chatRoutes)
   .use(planRoutes)
   .use(historyRoutes)
+  .use(reviewRoutes)

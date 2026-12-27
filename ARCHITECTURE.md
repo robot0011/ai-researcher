@@ -310,6 +310,33 @@ flowchart TD
 
 A reader sees about twenty passages of its paper and returns notes with passage numbers. A note without a real passage is dropped. The table, the lists and the source numbers are written by code, so a citation always points to a passage that was read. If a paper cannot be read, the answer names it.
 
+## Literature review
+
+The page **Reviews** writes a review of 2 to 20 papers on one topic and keeps it. The order and the checks are code. The files in `api/src/skills/literature-review` tell the models what to note, how to group and how to write.
+
+```mermaid
+flowchart TB
+    topic([Topic and papers]) --> plan["<b>Question planner</b><br/>3 to 5 questions"]:::model
+    plan --> readers["<b>Readers</b><br/>one for each paper, five at a time, twice"]:::model
+    readers --> quotes["Is every quote in the paper?"]:::code
+    quotes --> linker["<b>Linker</b><br/>themes, and pairs to compare"]:::model
+    linker --> checker["<b>Link checker</b><br/>what each passage varied and measured"]:::model
+    checker --> kind["Supports, contradicts, or other conditions?"]:::code
+    kind --> writer["<b>Review writer</b><br/>sentences that name their claims"]:::model
+    writer --> sentences["Does every sentence have claims,<br/>and do they hold its numbers?"]:::code
+    sentences --> saved[(Postgres)]
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+```
+
+- **A reader sees one paper.** All readers get the same questions, because with only the topic each noted something else at every run.
+- **The model never names the kind of a link.** It says what two passages varied and measured, and `checkLinks` derives the kind.
+- **The writer never sees a passage.** It gets claims, themes and links. A sentence without a claim, or with a number that its claims do not have, is left out.
+- **What failed is shown.** The page counts what the checks removed, and names the papers without results and those that could not be read.
+- **Storage.** Topic, claims, links, sources and text are stored apart, as they were written. A review stays the same after a paper is deleted, and does not change when a paper is added.
+
+The checks cannot tell whether a sentence without numbers says more than its claims do, and a wrong link still slips through now and then.
+
 ## Chats
 
 Every answered question is saved in Postgres with its sources (`chats.ts`). A plan that waits for the user is saved the same way, and its answer takes its place.

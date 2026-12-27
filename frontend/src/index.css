@@ -872,3 +872,179 @@ textarea {
   flex-shrink: 0;
   padding: 4px 6px;
 }
+
+.review-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.review-head h2 {
+  font-size: 0.875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.review-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+}
+
+.review-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 24px 48px;
+}
+
+.review-column {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.review-quiet {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.review-problem {
+  max-width: 720px;
+  margin: 0 auto 16px;
+  font-size: 0.875rem;
+  color: var(--accent-rose);
+}
+
+.review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-form label {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.review-form textarea {
+  resize: vertical;
+  font-size: 0.9375rem;
+}
+
+.review-form .picker {
+  padding: 0;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  color: var(--text-dim);
+}
+
+.review-progress {
+  margin-top: 20px;
+}
+
+.review-list {
+  margin-top: 32px;
+}
+
+.review-list h3 {
+  margin-bottom: 8px;
+  font-size: 0.875rem;
+}
+
+.review-text {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.review-text h1 {
+  margin-bottom: 8px;
+  font-size: 1.5rem;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.review-text h2 {
+  margin-bottom: 10px;
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+
+.review-text summary {
+  margin-top: 12px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.review-findings,
+.review-links {
+  list-style: none;
+}
+
+.review-findings li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.review-links li {
+  padding: 16px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.review-links li > p {
+  margin: 8px 0 12px;
+}
+
+.review-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px 24px;
+}
+
+.review-findings,
+.review-pair {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.review-findings strong,
+.review-pair strong {
+  color: var(--text-secondary);
+}
+
+.review-findings .md-body,
+.review-pair .md-body {
+  margin: 3px 0;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.review-coverage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.review-coverage h2 {
+  margin: 0;
+  color: var(--text-main);
+}
+
+.review-coverage ol {
+  margin-left: 20px;
+}

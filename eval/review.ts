@@ -7,7 +7,7 @@ const { DEFAULT_LIBRARY, closeDatabase, prepareDatabase } = await import('../api
 const { env } = await import('../api/src/env')
 const { closeGraph } = await import('../api/src/graph')
 const { generate } = await import('../api/src/llm')
-const { planQuestions, reviewPapers } = await import('../api/src/review')
+const { planQuestions, reviewPapers, withoutSteps } = await import('../api/src/review')
 const { listPapers, openForReview } = await import('../api/src/search')
 const { prepareVectors } = await import('../api/src/vectors')
 
@@ -32,7 +32,7 @@ const papers = await listPapers({ libraryUid: DEFAULT_LIBRARY })
 // The credit for the longest possible reply is held back, so 20 readers need a limit.
 const ask: Parameters<typeof planQuestions>[1] = (name, system, user, { think }) => generate(name, system, user, { json: true, think, maxTokens: think ? 12_000 : 2_500 })
 const { questions } = await planQuestions(topic, ask)
-const review = await reviewPapers({ topic, questions, papers, openPaper: openForReview, generate: ask })
+const review = await withoutSteps(reviewPapers({ topic, questions, papers, openPaper: openForReview, generate: ask }))
 await Bun.write(new URL('results/review.json', import.meta.url), JSON.stringify({ topic, questions, ...review }, null, 2))
 
 const short = (title: string) => title.slice(0, 45)

@@ -18,6 +18,9 @@ export const TASKS: Record<PaperTask, TaskInfo> = {
     title: 'Find what is still missing', intro: 'Pick the papers to read. You get the gaps their authors admit, and ideas for what to study next.' },
 }
 
+/** The same limits as in `api/src/review.ts`. */
+export const REVIEW_PAPERS = { min: 2, max: 20 }
+
 export const MODES: { id: ChatMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'Reads your question and chooses one of the other modes for it.' },
   { id: 'agent', label: 'Agent', hint: 'Plans its own searches in your papers and the graph. Slower.' },
@@ -40,8 +43,9 @@ export function autoChoice(steps: AgentStep[]): string | null {
 export const isTask = (mode: ChatMode): mode is PaperTask => mode in TASKS
 
 /** What keeps the task from starting, or null. */
-export function taskProblem(task: PaperTask, count: number): string | null {
-  const { min, max } = TASKS[task]
+export const taskProblem = (task: PaperTask, count: number) => countProblem(TASKS[task], count)
+
+export function countProblem({ min, max }: { min: number; max: number }, count: number): string | null {
   if (count < min) return `Pick at least ${min} paper${min === 1 ? '' : 's'}`
   if (count > max) return `Pick at most ${max} papers (${count} picked)`
   return null

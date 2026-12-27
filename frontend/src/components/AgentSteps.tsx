@@ -1,7 +1,7 @@
 import React from 'react'
 import { AgentStep } from '../types.ts'
 import { modeLabel } from '../tasks.ts'
-import { BookOpen, Combine, FileSearch, FileText, Globe, ListChecks, ListTodo, Loader2, MessagesSquare, NotebookPen, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
+import { BookOpen, Combine, GitCompareArrows, PenLine, FileSearch, FileText, Globe, ListChecks, ListTodo, Loader2, MessagesSquare, NotebookPen, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
 
 const CHOICES: Record<string, (input: string) => string | undefined> = { read_chat: (input) => input, choose_mode: modeLabel }
 
@@ -20,6 +20,10 @@ const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string 
   recall_memory: { label: 'Read your notes', icon: NotebookPen, unit: 'saved' },
   read_paper: { label: 'Read', icon: FileText, unit: 'notes' },
   combine_notes: { label: 'Combined', icon: Combine, unit: 'points' },
+  plan_questions: { label: 'Split into questions', icon: ListTodo, unit: 'questions' },
+  read_for_review: { label: 'Read', icon: FileText, unit: 'findings' },
+  link_claims: { label: 'Compared', icon: GitCompareArrows, unit: 'relations' },
+  write_review: { label: 'Wrote', icon: PenLine, unit: 'themes' },
   search_web: { label: 'Searched the web', icon: Globe },
   search_arxiv: { label: 'Searched arXiv', icon: Globe },
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { FoundSource } from '../src/agent'
 import { LLMError } from '../src/llm'
-import { type ReviewOptions, planQuestions, reviewPapers } from '../src/review'
+import { type ReviewOptions, type ReviewStep, planQuestions, reviewPapers, withoutSteps } from '../src/review'
 
 const papers = ['a', 'b', 'c'].map((uid) => ({ uid, title: `Paper ${uid}` }))
 const passage = (uid: string): FoundSource => ({ id: `${uid}1`, paperUid: uid, title: uid, page: 3, text: `In paper ${uid} the accuracy falls by five points.` })
@@ -13,7 +13,7 @@ const answers = (first: unknown[], second: unknown[] = []) => ({ answers: [{ que
 const shown = { change: 'more passages', effect: 'accuracy falls', measured: true }
 const check = (pair: number, more = {}) => ({ pair, first: shown, second: shown, same_change: true, same_effect: true, comparable: true, why: 'Checked.', ...more })
 const agree = { checks: [check(1), check(2, { same_effect: false, comparable: false })] }
-const review = (read: (uid: string) => unknown, link: unknown = { themes: [], pairs: [] }, options: Partial<ReviewOptions> = {}, checks: unknown = agree) => reviewPapers({
+const review = (read: (uid: string) => unknown, link: unknown = { themes: [], pairs: [] }, options: Partial<ReviewOptions> = {}, checks: unknown = agree) => withoutSteps(reviewPapers({
   topic: 'when retrieval hurts', questions: ['more passages?', 'wrong passages?'], papers,
   openPaper: async (uid) => [passage(uid)],
   generate: async (name, _system, user) => {
@@ -21,7 +21,7 @@ const review = (read: (uid: string) => unknown, link: unknown = { themes: [], pa
     return { text: typeof reply === 'string' ? reply : JSON.stringify(reply), cost: 0.001 }
   },
   ...options,
-})
+}))
 
 test('every paper is read on its own, and claims keep their paper, page and conditions', async () => {
   const { claims, cost, failed } = await review((uid) => answers([claim(uid)]))
@@ -62,7 +62,7 @@ test('a reader that skips a question is asked again, and then counts as failed',
 
 test('every reader gets the same numbered questions', async () => {
   const prompts: string[] = []
-  await reviewPapers({ topic: 't', questions: ['one?', 'two?'], papers, openPaper: async (uid) => [passage(uid)], generate: async (_name, _system, user) => { prompts.push(user); return { text: JSON.stringify(answers([])), cost: 0 } } })
+  await withoutSteps(reviewPapers({ topic: 't', questions: ['one?', 'two?'], papers, openPaper: async (uid) => [passage(uid)], generate: async (_name, _system, user) => { prompts.push(user); return { text: JSON.stringify(answers([])), cost: 0 } } }))
   expect(prompts.map((p) => p.includes('1. one?\n2. two?'))).toEqual(Array(6).fill(true))
 })
 
@@ -124,6 +124,22 @@ test('a paper without passages is not read and counts as failed', async () => {
 
 test('does not ask for links when fewer than two papers have a claim', async () => {
   const names: string[] = []
-  await reviewPapers({ topic: 't', questions: ['q', 'r'], papers, openPaper: async (uid) => [passage(uid)], generate: async (name) => { names.push(name); return { text: JSON.stringify(answers([])), cost: 0 } } })
+  await withoutSteps(reviewPapers({ topic: 't', questions: ['q', 'r'], papers, openPaper: async (uid) => [passage(uid)], generate: async (name) => { names.push(name); return { text: JSON.stringify(answers([])), cost: 0 } } }))
   expect(names).toEqual(Array(6).fill('read-for-review'))
+})
+
+test('shows each paper as it is read, and then the links', async () => {
+  const steps: ReviewStep[] = []
+  const run = reviewPapers({
+    topic: 't', questions: ['q', 'r'], papers, language: 'Indonesian', openPaper: async (uid) => (uid === 'c' ? [] : [passage(uid)]),
+    generate: async (name, _system, user) => {
+      if (name !== 'read-for-review') expect(user).toContain('in Indonesian.')
+      const reply = name === 'read-for-review' ? answers([claim(/paper="(\w)"/.exec(user)![1]!)]) : name === 'link-claims' ? { themes: [], pairs: [{ from: 1, to: 2 }] } : agree
+      return { text: JSON.stringify(reply), cost: 0 }
+    },
+  })
+  for (let next = await run.next(); !next.done; next = await run.next()) steps.push(next.value)
+  expect(steps[0]).toEqual({ type: 'calls', calls: papers.map((p) => ({ id: p.uid, tool: 'read_for_review', input: p.title })) })
+  const results = steps.flatMap((s) => (s.type === 'results' ? s.results : []))
+  expect(results.map((r) => [r.id, r.found, r.error]).sort()).toEqual([['a', 1, undefined], ['b', 1, undefined], ['c', 0, 'No passages were found in this paper.'], ['link', 1, undefined]])
 })

@@ -137,6 +137,56 @@ export interface ChatMessage {
   created_at: string
 }
 
+export interface ReviewClaim {
+  id: number
+  paper_uid: string
+  /** The number of the question it answers, from 1. */
+  question: number
+  text: string
+  conditions: string | null
+  quote: string
+  /** The number of its citation. */
+  source: number
+}
+
+export interface ReviewLink {
+  from: number
+  to: number
+  /** "conditions": the results differ, and so do the model, data or set-up. */
+  kind: 'supports' | 'contradicts' | 'conditions'
+  why: string
+}
+
+interface ReviewedPaper {
+  paper_uid: string
+  title: string
+}
+
+export interface ReviewSummary {
+  review_uid: string
+  topic: string
+  created_at: string
+}
+
+export interface Review extends ReviewSummary {
+  library_uid: string
+  language: string
+  questions: string[]
+  summary: string
+  /** The text is empty when no sentence of it passed the checks. */
+  themes: { title: string; text: string; claims: number[] }[]
+  claims: ReviewClaim[]
+  links: ReviewLink[]
+  citations: Citation[]
+  papers: ReviewedPaper[]
+  /** Papers without a result on the topic. */
+  silent: ReviewedPaper[]
+  failed: ReviewedPaper[]
+  /** What was left out because a check failed. */
+  dropped: { claims: number; links: number; sentences: number }
+  cost: number
+}
+
 export interface ChatSummary {
   chat_uid: string
   title: string

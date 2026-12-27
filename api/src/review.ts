@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { type FoundSource, describeSource, escapeMarkup } from './agent'
+import { type AgentEvent, type FoundSource, describeSource, escapeMarkup } from './agent'
 import { retryOnce } from './extract'
 import { LLMError, parseReply } from './llm'
 import { toLetters } from './ontology'
@@ -14,6 +14,8 @@ const READER_SKILL = await skill('read-paper')
 const LINK_SKILL = await skill('link-claims')
 const CHECK_SKILL = await skill('check-links')
 
+/** The frontend repeats these limits in `tasks.ts`. */
+export const REVIEW_PAPERS = { min: 2, max: 20 }
 const READERS_AT_ONCE = 5
 const CLAIMS_PER_QUESTION = 2
 // One reading had 71% of the claims that came back in four trials, and two together had 93%.
@@ -60,9 +62,14 @@ export interface ReviewOptions {
   topic: string
   questions: string[]
   papers: TaskPaper[]
+  /** For the theme titles and the reasons of the links. Claims stay in English, like their quotes. */
+  language?: string
   openPaper: (paperUid: string, topic: string) => Promise<FoundSource[]>
   generate: (name: string, system: string, user: string, options: { think: boolean }) => Promise<{ text: string; cost: number }>
+  signal?: AbortSignal
 }
+
+export type ReviewStep = Exclude<AgentEvent, { type: 'answer' }>
 
 const line = z.string().trim().min(1).max(600)
 const questionsShape = z.array(line).min(3).max(5)
@@ -89,7 +96,7 @@ function findQuote(quote: string, passages: FoundSource[]): FoundSource | undefi
 }
 
 /** The model says what each passage shows, and the kind of link follows from that. Asked for the kind itself, it called almost everything support. */
-export async function checkLinks(links: Pick<ClaimLink, 'from' | 'to'>[], claims: Map<number, Claim>, ask: (system: string, user: string) => Promise<Record<string, unknown>>): Promise<ClaimLink[]> {
+export async function checkLinks(links: Pick<ClaimLink, 'from' | 'to'>[], claims: Map<number, Claim>, language: string, ask: (system: string, user: string) => Promise<Record<string, unknown>>): Promise<ClaimLink[]> {
   const side = (id: number) => {
     const c = claims.get(id)!
     return `${describeSource({ ...c.source, number: id })}\n<claim of="${id}" conditions="${escapeMarkup(c.conditions ?? 'not stated')}">${escapeMarkup(c.text)}</claim>`
@@ -97,7 +104,7 @@ export async function checkLinks(links: Pick<ClaimLink, 'from' | 'to'>[], claims
   const batches = Array.from({ length: Math.ceil(links.length / PAIRS_PER_CHECK) }, (_, i) => links.slice(i * PAIRS_PER_CHECK, (i + 1) * PAIRS_PER_CHECK))
   const checked = await Promise.all(batches.map(async (batch) => {
     const pairs = batch.map((l, i) => `<pair id="${i + 1}">\n${side(l.from)}\n${side(l.to)}\n</pair>`).join('\n\n')
-    const checks = await retryOnce(async () => readList(await ask(CHECK_SKILL, pairs), 'checks', checkShape))
+    const checks = await retryOnce(async () => readList(await ask(CHECK_SKILL, `${pairs}\n\nWrite "why" in ${language}.`), 'checks', checkShape))
     return batch.map((link, i) => ({ link, check: checks.find((c) => c.pair === i + 1) }))
   }))
   return checked.flat().flatMap(({ link: { from, to }, check }): ClaimLink[] => {
@@ -124,7 +131,15 @@ const isSame = (a: Omit<Claim, 'id'>, b: Omit<Claim, 'id'>) => {
   return a.source.id === b.source.id && (one.includes(other) || other.includes(one))
 }
 
-export async function reviewPapers({ topic, questions, papers, openPaper, generate }: ReviewOptions): Promise<Review> {
+/** For callers that only want the result. */
+export async function withoutSteps<T>(run: AsyncGenerator<unknown, T>): Promise<T> {
+  while (true) {
+    const next = await run.next()
+    if (next.done) return next.value
+  }
+}
+
+export async function* reviewPapers({ topic, questions, papers, language = 'English', openPaper, generate, signal }: ReviewOptions): AsyncGenerator<ReviewStep, Review> {
   let cost = 0
   let dropped = 0
   const ask = async (name: string, system: string, user: string, think = false) => {
@@ -167,12 +182,19 @@ export async function reviewPapers({ topic, questions, papers, openPaper, genera
     })
   }
 
+  yield { type: 'calls', calls: papers.map((p) => ({ id: p.uid, tool: 'read_for_review', input: p.title })) }
   const claimsOf = new Map<TaskPaper, Omit<Claim, 'id'>[]>()
   let problem: unknown
   for await (const outcome of inParallel(papers, READERS_AT_ONCE, read)) {
-    if ('value' in outcome) claimsOf.set(outcome.item, outcome.value)
-    else if (isTemporary(outcome.error)) problem = outcome.error
-    else throw outcome.error
+    signal?.throwIfAborted()
+    const { uid: id } = outcome.item
+    if ('value' in outcome) {
+      claimsOf.set(outcome.item, outcome.value)
+      yield { type: 'results', results: [{ id, found: outcome.value.length, added: outcome.value.length }] }
+    } else if (isTemporary(outcome.error)) {
+      problem = outcome.error
+      yield { type: 'results', results: [{ id, found: 0, added: 0, error: (outcome.error as Error).message }] }
+    } else throw outcome.error
   }
   if (claimsOf.size === 0 && problem) throw problem
 
@@ -186,10 +208,11 @@ export async function reviewPapers({ topic, questions, papers, openPaper, genera
   }
   if (papersOf([...known.keys()]).size < 2) return { ...result, themes: [], links: [], unconfirmed: 0, cost }
 
+  yield { type: 'calls', calls: [{ id: 'link', tool: 'link_claims', input: `${claims.length} findings from ${papersOf([...known.keys()]).size} papers` }] }
   const list = claims.map((c) =>
     `<claim id="${c.id}" paper="${escapeMarkup(c.paper.title)}" conditions="${escapeMarkup(c.conditions ?? 'not stated')}">${escapeMarkup(c.text)}</claim>`).join('\n')
   const { themes, pairs } = await retryOnce(async () => {
-    const reply = await ask('link-claims', LINK_SKILL, `${list}\n\nTopic: ${topic}`, true)
+    const reply = await ask('link-claims', LINK_SKILL, `${list}\n\nTopic: ${topic}\nWrite the theme titles in ${language}.`, true)
     return { themes: readList(reply, 'themes', themeShape), pairs: readList(reply, 'pairs', pairShape) }
   })
   const seen = new Set<string>()
@@ -199,7 +222,8 @@ export async function reviewPapers({ topic, questions, papers, openPaper, genera
     seen.add(pair)
     return true
   }).slice(0, MOST_PAIRS)
-  const confirmed = proposed.length === 0 ? [] : await checkLinks(proposed, known, (system, user) => ask('check-links', system, user))
+  const confirmed = proposed.length === 0 ? [] : await checkLinks(proposed, known, language, (system, user) => ask('check-links', system, user))
+  yield { type: 'results', results: [{ id: 'link', found: confirmed.length, added: confirmed.length }] }
   return {
     ...result,
     themes: themes.map((t) => ({ title: t.title, claims: [...new Set(t.claims)].filter((id) => known.has(id)) })).filter((t) => papersOf(t.claims).size > 1),

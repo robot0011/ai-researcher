@@ -111,6 +111,17 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   }
   const json = (value: object) => Response.json({ choices: [{ message: { content: JSON.stringify(value) } }], usage: { cost: 0.0001 } })
   const user: string = body.messages[1].content
+  if (/"questions": \["/.test(system)) return json({ questions: ['How long?', 'How far?', 'How often?'] })
+  if (/"answers": \[/.test(system)) {
+    const [, text = ''] = user.match(/<source [^>]*>\n(.* for hours)\n/) ?? []
+    return json({ answers: [1, 2, 3].map((question) => ({ question, claims: question === 1 ? [{ quote: text, claim: `Claimed: ${text}`, conditions: null }] : [] })) })
+  }
+  if (/"pairs": \[/.test(system)) return json({ themes: [{ title: 'Private theme', claims: [1, 2] }], pairs: [{ from: 1, to: 2 }] })
+  if (/"same_change": /.test(system)) {
+    const side = { change: 'time', effect: 'more', measured: true }
+    return json({ checks: [{ pair: 1, first: side, second: side, same_change: true, same_effect: false, comparable: false, why: 'Private reason' }] })
+  }
+  if (/"sentences": \[/.test(system)) return json({ summary: [{ text: 'Private summary.', claims: [2] }], themes: [{ theme: 1, sentences: [{ text: 'Private text.', claims: [1, 2] }, { text: 'It is 99.', claims: [1] }] }] })
   if (/"entities": \[/.test(system)) {
     const passages = user.split('\n\n').slice(1).map((p) => p.replace(/^\[\d+\] /, ''))
     const uses = [...user.matchAll(/([\w-]+) uses ([\w-]+)/g)]
@@ -767,6 +778,55 @@ test('compares papers of one library, keeps the answer in the chat, and sends no
   expect((await read(await send('compare', uids))).at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
   failWith = null
   await call('DELETE', `/api/libraries/${library}`)
+})
+
+test('writes a review of chosen papers, keeps it until it or its library is deleted, and sends none of it to Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Reviews', ['Cats sleep for hours', 'Hidden body text'], ['Rockets fly for hours'])
+  const send = (body: object) => app.handle(new Request('http://localhost/api/reviews', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ library_uid: library, topic: 'time', paper_uids: uids, ...body }),
+  }))
+  const read = async (response: Response) => (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
+
+  forgetTraces()
+  const events = await read(await send({ topic: ' time ' }))
+  expect(events.filter((e) => e.type === 'calls').flatMap((e) => e.calls.map((c: any) => c.tool))).toEqual(['plan_questions', 'read_for_review', 'read_for_review', 'link_claims', 'write_review'])
+  const { type, review } = events.at(-1)
+  expect(type).toBe('review')
+  expect(review).toMatchObject({
+    library_uid: library, topic: 'time', summary: 'Private summary. [1]', failed: [], silent: [],
+    themes: [{ title: 'Private theme', text: 'Private text. [1][2]', claims: [1, 2] }],
+    links: [{ from: 1, to: 2, kind: 'conditions', why: 'Private reason' }],
+    dropped: { claims: 0, links: 0, sentences: 1 },
+  })
+  expect(review.claims.map((c: any) => [c.paper_uid, c.source, c.quote])).toEqual([[uids[0], 2, 'Cats sleep for hours'], [uids[1], 1, 'Rockets fly for hours']])
+  expect(review.citations.map((c: any) => [c.number, c.paper_uid, c.page_number])).toEqual([[1, uids[1], 1], [2, uids[0], 1]])
+
+  const { tree, sent } = await traceOf('write-literature-review')
+  expect(tree.filter(([name]) => name === 'read-for-review')).toHaveLength(4)
+  expect(tree).toContainEqual(['write-review', 'generation', 'write-literature-review'])
+  for (const text of ['Private', 'Claimed', 'Hidden body text']) expect(sent).not.toContain(text)
+
+  // Deleting a paper does not change what was written about it.
+  await call('DELETE', `/api/papers/${uids[1]}`)
+  expect((await call('GET', `/api/reviews/${review.review_uid}`)).body).toEqual(review)
+  const list = () => call('GET', `/api/reviews?library_uid=${library}`).then((r) => r.body)
+  expect(await list()).toEqual([{ review_uid: review.review_uid, topic: 'time', created_at: review.created_at }])
+
+  expect((await send({})).status).toBe(400)
+  expect((await send({ paper_uids: [uids[0]] })).status).toBe(400)
+  expect((await send({ topic: '  ' })).status).toBe(400)
+  expect((await call('DELETE', `/api/reviews/${review.review_uid}`)).status).toBe(200)
+  expect((await call('GET', `/api/reviews/${review.review_uid}`)).status).toBe(404)
+  await remove()
+
+  const again = await inLibrary('Failing review', ['Cats sleep for hours'], ['Rockets fly for hours'])
+  failWith = 'no credits'
+  expect((await read(await send({ library_uid: again.library, paper_uids: again.uids }))).at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
+  failWith = null
+  expect((await call('GET', `/api/reviews?library_uid=${again.library}`)).body).toEqual([])
+  const { review: last } = (await read(await send({ library_uid: again.library, paper_uids: again.uids }))).at(-1)
+  await again.remove()
+  expect((await call('GET', `/api/reviews/${last.review_uid}`)).status).toBe(404)
 })
 
 test('auto chooses a mode, shows and saves the choice, and asks for papers when they are unclear', async () => {

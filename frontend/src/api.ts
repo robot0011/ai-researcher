@@ -1,4 +1,4 @@
-import { AgentStep, ChatMessage, ChatSummary, Memory, NeedsPapers, NewNote, PaperTask, PlanStep, SavedChat, SubgraphData } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, Memory, NeedsPapers, NewNote, PaperTask, PlanStep, Review, ReviewSummary, SavedChat, SubgraphData } from './types.ts'
 
 export interface ChatRequest {
   message: string
@@ -20,6 +20,7 @@ type AgentEvent =
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
   | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'created_at'>)
   | NeedsPapers
+  | { type: 'review'; review: Review }
   | { type: 'error'; detail: string }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -100,7 +101,27 @@ export const addFromArxiv = async (arxivId: string, libraryUid: string): Promise
 export const runTask = async (body: TaskRequest, signal: AbortSignal, onSteps: OnSteps) =>
   readEvents(await post('/api/chat/task', body, signal), onSteps)
 
-async function readEvents(res: Response, onSteps: OnSteps): Promise<ChatMessage | NeedsPapers> {
+export const listReviews = async (libraryUid: string): Promise<ReviewSummary[]> =>
+  (await request(`/api/reviews?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+
+export const readReview = async (reviewUid: string): Promise<Review> =>
+  (await request(`/api/reviews/${encodeURIComponent(reviewUid)}`)).json()
+
+export const deleteReview = async (reviewUid: string): Promise<void> => {
+  await request(`/api/reviews/${encodeURIComponent(reviewUid)}`, { method: 'DELETE' })
+}
+
+export const writeReview = async (body: { library_uid: string; topic: string; paper_uids: string[] }, signal: AbortSignal, onSteps: OnSteps) =>
+  readUntil(await post('/api/reviews', body, signal), onSteps, (event) => event.type === 'review' ? event.review : null)
+
+const readEvents = (res: Response, onSteps: OnSteps) =>
+  readUntil<ChatMessage | NeedsPapers>(res, onSteps, (event, steps) => {
+    if (event.type === 'answer') return { ...event, role: 'assistant', steps }
+    return event.type === 'needs_papers' ? event : null
+  })
+
+/** Shows the steps as they come in, until `finish` returns a result. */
+async function readUntil<T>(res: Response, onSteps: OnSteps, finish: (event: AgentEvent, steps: AgentStep[]) => T | null): Promise<T> {
   if (!res.body) throw new Error('The agent sent no response.')
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -115,11 +136,11 @@ async function readEvents(res: Response, onSteps: OnSteps): Promise<ChatMessage 
     for (const line of lines.filter(Boolean)) {
       const event: AgentEvent = JSON.parse(line)
       if (event.type === 'error') throw new Error(event.detail)
-      if (event.type === 'answer') return { ...event, role: 'assistant', steps }
-      if (event.type === 'needs_papers') return event
+      const result = finish(event, steps)
+      if (result) return result
       if (event.type === 'calls') {
         steps = [...steps, ...event.calls]
-      } else {
+      } else if (event.type === 'results') {
         const results = new Map(event.results.map((r) => [r.id, r]))
         steps = steps.map((s) => ({ ...s, ...results.get(s.id) }))
       }
