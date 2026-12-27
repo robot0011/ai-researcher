@@ -45,6 +45,8 @@ const WEB_SEARCH = {
 interface GenerateOptions {
   /** Lets the model search the web once. OpenRouter runs the search and returns the pages. */
   web?: boolean
+  /** Stays with OpenRouter when another provider writes the answers. A web search always does. */
+  openRouter?: boolean
   json?: boolean
   /** Keeps the user text out of the trace, for a prompt that holds what was found in the papers. */
   hidden?: boolean
@@ -60,7 +62,7 @@ export function generate(name: string, system: string, user: string, options: Ge
   return startActiveObservation(name, async (generation) => {
     const userText = options.json || options.hidden ? `[${user.length} characters of paper text, not sent]` : user
     generation.update({
-      model: options.web ? env.openRouterModel : env.chatModel,
+      model: usesOpenRouter(options) ? env.openRouterModel : env.chatModel,
       input: [{ role: 'system', content: system }, { role: 'user', content: userText }],
     })
     const { text, pages, usage } = await requestText(system, user, options)
@@ -70,8 +72,10 @@ export function generate(name: string, system: string, user: string, options: Ge
   }, { asType: 'generation' })
 }
 
+const usesOpenRouter = (options: GenerateOptions) => options.web || options.openRouter
+
 async function requestText(system: string, user: string, options: GenerateOptions) {
-  const { url, key, model } = options.web
+  const { url, key, model } = usesOpenRouter(options)
     ? { url: env.openRouterUrl, key: env.openRouterKey, model: env.openRouterModel }
     : { url: env.chatUrl, key: env.chatKey, model: env.chatModel }
   // Another provider may reason although it is told not to. That takes longer, and counts towards max_tokens.

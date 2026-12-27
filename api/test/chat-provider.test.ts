@@ -43,6 +43,12 @@ test('a web search stays with OpenRouter, the only one that offers it', async ()
   expect(sent).toEqual([{ url: `${env.openRouterUrl}/chat/completions`, key: 'Bearer router-key', model: env.openRouterModel }])
 })
 
+test('a call that asks for OpenRouter stays there, with its key and model', async () => {
+  reply(answer)
+  await generate('test', 'system', 'user', { openRouter: true })
+  expect(sent).toEqual([{ url: `${env.openRouterUrl}/chat/completions`, key: 'Bearer router-key', model: env.openRouterModel }])
+})
+
 test('shows why the other provider refused a request', async () => {
   reply({ message: 'Bad Request', errors: ['model: unknown'] }, 400)
   await expect(generate('test', 'system', 'user')).rejects.toThrow('model: unknown')

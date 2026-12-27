@@ -35,7 +35,8 @@ const toPaper = ({ uid, title }: TaskPaper) => ({ uid, title })
 export const runReview = (topic: string, papers: TaskPaper[], { signal }: { signal?: AbortSignal } = {}): AsyncGenerator<ReviewEvent> =>
   observeAgent('write-literature-review', { input: topic, metadata: { papers: papers.map((p) => p.title) } }, signal, async function* (agent) {
     // Credit is held back for the longest possible reply, and up to five readers ask at once.
-    const ask: ReviewOptions['generate'] = (name, system, user, { think }) => generate(name, system, user, { json: true, think, maxTokens: think ? 12_000 : name === 'write-review' ? 6_000 : 2_500, signal })
+    // Coding Portal cuts a call off after two minutes, and linking papers without reasoning found no links.
+    const ask: ReviewOptions['generate'] = (name, system, user, { think }) => generate(name, system, user, { json: true, openRouter: true, think, maxTokens: think ? 12_000 : name === 'write-review' ? 6_000 : 2_500, signal })
 
     yield { type: 'calls', calls: [{ id: 'plan', tool: 'plan_questions', input: topic }] }
     const [{ language, cost: languageCost }, plan] = await Promise.all([nameLanguage(topic, signal), planQuestions(topic, ask)])

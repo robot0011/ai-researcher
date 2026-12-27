@@ -51,11 +51,11 @@ test('leaves out a sentence without a known claim, or with a number that its cla
   expect(left).toBe(3)
 })
 
-test('names at most four claims for a sentence, and its numbers must come from those', async () => {
+test('cites at most four claims for a sentence, first those that hold its numbers', async () => {
   const claims = [1, 2, 3, 4, 5].map((id) => claim(id, 'a', `Value ${id}0`))
-  const summary = [sentence('All of them.', 1, 2, 3, 4, 5), sentence('It is 50.', 1, 2, 3, 4, 5)]
+  const summary = [sentence('All of them.', 1, 2, 3, 4, 5), sentence('It is 50.', 1, 2, 3, 4, 5), sentence('It is 60.', 1, 2, 3, 4, 5)]
   const written = await writeReview({ topic: 't', review: { ...review, claims, themes: [], links: [] }, language: 'English', generate: async () => ({ text: JSON.stringify({ summary, themes: [] }), cost: 0 }) })
-  expect([written.summary, written.left]).toEqual(['All of them. [1][2][3][4]', 1])
+  expect([written.summary, written.left]).toEqual(['All of them. [1][2][3][4] It is 50. [1][2][3][5]', 1])
 })
 
 test('compares numbers by value, in English and Indonesian spelling', () => {

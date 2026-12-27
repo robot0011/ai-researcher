@@ -45,6 +45,12 @@ export function usesOnlyNumbersOf(text: string, source: string): boolean {
 
 const evidenceOf = (c: Claim) => `${c.text} ${c.conditions ?? ''} ${c.quote} ${c.paper.title}`
 
+/** The claims to show under a sentence. Every number keeps a claim that holds it, even if that makes more than four. */
+function claimsToCite(text: string, claims: Claim[]): Claim[] {
+  const holders = new Set((text.match(/\d+(?:[.,]\d+)*/g) ?? []).flatMap((number) => claims.find((c) => usesOnlyNumbersOf(number, evidenceOf(c))) ?? []))
+  return [...holders, ...claims.filter((c) => !holders.has(c)).slice(0, Math.max(0, CLAIMS_PER_SENTENCE - holders.size))]
+}
+
 export async function writeReview({ topic, review: { claims, themes, links }, language, generate }: WriterOptions): Promise<WrittenReview> {
   let cost = 0
   const known = new Map(claims.map((c) => [c.id, c]))
@@ -74,8 +80,8 @@ export async function writeReview({ topic, review: { claims, themes, links }, la
     const usable = (items: unknown[]) => items.flatMap((item): Sentence[] => {
       const { text = '', claims: ids = [] } = sentenceShape.safeParse(item).data ?? {}
       const clean = text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '').replace(/\s+/g, ' ').trim()
-      const used = [...new Set(ids)].flatMap((id) => known.get(id) ?? []).slice(0, CLAIMS_PER_SENTENCE)
-      if (clean && used.length > 0 && usesOnlyNumbersOf(clean, `${topic} ${used.map(evidenceOf).join(' ')}`)) return [{ text: clean, claims: used }]
+      const used = [...new Set(ids)].flatMap((id) => known.get(id) ?? [])
+      if (clean && used.length > 0 && usesOnlyNumbersOf(clean, `${topic} ${used.map(evidenceOf).join(' ')}`)) return [{ text: clean, claims: claimsToCite(clean, used) }]
       left++
       return []
     })
