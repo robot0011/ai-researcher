@@ -22,6 +22,7 @@ import { REVIEW_PAPERS } from './review'
 import { deleteReview, listReviews, readReview, runReview, saveReview } from './reviews'
 import { findProblem } from './plan'
 import { listPaperUids, listPapers } from './search'
+import { streamLines } from './stream'
 import { VectorStoreError, deletePaperVectors } from './vectors'
 
 const MAX_UPLOAD_MB = 50
@@ -289,33 +290,7 @@ const streamAndSave = (request: Request, answer: (signal: AbortSignal) => AsyncG
         yield { type, ...(await save(shown)) }
       }
     }
-  })
-
-/** Sends one JSON object per line. */
-function streamLines(request: Request, run: (signal: AbortSignal) => AsyncGenerator<object>): Response {
-  const stop = new AbortController()
-  const signal = AbortSignal.any([request.signal, stop.signal])
-  const events = run(signal)
-  const encoder = new TextEncoder()
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: object) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
-      try {
-        for await (const event of events) send(event)
-      } catch (error) {
-        // The reader is gone, so there is nobody to tell.
-        if (signal.aborted) return
-        console.error(error)
-        // The status line is already sent, so the failure travels as an event.
-        send({ type: 'error', detail: describeError(error).detail })
-      }
-      controller.close()
-    },
-    // Closing the page stops the agent, and with it the spending.
-    cancel: () => stop.abort(),
-  })
-  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
-}
+  }, (error) => describeError(error).detail)
 
 /** The chosen papers, or why this choice cannot be read. */
 async function pickPapers(libraryUid: string, uids: string[], { min, max }: { min: number; max: number }) {
@@ -537,7 +512,7 @@ const reviewRoutes = new Elysia({ prefix: '/api/reviews', tags: ['Reviews'] })
         for await (const event of runReview(topic, papers, { signal })) {
           yield event.type === 'review' ? { type: event.type, review: reviewJson(await saveReview(body.library_uid, topic, event.review)) } : event
         }
-      })
+      }, (error) => describeError(error).detail)
     },
     {
       body: t.Object({ library_uid: t.String(), topic: t.String({ minLength: 1, maxLength: 300 }), paper_uids: t.Array(t.String(), { maxItems: 100 }) }),
