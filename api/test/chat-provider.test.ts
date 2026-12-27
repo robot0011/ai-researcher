@@ -56,6 +56,18 @@ test('never sends the OpenRouter key to the other provider', async () => {
   expect(sent).toEqual([])
 })
 
+test('limits the reply only at OpenRouter, because the other provider counts its reasoning too', async () => {
+  const limits: unknown[] = []
+  fetchSpy.mockImplementation((async (_: unknown, init?: RequestInit) => {
+    limits.push(JSON.parse(String(init?.body)).max_tokens)
+    return Response.json(answer)
+  }) as unknown as typeof fetch)
+  await generate('test', 'system', 'user', { maxTokens: 50 })
+  env.chatUrl = env.openRouterUrl
+  await generate('test', 'system', 'user', { maxTokens: 50 })
+  expect(limits).toEqual([undefined, 50])
+})
+
 test('an unknown price is still an error with OpenRouter', async () => {
   env.chatUrl = env.openRouterUrl
   reply(answer)

@@ -74,6 +74,8 @@ async function requestText(system: string, user: string, options: GenerateOption
   const { url, key, model } = options.web
     ? { url: env.openRouterUrl, key: env.openRouterKey, model: env.openRouterModel }
     : { url: env.chatUrl, key: env.chatKey, model: env.chatModel }
+  // Another provider may reason although it is told not to. That takes longer, and counts towards max_tokens.
+  const atOpenRouter = url === env.openRouterUrl
   const response = await chatFetch(`${url}/chat/completions`, {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
@@ -83,9 +85,9 @@ async function requestText(system: string, user: string, options: GenerateOption
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
       ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
       ...(options.web && WEB_SEARCH),
-      ...(options.maxTokens && { max_tokens: options.maxTokens }),
+      ...(atOpenRouter && options.maxTokens && { max_tokens: options.maxTokens }),
     }),
-    signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(options.signal ? [options.signal] : [])]),
+    signal: AbortSignal.any([AbortSignal.timeout(atOpenRouter ? 120_000 : 300_000), ...(options.signal ? [options.signal] : [])]),
   })
   const body = (await response.json().catch(() => null)) as {
     choices?: { message?: { content?: string | null; annotations?: { url_citation?: { url?: string; title?: string; content?: string } }[] } }[]
