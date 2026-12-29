@@ -12,7 +12,7 @@ const WRITER_SKILL = await Bun.file(new URL('skills/literature-review/write-revi
 
 export interface WrittenReview {
   summary: string
-  /** One text for each theme of the review. Empty if no sentence of it could be used. */
+  /** One text for each theme of the review. If no sentence of it could be used, a list of its findings. */
   themes: string[]
   /** The sources of all claims, numbered in the order the text cites them. */
   sources: NumberedSource[]
@@ -55,12 +55,16 @@ function numbering(sources: NumberedSource[] = []) {
 }
 
 const NOT_WRITTEN = 'The text of this review could not be written this time. These are the findings as they were read in the papers.'
+const PART_NOT_WRITTEN = 'The text of this part could not be written this time. These are its findings as they were read in the papers.'
+
+const listTheme = (theme: Review['themes'][number], known: Map<number, Claim>, numberOf: (source: FoundSource) => number) =>
+  theme.claims.flatMap((id) => known.get(id) ?? []).map((c) => `- **${cellText(c.paper.title)}**: ${c.text} [${numberOf(c.source)}]`).join('\n')
 
 /** The findings themselves, for when the writer fails. Reading the papers took minutes, so that work is kept. */
 export function listFindings({ claims, themes }: Review, cost: number): WrittenReview {
   const { sources, numberOf } = numbering()
   const known = new Map(claims.map((c) => [c.id, c]))
-  const texts = themes.map((t) => t.claims.flatMap((id) => known.get(id) ?? []).map((c) => `- **${cellText(c.paper.title)}**: ${c.text} [${numberOf(c.source)}]`).join('\n'))
+  const texts = themes.map((t) => listTheme(t, known, numberOf))
   claims.forEach((c) => numberOf(c.source))
   return { summary: NOT_WRITTEN, themes: texts, sources, left: 0, cost }
 }
@@ -95,6 +99,7 @@ export async function writeReview({ topic, review: { claims, themes, links }, la
   ].filter(Boolean).join('\n\n')
 
   type Sentence = { text: string; claims: Claim[] }
+  const tries: { summary: Sentence[]; texts: Sentence[][]; left: number }[] = []
   const write = async () => {
     // With thinking it once took longer than the two minutes a call may last.
     const reply = await generate('write-review', WRITER_SKILL, prompt, { think: false })
@@ -114,12 +119,24 @@ export async function writeReview({ topic, review: { claims, themes, links }, la
     const summary = usable(parsed.data.summary)
     const texts = themes.map((_, i) => usable(written.find((t) => t.theme === i + 1)?.sentences ?? []))
     if (summary.length === 0) throw new LLMError('No sentence of the summary could be based on the papers.')
-    return { summary, texts, left }
+    tries.unshift({ summary, texts, left })
+    if (texts.some((t) => t.length === 0)) throw new LLMError('A part of the review has no usable sentence.')
   }
 
   const cite = (sentences: Sentence[]) => sentences.map((s) => `${s.text} ${[...new Set(s.claims.map((c) => numberOf(c.source)))].sort((a, b) => a - b).map((n) => `[${n}]`).join('')}`).join(' ')
-  const { summary, texts, left } = claims.length > 0 ? await retryOnce(write) : { summary: [], texts: [], left: 0 }
-  const written = { summary: cite(summary), themes: texts.map(cite) }
+  if (claims.length > 0) {
+    await retryOnce(write).catch((error) => {
+      if (!(error instanceof LLMError) || tries.length === 0) throw error
+    })
+  }
+  const { summary, left } = tries[0] ?? { summary: [], left: 0 }
+  const written = {
+    summary: cite(summary),
+    themes: themes.map((theme, i) => {
+      const text = tries.map((t) => t.texts[i] ?? []).find((t) => t.length > 0)
+      return text ? cite(text) : `${PART_NOT_WRITTEN}\n\n${listTheme(theme, known, numberOf)}`
+    }),
+  }
   claims.forEach((c) => numberOf(c.source))
   return { ...written, sources, left, cost }
 }

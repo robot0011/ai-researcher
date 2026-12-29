@@ -48,7 +48,7 @@ test('leaves out a sentence without a known claim, or with a number that its cla
     themes: [{ theme: 1, sentences: [sentence('It falls to 40.', 1), sentence('It rises by 3.', 2, 99)] }, { theme: 9, sentences: [sentence('No such theme.', 1)] }],
   })
   expect(summary).toBe('It falls to 41. [1]')
-  expect(themes).toEqual(['It rises by 3. [2]', ''])
+  expect(themes[0]).toBe('It rises by 3. [2]')
   expect(left).toBe(3)
 })
 
@@ -69,6 +69,23 @@ test('asks once more when nothing usable was written, and then fails', async () 
   const empty = { summary: [], themes: [] }
   expect((await write(empty, good)).cost).toBe(0.002)
   expect(write(empty, { summary: 'x' })).rejects.toThrow(LLMError)
+})
+
+test('asks once more for a theme without text, and keeps what was already written', async () => {
+  const broken = { summary: [sentence('First.', 1)], themes: [{ theme: 1, sentences: [sentence('Noise hurts.', 1)] }, { theme: 2, sentences: [{}, 20] }] }
+  const second = { summary: [sentence('Second.', 1)], themes: [{ theme: 2, sentences: [sentence('F1 is high.', 3)] }] }
+  const { summary, themes, cost, prompts } = await write(broken, second)
+  expect([summary, themes]).toEqual(['Second. [1]', ['Noise hurts. [1]', 'F1 is high. [2]']])
+  expect([cost, prompts.length]).toEqual([0.002, 2])
+  expect((await write(good)).prompts).toHaveLength(1)
+})
+
+test('lists the findings of a theme that could not be written twice, and says so', async () => {
+  const broken = { summary: [sentence('It depends.', 1)], themes: [{ theme: 1, sentences: [sentence('Noise hurts.', 1)] }] }
+  const expected = ['Noise hurts. [1]', 'The text of this part could not be written this time. These are its findings as they were read in the papers.\n\n- **Paper a**: Accuracy falls from 56.1 to 41 [1]\n- **Paper b**: F1 is 1,200 [2]']
+  expect((await write(broken, broken)).themes).toEqual(expected)
+  // The second reply cannot be read at all.
+  expect((await write(broken, 'nonsense')).themes).toEqual(expected)
 })
 
 test('puts every paper in the table, with its sources, also one that could not be read', async () => {
