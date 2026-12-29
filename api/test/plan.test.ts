@@ -78,7 +78,7 @@ const collect = async (steps: PlanStep[], more: Partial<RunOptions> = {}) => {
     openEach: async () => async (paperUid) => [passage(paperUid, `about ${paperUid}`)],
     searchWeb: async () => ({ sources: [{ id: 'web:x', title: 'Site', text: 'news', url: 'https://x.example' }], cost: 0.007 }),
     generate: async (name, _, user) => {
-      if (name === 'check-paper') return { text: JSON.stringify({ fits: !user.includes('Beta'), sources: [1] }), cost: 0.001 }
+      if (name === 'check-paper') return { text: JSON.stringify({ fits: !user.includes('Beta'), sources: [1], why: user.includes('Beta') ? 'Not mentioned' : 'It has 99 of them' }), cost: 0.001 }
       if (name === 'review-sources') return { text: '{"missing": []}', cost: 0.001 }
       written.push(user)
       return { text: 'Done [1]. Invented [99].', cost: 0.001 }
@@ -101,7 +101,10 @@ test('checks every paper, then looks inside only the ones that fit', async () =>
   expect(searched.sort()).toEqual(['a', 'c'])
   expect(events.filter((e) => e.type === 'results').flatMap((e) => e.results)[0]).toMatchObject({ id: 's1', found: 2 })
   expect(written).toContain('Write in Indonesian')
-  expect(answer.content).toBe('Done [1]. Invented.')
+  // Code writes the table, so every paper is in it. A reason with a number that no passage has is left out.
+  expect(answer.content).toBe('Done [1]. Invented.\n\n| Paper | find s1 | Why |\n| --- | --- | --- |\n| **Alpha** | Yes [1] | – |\n| **Beta <b>** | Not found | Not mentioned |\n| **Gamma** | Yes [2] | – |')
+  expect(answer.sources).toHaveLength(2)
+  expect(written).toContain('Do not fit: Beta')
   expect(answer.cost).toBeCloseTo(0.005)
 })
 

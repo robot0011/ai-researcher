@@ -1,20 +1,22 @@
 import React, { Suspense, lazy, useRef, useEffect } from 'react'
-import { AgentStep, ChatMessage, ChatMode, Citation, NewNote, Paper, Plan, PlanStep } from '../types.ts'
+import { AgentStep, ChatMessage, ChatMode, Citation, NewNote, Paper, Plan, PlanStep, Tool } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
 import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { NoteForm } from './NoteForm.tsx'
 import { PanelErrorBoundary } from './PanelErrorBoundary.tsx'
-import { PaperPicker } from './PaperPicker.tsx'
 import { PaperSuggestions } from './PaperSuggestions.tsx'
 import { PlanCard } from './PlanCard.tsx'
+import { ProposalCard } from './ProposalCard.tsx'
 import { SaveFile } from './SaveFile.tsx'
 import { SourceList } from './SourceList.tsx'
+import { TOOLS } from './ToolsDialog.tsx'
 import { splitByUse } from '../citations.ts'
-import { figuresOf } from '../figures.ts'
+import { type FigureMention, figuresOf } from '../figures.ts'
+import { prepareMath } from '../math.ts'
 import { askedBefore, literatureOffer } from '../literature.ts'
-import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../tasks.ts'
-import { Send, Bot, User, Sparkles, Network, X, Loader2, Search, Square } from 'lucide-react'
+import { MODES, TASKS, answeredBy } from '../tasks.ts'
+import { Send, Bot, User, Sparkles, X, Loader2, Search, Square } from 'lucide-react'
 
 const Figures = lazy(() => import('./Figures.tsx'))
 
@@ -23,8 +25,6 @@ interface ResearchChatProps {
   activeLibraryName: string
   selectedPaper: Paper | null
   indexedPapers: Paper[]
-  pickedPapers: string[]
-  onPickPapers: (uids: string[]) => void
   onClearPaperFilter: () => void
   input: string
   onInputChange: (text: string) => void
@@ -32,9 +32,8 @@ interface ResearchChatProps {
   /** The mode of the question that is being answered, or null. */
   runningMode: ChatMode | null
   mode: ChatMode
-  /** Auto chose this mode and waits for the user to pick papers. */
-  pickingForAuto: boolean
-  onModeChange: (mode: ChatMode) => void
+  onModeChange: (mode: (typeof MODES)[number]['id']) => void
+  onOpenTool: (tool: Tool) => void
   liveSteps: AgentStep[]
   onStop: () => void
   papers: Paper[]
@@ -50,11 +49,11 @@ interface ResearchChatProps {
   onSaveFile: (answer: ChatMessage) => Promise<string>
   onOpenFile: (fileUid: string) => void
   onRunPlan: (plan: Plan, steps: PlanStep[]) => void
+  /** A part of a research plan was answered, suggested or written. */
+  onProposal: (answer: ChatMessage) => void
   onCancelPlan: (plan: Plan) => void
   /** The user says what an unclear question means. */
   onClarify: (question: string, meaning: string) => void
-  graphShownFor: number | null
-  onShowGraph: (messageIndex: number) => void
   paperTitle: (source: Citation) => string
   openSource: Citation | null
   onOpenSource: (source: Citation) => void
@@ -66,27 +65,31 @@ const WAITING: Record<ChatMode, string> = {
   plan: 'Writing a plan...',
   compare: 'Reading the papers...',
   gaps: 'Reading the papers...',
+  review: 'Choosing what to ask every paper...',
+  proposal: 'Preparing the questions...',
   literature: 'Choosing words to search arXiv with...',
 }
 
 // Errors and "Stopped." have no kind and no sources, so only an answer with sources or from the web gets a note.
-const canNote = (m: ChatMessage) => m.kind !== 'literature' && Boolean(m.citations?.length)
+const canNote = (m: ChatMessage) => m.kind !== 'literature' && m.kind !== 'proposal' && Boolean(m.citations?.length)
 
-const AnswerFigures: React.FC<Pick<ResearchChatProps, 'paperTitle' | 'onOpenSource'> & { message: ChatMessage }> = ({ message, ...shared }) => {
-  const { named, others } = figuresOf(message.content, message.citations ?? [])
-  if (named.length + others.length === 0) return null
-  return (
+const AnswerText: React.FC<Pick<ResearchChatProps, 'paperTitle' | 'onOpenSource'> & { message: ChatMessage }> = ({ message, ...shared }) => {
+  const { named, others } = figuresOf(prepareMath(message.content), message.kind === 'literature' ? [] : message.citations ?? [])
+  const show = (figures: FigureMention[]) => (
     <PanelErrorBoundary>
-      <Suspense fallback={null}>
-        {named.length > 0 && <Figures figures={named} {...shared} />}
-        {others.length > 0 && (
-          <details className="other-figures">
-            <summary>{named.length > 0 ? 'Other figures' : 'Figures'} in the cited passages ({others.length})</summary>
-            <Figures figures={others} {...shared} />
-          </details>
-        )}
-      </Suspense>
+      <Suspense fallback={null}><Figures figures={figures} {...shared} /></Suspense>
     </PanelErrorBoundary>
+  )
+  return (
+    <>
+      <MarkdownText content={message.content} figures={named} showFigures={show} />
+      {others.length > 0 && (
+        <details className="other-figures">
+          <summary>{named.length > 0 ? 'Other figures' : 'Figures'} in the cited passages ({others.length})</summary>
+          {show(others)}
+        </details>
+      )}
+    </>
   )
 }
 
@@ -100,16 +103,14 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   activeLibraryName,
   selectedPaper,
   indexedPapers,
-  pickedPapers,
-  onPickPapers,
   onClearPaperFilter,
   input,
   onInputChange,
   onSendMessage,
   runningMode,
   mode,
-  pickingForAuto,
   onModeChange,
+  onOpenTool,
   liveSteps,
   onStop,
   papers,
@@ -122,20 +123,17 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onSaveFile,
   onOpenFile,
   onRunPlan,
+  onProposal,
   onCancelPlan,
   onClarify,
-  graphShownFor,
-  onShowGraph,
   paperTitle,
   openSource,
   onOpenSource,
 }) => {
   const isLoading = runningMode !== null
   const indexedCount = indexedPapers.length
-  const task = isTask(mode) ? mode : null
   const findsPapers = mode === 'literature'
-  const problem = task && taskProblem(task, pickedPapers.length, input)
-  const canSend = task ? problem === null : input.trim() !== ''
+  const canSend = input.trim() !== ''
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
   const scrollKey = `${messages.length}-${isLoading}-${liveSteps.length}`
@@ -148,14 +146,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!canSend || isLoading) return
-    onSendMessage(input.trim() || (task ? TASKS[task].request : ''))
+    onSendMessage(input.trim())
   }
-
-  const samplePrompts = [
-    'What is the main contribution and methodology of this paper?',
-    'What datasets and evaluation metrics are used?',
-    'Summarize the key limitations and future work.',
-  ]
 
   return (
     <div className="panel" style={{ height: '100%' }}>
@@ -166,7 +158,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
               width: 28,
               height: 28,
               borderRadius: '8px',
-              background: 'rgba(34, 211, 238, 0.12)',
+              background: 'rgba(31, 100, 120, 0.12)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -237,47 +229,34 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                 width: 44,
                 height: 44,
                 borderRadius: '12px',
-                background: 'rgba(99, 102, 241, 0.12)',
-                border: '1px solid rgba(99, 102, 241, 0.25)',
+                background: 'rgba(47, 107, 79, 0.12)',
+                border: '1px solid rgba(47, 107, 79, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginBottom: '14px',
               }}
             >
-              <Sparkles style={{ width: 20, height: 20, color: '#a5b4fc' }} />
+              <Sparkles style={{ width: 20, height: 20, color: 'var(--accent-primary)' }} />
             </div>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
-              {findsPapers ? 'Find papers on arXiv' : task && indexedCount > 0 ? TASKS[task].title : indexedCount > 0 ? 'Ask anything about your papers' : 'Start by adding a paper'}
+              {findsPapers ? 'Find papers on arXiv' : indexedCount > 0 ? 'Ask anything about your papers' : 'Start by adding a paper'}
             </h3>
             <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', maxWidth: '420px', marginBottom: '20px' }}>
               {findsPapers
                 ? 'Name a topic or ask a question. You get up to five papers with a reason, and choose which ones to add.'
-                : task && indexedCount > 0
-                ? TASKS[task].intro
                 : indexedCount > 0
-                ? 'Answers come from your papers, with page citations you can check.'
+                ? 'Ask below, or start with a tool. Every answer leads to a page in your papers.'
                 : 'Drop a research PDF in the panel on the left, or ask here for papers on a topic.'}
             </p>
 
-            {indexedCount > 0 && !task && !findsPapers && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '440px' }}>
-                {samplePrompts.map((prompt) => (
-                  <button
-                    type="button"
-                    key={prompt}
-                    onClick={() => onSendMessage(prompt)}
-                    className="btn-secondary"
-                    style={{
-                      justifyContent: 'flex-start',
-                      textAlign: 'left',
-                      fontSize: '0.8rem',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                    }}
-                  >
-                    <Sparkles style={{ width: 13, height: 13, color: '#818cf8', flexShrink: 0 }} />
-                    <span>{prompt}</span>
+            {indexedCount > 0 && !findsPapers && (
+              <div className="tools">
+                {TOOLS.map(({ id, icon: Icon, does }) => (
+                  <button type="button" key={id} className="tool" onClick={() => onOpenTool(id)}>
+                    <Icon style={{ width: 18, height: 18, color: 'var(--accent-cyan)' }} />
+                    <strong>{TASKS[id].title}</strong>
+                    <span>{does}</span>
                   </button>
                 ))}
               </div>
@@ -305,8 +284,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     width: 28,
                     height: 28,
                     borderRadius: '8px',
-                    background: isUser ? 'var(--accent-primary)' : 'rgba(34, 211, 238, 0.12)',
-                    border: isUser ? 'none' : '1px solid rgba(34, 211, 238, 0.25)',
+                    background: isUser ? 'var(--accent-primary)' : 'rgba(31, 100, 120, 0.12)',
+                    border: isUser ? 'none' : '1px solid rgba(31, 100, 120, 0.25)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -324,8 +303,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                 <div
                   style={{
                     maxWidth: isUser ? '78%' : '88%',
-                    background: isUser ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-surface)',
-                    border: isUser ? '1px solid rgba(99, 102, 241, 0.35)' : '1px solid var(--border-subtle)',
+                    background: isUser ? 'rgba(47, 107, 79, 0.16)' : 'var(--bg-surface)',
+                    border: isUser ? '1px solid rgba(47, 107, 79, 0.35)' : '1px solid var(--border-subtle)',
                     borderRadius: '12px',
                     padding: isUser ? '10px 14px' : '14px 16px',
                   }}
@@ -333,7 +312,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                   {m.steps && m.steps.length > 0 && (
                     <details style={{ marginBottom: '10px' }}>
                       <summary style={{ cursor: 'pointer', fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '6px' }}>
-                        {autoChoice(m.steps) && `Auto chose ${autoChoice(m.steps)} · `}
+                        {answeredBy(m.steps) && `${answeredBy(m.steps)} · `}
                         {m.steps.length} step{m.steps.length > 1 ? 's' : ''}
                         {m.cost !== undefined && ` · $${m.cost.toFixed(4)}`}
                         {m.stopped && ` · stopped at the ${m.stopped === 'cost' ? 'cost' : 'search'} limit`}
@@ -354,7 +333,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     </div>
                   ) : (
                     <CitationContext.Provider value={{ citations: m.citations ?? [], paperTitle, onOpenSource }}>
-                      <MarkdownText content={m.content} />
+                      <AnswerText message={m} paperTitle={paperTitle} onOpenSource={onOpenSource} />
                     </CitationContext.Provider>
                   )}
 
@@ -367,6 +346,12 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                       onRun={(steps) => m.plan && onRunPlan(m.plan, steps)}
                       onCancel={() => m.plan && onCancelPlan(m.plan)}
                     />
+                  )}
+
+                  {m.proposal?.status === 'open' && (
+                    <CitationContext.Provider value={{ citations: m.citations ?? [], paperTitle, onOpenSource }}>
+                      <ProposalCard key={m.proposal.uid} proposal={m.proposal} onChange={onProposal} />
+                    </CitationContext.Provider>
                   )}
 
                   {m.kind === 'clarify' && (
@@ -391,29 +376,14 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     />
                   )}
 
-                  {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (
-                    <AnswerFigures message={m} paperTitle={paperTitle} onOpenSource={onOpenSource} />
-                  )}
-
-                  {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (
+                  {!isUser && m.kind !== 'literature' && m.kind !== 'proposal' && m.citations && m.citations.length > 0 && (
                     <div className="sources">
                       <span style={{ fontSize: '0.8125rem', color: 'var(--text-dim)' }}>Sources</span>
-                      {m.subgraph && m.subgraph.nodes.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onShowGraph(idx)}
-                          aria-pressed={graphShownFor === idx}
-                          className={`pill ${graphShownFor === idx ? 'pill-indigo' : ''}`}
-                          style={{ cursor: 'pointer', marginLeft: 'auto' }}
-                        >
-                          <Network style={{ width: 11, height: 11 }} /> Graph
-                        </button>
-                      )}
                       <SourceList content={m.content} citations={m.citations} paperTitle={paperTitle} openSource={openSource} onOpenSource={onOpenSource} />
                     </div>
                   )}
 
-                  {m.task && canNote(m) && <SaveFile onSave={() => onSaveFile(m)} onOpen={onOpenFile} />}
+                  {(m.file_uid || (m.task && canNote(m))) && <SaveFile fileUid={m.file_uid} onSave={() => onSaveFile(m)} onOpen={onOpenFile} />}
 
                   {!isUser && question && canNote(m) && (
                     <NoteForm
@@ -444,8 +414,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                 height: 28,
                 flexShrink: 0,
                 borderRadius: '8px',
-                background: 'rgba(34, 211, 238, 0.12)',
-                border: '1px solid rgba(34, 211, 238, 0.25)',
+                background: 'rgba(31, 100, 120, 0.12)',
+                border: '1px solid rgba(31, 100, 120, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -466,7 +436,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         <div ref={bottomRef} />
       </div>
 
-      <div role="group" aria-label="Answer mode" style={{ display: 'flex', gap: '6px', padding: '10px 16px 0' }}>
+      <div role="group" aria-label="Answer mode" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '10px 16px 0' }}>
         {MODES.map(({ id, label, hint }) => (
           <button
             type="button"
@@ -483,16 +453,6 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
         ))}
       </div>
 
-      {task && pickingForAuto && (
-        <p role="status" style={{ padding: '10px 16px 0', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-          Auto chose {task === 'compare' ? 'Compare' : 'Gaps'} for this question. Pick the papers to read, then send it.
-        </p>
-      )}
-
-      {task && indexedCount > 0 && (
-        <PaperPicker max={TASKS[task].max} problem={problem} papers={indexedPapers} picked={pickedPapers} onChange={onPickPapers} disabled={isLoading} />
-      )}
-
       <form
         onSubmit={handleSubmit}
         style={{
@@ -500,7 +460,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
           borderTop: '1px solid var(--border-subtle)',
           display: 'flex',
           gap: '8px',
-          background: 'rgba(0, 0, 0, 0.15)',
+          background: 'var(--bg-secondary)',
         }}
       >
         <input
@@ -511,7 +471,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
             findsPapers
               ? 'What should the papers be about?'
               : indexedCount > 0
-              ? (task ? TASKS[task].placeholder : 'Ask a question about your papers...')
+              ? 'Ask a question about your papers...'
               : 'Upload a PDF, or ask for papers on a topic...'
           }
           disabled={isLoading}
@@ -528,7 +488,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
             disabled={!canSend}
             className="btn-primary"
             style={{ padding: '9px 14px' }}
-            title={task ? 'Start' : 'Send question'}
+            title="Send question"
           >
             <Send style={{ width: 15, height: 15 }} />
           </button>

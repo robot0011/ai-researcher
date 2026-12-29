@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { LLMError, parseReply } from './llm'
-import { toLetters } from './ontology'
+import { toLetters } from './names'
 
 // What Compare (compare.ts), Gaps (gaps.ts) and the reviews share.
 
@@ -27,6 +27,11 @@ export const holdsQuote = (quote: string, text: string) => {
   const parts = quote.split(/\.{3}|…/).map(toLetters).filter(Boolean)
   return parts.join('').length >= 12 && parts.every((part) => toLetters(text).includes(part))
 }
+
+export const cellText = (text: string) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|').trim()
+
+/** The first row holds the headings. */
+export const toTable = ([head = [], ...rows]: string[][]) => [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n')
 
 /** Runs a few at a time and yields each result as soon as it is there. */
 export async function* inParallel<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>) {

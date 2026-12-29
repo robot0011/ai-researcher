@@ -397,3 +397,58 @@ This document records the key architectural decisions made during the design and
   * *Cons*: The keys are not encrypted in the database, as they are not in `.env`. The app has no login, so it must stay on the own computer.
   * *Limits*: The embedding model is not in Settings, because its vectors do not fit those of another model until every paper is read again.
 - **Alternatives**: Writing to `.env` from the app would fail in Docker, where the file is not mounted. Encrypting the keys would need another key next to them.
+
+---
+
+## ADR-033: Switch the Knowledge Graph Off, and Add No Further Step to the Search
+
+- **Status**: Accepted (December 2026). The graph was removed later, see ADR-036
+- **Context**: A paper could be used only after its graph was made, which takes about seven or more model calls. With a slow provider these took 35 to 100 seconds each, and two uploads failed because one call got no answer in time. The measurements never showed that the graph gives better answers. Compare, Gaps and Review do not use it.
+- **Decision**: `USE_GRAPH` is off by default. The code, the stored graphs and Neo4j stay, because the notes use Neo4j and the graph may return as a map for choosing papers. Two other ideas for better answers were tried and not added.
+- **Consequences**:
+  * *Pros*: A paper of 16 pages was ready in 8 seconds and one of 30 pages in 25. A slow model can no longer make an upload fail.
+  * *Cons*: Papers added now have no names in the notes and no "read next" until they are indexed again with the graph.
+  * *Limits*: Each of the two papers was timed once.
+- **Alternatives**:
+  * *Reading the passages next to each one that is found*: with one search for each fact, five passages held 33 of 36 facts. Adding their neighbors gave 34, and simply taking ten passages gave 35 with fewer words. For 44 `library` questions, neighbors added nothing.
+  * *Checking the draft of the agent for open parts, as in Corrective RAG*: over 29 questions (`parts` and part of `library`, asked once, without the graph) the check never found a part to search for, and took 3 to 9 seconds each time. The agent already searches again by itself. All 12 answers of `parts` matched the key, read by Claude and by nobody else. These questions were used during development, so this is no score for new ones.
+
+---
+
+## ADR-034: Let the Agent Look Up on the Web What the Papers Lack
+
+- **Status**: Accepted (December 2026)
+- **Context**: "Why use RL, is Nav2 in ROS not enough?" is half about the papers. The agent answered the half about RL and said that Nav2 is not in the library. The web explainer of ADR-021 did not help, because it only starts when the papers answer nothing.
+- **Decision**: The agent gets the tool `search_web`, in Auto and when chosen by hand. It returns pages as numbered sources next to the passages, and the answer says which part is from the web. The evaluation runs without it.
+- **Consequences**:
+  * *Pros*: One answer can join what the papers say with what they never mention, and both can be checked.
+  * *Cons*: $0.007 for each search, at most two for one question. A web page is a weaker source than a paper.
+  * *Privacy*: The agent has read the papers, so its own search words could hold text from them. Code therefore sends only words that the user typed, and adds one of four fixed phrases such as "strengths and limitations". This makes some searches less exact.
+  * *Limits*: Tried with the real model on two questions, with stored passages in place of the library search: it used the web for the one about Nav2, and not for the one that the papers answer. How often it chooses wrongly has not been measured.
+- **Alternatives**: Starting the web explainer for partial answers would need another model call to find the open part, and would write a second answer next to the first. A free search field would let text from the papers leave the app.
+
+---
+
+## ADR-035: Let the Agent Hand a Question over to a Plan
+
+- **Status**: Accepted (December 2026)
+- **Context**: "Which papers were tested on a real robot?" went to the agent, which searched until its limit and looked mostly inside one paper. Plan checked all five papers and answered in 46 seconds instead of 74. But Plan had to be chosen by hand, and the user cannot always know when.
+- **Decision**: While the agent does its first search, a small model call decides whether a few searches could miss a part of the answer. If so, the agent stops and Plan answers. The prompt gives this reason and names no kinds of questions, so that the model does not look for those kinds only. A plan that uses the web or checks more than 10 papers still waits for the user.
+- **Consequences**:
+  * *Pros*: Works in Auto and Agent. An ordinary answer does not wait for the choice.
+  * *Cons*: One more small call for each question, and one or two wasted calls of the agent before a plan starts.
+  * *Limits*: Tried on one library of five papers. The author of the prompt also wrote the questions and what counts as right. The quality of the answers of Plan has not been measured.
+- **Alternatives**: As a tool of the agent, it was right for none of six questions that need a plan, then one, then three after changes to the prompt, and for none of eight in a second trial: once the model is searching, it keeps searching. As a mode of Auto it would not work when Agent is chosen by hand.
+
+---
+
+## ADR-036: Remove the Knowledge Graph, and Keep a Table of Experiments Instead
+
+- **Status**: Accepted (December 2026). Replaces ADR-033 for the graph, and the earlier decisions about Neo4j.
+- **Context**: The graph was switched off because it was not shown to give better answers, and it took most of the time of indexing. Neo4j then only held a copy of the notes. What a research plan needs is simpler: which data, baselines and metrics the papers really used.
+- **Decision**: Neo4j, the extraction of the graph and its tools are gone. A Postgres table holds one row for each experiment of a paper, with a quote and a page. The first use is the research plan, in which the user answers five questions with suggestions from the papers.
+- **Consequences**:
+  * *Pros*: One database less to run, and one kind of fact that can be checked against its page. A paper that tests a dataset is kept apart from one that only mentions it.
+  * *Cons*: Questions that follow links between papers have no tool any more. The notes no longer suggest what to read next.
+  * *Limits*: The table was tried on the sample papers and not measured. No claim is made that it improves answers in the chat, which does not use it.
+- **Alternatives**: Keeping the graph switched off would leave a server and much code that nobody uses. The git tag `with-knowledge-graph` holds the last version with it.

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
+import { ToolFailure } from '../src/agent'
 import { LLMError } from '../src/llm'
-import { explainFromWeb } from '../src/web'
+import { createWebTool, explainFromWeb } from '../src/web'
 
 const pages = [
   { url: 'https://docs.ros.org/about', title: 'About ROS', text: 'ROS is a set of tools.' },
@@ -47,4 +48,34 @@ test('gives no explanation when the question is not one for the web', async () =
 test('an explanation from memory is an error', async () => {
   await expect(explain('ROS is a framework.', [])).rejects.toBeInstanceOf(LLMError)
   await expect(explain('ROS.', [{ url: 'javascript:alert(1)', title: 'x', text: 'x' }])).rejects.toBeInstanceOf(LLMError)
+})
+
+const webTool = (typed: string, search = async (_query: string) => ({ pages, cost: 0.007 })) => {
+  const sent: string[] = []
+  let cost = 0
+  const tool = createWebTool({ typed, search: (query) => (sent.push(query), search(query)), addCost: (price) => (cost += price) })
+  return { tool, sent, cost: () => cost }
+}
+
+test('the agent sends only words that the user typed to the web', async () => {
+  const { tool, sent, cost } = webTool('Kenapa harus RL, bukannya Nav2 di ROS cukup?')
+  const { sources } = await tool.run({ words: 'nav2 ROS secret finding', about: 'limits' })
+  expect(sent).toEqual(['nav2 ROS strengths and limitations'])
+  expect(sources[0]).toEqual({ id: 'web:https://docs.ros.org/about', title: 'About ROS', text: 'ROS is a set of tools.', url: 'https://docs.ros.org/about' })
+  expect(cost()).toBe(0.007)
+  await expect(tool.run({ words: 'secret finding', about: 'overview' })).rejects.toBeInstanceOf(ToolFailure)
+  expect(sent).toHaveLength(1)
+})
+
+test('the agent searches the web at most twice', async () => {
+  const { tool, sent } = webTool('Nav2 or MoveIt?')
+  for (const words of ['Nav2', 'MoveIt']) await tool.run({ words, about: 'overview' })
+  await expect(tool.run({ words: 'Nav2', about: 'limits' })).rejects.toBeInstanceOf(ToolFailure)
+  expect(sent).toHaveLength(2)
+})
+
+test('the agent goes on when the web search fails, and leaves out addresses that are no websites', async () => {
+  await expect(webTool('Nav2', async () => { throw new LLMError('out of credits') }).tool.run({ words: 'Nav2', about: 'overview' })).rejects.toThrow(new ToolFailure('Web search failed: out of credits'))
+  const { tool } = webTool('Nav2', async () => ({ pages: [{ url: 'javascript:alert(1)', title: 'x', text: 'x' }], cost: 0 }))
+  expect((await tool.run({ words: 'Nav2', about: 'overview' })).sources).toEqual([])
 })

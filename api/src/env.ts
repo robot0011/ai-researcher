@@ -24,9 +24,6 @@ export const env = {
   databaseUrl: process.env.API_DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5433/ai_researcher',
   qdrantUrl: process.env.API_QDRANT_URL || 'http://127.0.0.1:6333',
   qdrantCollection: process.env.API_QDRANT_COLLECTION || 'passages',
-  neo4jUrl: process.env.API_NEO4J_URL || 'bolt://127.0.0.1:7687',
-  neo4jUser: process.env.API_NEO4J_USER || 'neo4j',
-  neo4jPassword: process.env.API_NEO4J_PASSWORD || 'researcher',
   s3: {
     endpoint: process.env.API_S3_ENDPOINT || 'http://127.0.0.1:9000',
     region: process.env.API_S3_REGION || 'us-east-1',
@@ -41,6 +38,8 @@ export const env = {
   /** Another OpenAI-compatible provider can answer. Embeddings, the reranker and web searches stay with OpenRouter. */
   chatUrl: process.env.CHAT_BASE_URL || openRouterUrl,
   chatModel: (process.env.CHAT_BASE_URL && process.env.CHAT_MODEL) || openRouterModel,
+  /** Searches the web without OpenRouter. Empty: OpenRouter does it. */
+  exaKey: process.env.EXA_API_KEY || '',
   embeddingModel: process.env.EMBEDDING_MODEL || 'qwen/qwen3-embedding-8b',
   embeddingDimension: 768,
   rerankModel: process.env.RERANK_MODEL || 'cohere/rerank-5-fast',

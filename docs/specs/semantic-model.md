@@ -1,6 +1,8 @@
 # Knowledge graph berlapis dengan semantic model
 
-Status: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 berjalan: 50 soal `library` sudah diukur, soal lintas paper dan soal khusus graph sudah ditulis tapi belum dijawab.
+**Riwayat. Knowledge graph dihapus 30 Desember 2026 (ADR-036). Versi terakhirnya ada di tag git `with-knowledge-graph`.**
+
+Status lama: disetujui 24 Desember 2026. Tahap 1 dan 2 selesai. Dua dari empat syarat tahap 1 belum lolos, dan pengguna memutuskan tetap lanjut. Tahap 3 berjalan: 50 soal `library` sudah diukur, soal lintas paper dan soal khusus graph sudah ditulis tapi belum dijawab.
 
 ## Tujuan
 

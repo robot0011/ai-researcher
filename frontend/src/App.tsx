@@ -1,19 +1,20 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, SubgraphData } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, readMemoryGraph, saveAnswer, saveNote, runPlan, runTask } from './api.ts'
+import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, Tool, ToolForm } from './types.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, changeNote, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, saveAnswer, saveNote, startProposal, runPlan, runTask, writeReview } from './api.ts'
 import { arxivId } from './literature.ts'
-import { isTask } from './tasks.ts'
+import { MODES, openTool, plainGap } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
 import { PaperList } from './components/PaperList.tsx'
+import { ExperimentsPanel } from './components/ExperimentsPanel.tsx'
 import { FilesPage } from './components/FilesPage.tsx'
 import { ResearchChat } from './components/ResearchChat.tsx'
-import { GraphCanvas } from './components/GraphCanvas.tsx'
 import { MemoryPanel } from './components/MemoryPanel.tsx'
 import { PanelErrorBoundary } from './components/PanelErrorBoundary.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { SidePanel, SideTab } from './components/SidePanel.tsx'
 import { Splitter } from './components/Splitter.tsx'
+import { ToolsDialog } from './components/ToolsDialog.tsx'
 import { DEFAULTS, LEFT, RIGHT, loadPreferences, savePreferences, showTextSize } from './preferences.ts'
 import {
   BrainCircuit,
@@ -25,16 +26,21 @@ import {
   PanelRightOpen,
   Plus,
   Settings,
+  Wrench,
 } from 'lucide-react'
 
 // pdf.js is large, so it loads when the first source is opened.
 const PdfViewer = lazy(() => import('./components/PdfViewer.tsx'))
+
+const EMPTY_FORM: ToolForm = { tool: 'compare', text: '', paper_uids: [], file_uids: [] }
 
 interface Asked {
   text: string
   mode: ChatMode
   paperUid: string | null
   signal: AbortSignal
+  /** The form of the tool to run. */
+  form?: ToolForm
   /** The user has already said what the question means. */
   clarified?: boolean
   /** Not from memory. */
@@ -55,15 +61,15 @@ export default function App() {
   const [openSource, setOpenSource] = useState<Citation | null>(null)
   const [activeLibraryUid, setActiveLibraryUid] = useState<string>('lib_default')
   const [selectedPaperUid, setSelectedPaperUid] = useState<string | null>(null)
-  const [chatMode, setChatMode] = useState<ChatMode>('auto')
-  const [pickingForAuto, setPickingForAuto] = useState(false)
+  const [chatMode, setChatMode] = useState<(typeof MODES)[number]['id']>('auto')
   const [input, setInput] = useState('')
-  const [taskPapers, setTaskPapers] = useState<string[]>([])
+  const [storedForm, setToolForm] = useState(EMPTY_FORM)
+  /** Who opened the tools, or null while they are closed. */
+  const [toolsOpenedBy, setToolsOpenedBy] = useState<'user' | 'chat' | null>(null)
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([])
   const requestRef = useRef<AbortController | null>(null)
   const openRef = useRef<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [pickedAnswer, setPickedAnswer] = useState<number | null>(null)
   const [chatUid, setChatUid] = useState<string | null>(null)
   const [fileUid, setFileUid] = useState<string | null>(null)
   /** The open file has changes that are not saved. */
@@ -93,7 +99,12 @@ export default function App() {
 
   const indexedPapers = papers.filter((p) => p.status === 'indexed')
   // A picked paper can be deleted, or belong to the library that was open before.
-  const pickedPapers = taskPapers.filter((uid) => indexedPapers.some((p) => p.paper_uid === uid))
+  const toolForm = { ...storedForm, paper_uids: storedForm.paper_uids.filter((uid) => indexedPapers.some((p) => p.paper_uid === uid)) }
+  const showTool = (tool: Tool, form = toolForm) => setToolForm(openTool(form, tool, indexedPapers.map((p) => p.paper_uid)))
+  const openTools = (tool: Tool) => {
+    showTool(tool)
+    setToolsOpenedBy('user')
+  }
 
   const { data: chats = [], error: chatsError, refetch: refetchChats } = useQuery<ChatSummary[]>({
     queryKey: ['chats', activeLibraryUid],
@@ -102,48 +113,47 @@ export default function App() {
 
   const showsMemory = panelOpen && tab === 'memory'
   const showsFiles = panelOpen && tab === 'files'
-  const showsPaper = panelOpen && !showsMemory && !showsFiles
+  const showsPaper = panelOpen && tab === 'pdf'
   const showFiles = () => {
     setTab('files')
     setPanelOpen(true)
   }
-  const { data: memory, error: memoryError, refetch: refetchMemory } = useQuery<Memory>({
+  const { data: memory, error: memoryError } = useQuery<Memory>({
     queryKey: ['memory', activeLibraryUid],
     queryFn: () => readMemory(activeLibraryUid),
     enabled: showsMemory,
   })
-  const { data: memoryGraph, error: memoryGraphError, refetch: refetchMemoryGraph } = useQuery<SubgraphData>({
-    queryKey: ['memory-graph', activeLibraryUid],
-    queryFn: () => readMemoryGraph(activeLibraryUid),
-    enabled: showsMemory,
-  })
   const changeMemory = async (change: Promise<void>) => {
     await change
-    await Promise.all([refetchPapers(), ...(showsMemory ? [refetchMemory(), refetchMemoryGraph()] : [])])
+    // The panel may be closed now, or closing. It must not show the old notes when it opens again.
+    await Promise.all([refetchPapers(), queries.invalidateQueries({ queryKey: ['memory', activeLibraryUid] })])
   }
 
   const chatMutation = useMutation({
-    mutationFn: async ({ text, mode, paperUid, signal, clarified, fresh, approved }: Asked) => {
+    mutationFn: async ({ text, mode, paperUid, signal, form, clarified, fresh, approved }: Asked) => {
       if (approved) return runPlan(approved.uid, approved.steps, signal, setLiveSteps)
       const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
       if (mode === 'literature') return findPapers({ ...shared, paper_uid: null }, signal, setLiveSteps)
-      if (isTask(mode)) return runTask({ ...shared, task: mode, paper_uids: pickedPapers }, signal, setLiveSteps)
+      if (form?.tool === 'review') return writeReview({ library_uid: activeLibraryUid, topic: text, paper_uids: form.paper_uids, file_uids: form.file_uids, chat_uid: chatUid }, signal, setLiveSteps)
+      if (form?.tool === 'proposal') return startProposal({ library_uid: activeLibraryUid, idea: form.text, file_uid: form.file_uids[0] ?? null, chat_uid: chatUid }, signal)
+      if (form) return runTask({ ...shared, task: form.tool, paper_uids: form.paper_uids }, signal, setLiveSteps)
       const body = { ...shared, paper_uid: paperUid }
       if (mode === 'plan') return askPlan(body, !clarified, signal, setLiveSteps)
       return (mode === 'auto' ? askAuto : askAgent)({ ...body, fresh }, signal, setLiveSteps)
     },
     onSettled: () => refetchChats(),
-    onSuccess: (answer, { text, signal, approved }) => {
+    onSuccess: (answer, { text, signal, form, approved }) => {
       if (signal.aborted) return
       if ('paper_uids' in answer) {
-        // Nothing was answered, so the question goes back to where it can be sent again.
+        // Nothing was answered, so the question goes to the form of the tool, where it can be run.
         setMessages((prev) => prev.slice(0, -1))
-        setInput(text)
-        setTaskPapers(answer.paper_uids)
-        setChatMode(answer.task)
-        setPickingForAuto(true)
+        showTool(answer.task, { ...EMPTY_FORM, text: answer.topic ?? text, paper_uids: answer.paper_uids })
+        setToolsOpenedBy('chat')
         return
       }
+      // After an error the form keeps what was filled in.
+      if (form) setToolForm(EMPTY_FORM)
+      if (answer.file_uid) void queries.invalidateQueries({ queryKey: ['files', activeLibraryUid] })
       setChatUid(answer.chat_uid ?? null)
       // The answer takes the place of its plan, as it does in the saved chat.
       setMessages((prev) => approved ? prev.map((m) => (m.plan?.uid === approved.uid ? answer : m)) : [...prev, answer])
@@ -171,15 +181,14 @@ export default function App() {
     cancelRequest()
   }
 
-  const handleModeChange = (mode: ChatMode) => {
-    setChatMode(mode)
-    setPickingForAuto(false)
-  }
-
   const handleSendMessage = (text: string) => {
     ask(text, chatMode, selectedPaperUid)
     setInput('')
-    if (pickingForAuto) handleModeChange('auto')
+  }
+
+  const handleRunTool = (form: ToolForm) => {
+    setToolsOpenedBy(null)
+    ask(form.tool === 'proposal' ? `Research plan: ${plainGap(form.text)}` : form.text, form.tool, null, { form })
   }
 
   // The new paper is not the one the chat was focused on, so the whole library is asked.
@@ -202,6 +211,17 @@ export default function App() {
 
   const handleRunPlan = (plan: Plan, steps: PlanStep[]) => start({ text: '', mode: 'plan', paperUid: null, approved: { uid: plan.uid, steps } })
 
+  const handleProposal = (answer: ChatMessage) => {
+    setMessages((prev) => prev.map((m) => (m.proposal && m.proposal.uid === answer.proposal?.uid ? answer : m)))
+    if (answer.file_uid) {
+      void queries.invalidateQueries({ queryKey: ['files', activeLibraryUid] })
+      if (mayLeaveFile()) {
+        setFileUid(answer.file_uid)
+        showFiles()
+      }
+    }
+  }
+
   const handleCancelPlan = async (plan: Plan) => {
     try {
       await cancelPlan(plan.uid)
@@ -212,9 +232,8 @@ export default function App() {
     }
   }
 
-  const ask = (text: string, mode: ChatMode, paperUid: string | null, options: Pick<Asked, 'clarified' | 'fresh'> = {}) => {
+  const ask = (text: string, mode: ChatMode, paperUid: string | null, options: Pick<Asked, 'clarified' | 'fresh' | 'form'> = {}) => {
     openRef.current = null
-    setPickedAnswer(null)
     setMessages((prev) => [
       ...prev,
       {
@@ -231,7 +250,6 @@ export default function App() {
     openRef.current = null
     setChatUid(null)
     setMessages([])
-    setPickedAnswer(null)
     setOpenSource(null)
     // An open file does not belong to a chat, so it stays.
     if (tab !== 'files') setPanelOpen(false)
@@ -300,6 +318,7 @@ export default function App() {
     setActiveLibraryUid(libraryUid)
     setSelectedPaperUid(null)
     setFileUid(null)
+    setToolForm(EMPTY_FORM)
     handleStartNewSession()
   }
 
@@ -337,8 +356,6 @@ export default function App() {
     await Promise.all([refetchLibraries(), refetchPapers()])
   }
 
-  const shownAnswer = pickedAnswer ?? messages.findLastIndex((m) => m.role === 'assistant')
-
   const paperTitle = (source: Citation) =>
     source.title ?? papers.find((p) => p.paper_uid === source.paper_uid)?.title ?? (source.url ? 'arXiv paper' : 'Removed paper')
 
@@ -372,7 +389,7 @@ export default function App() {
               width: 32,
               height: 32,
               borderRadius: '9px',
-              background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+              background: 'var(--accent-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -397,6 +414,11 @@ export default function App() {
             <span>New Chat</span>
           </button>
 
+          <button type="button" onClick={() => openTools(toolForm.tool)} className="btn-secondary" style={{ padding: '6px 11px', fontSize: '0.78rem' }} title="Compare papers, find gaps, write a literature review or plan your research">
+            <Wrench style={{ width: 14, height: 14 }} />
+            <span>Tools</span>
+          </button>
+
           <button
             type="button"
             onClick={() => (showsFiles ? setPanelOpen(false) : showFiles())}
@@ -406,9 +428,9 @@ export default function App() {
               padding: '6px 11px',
               fontSize: '0.78rem',
               borderColor: showsFiles ? 'var(--border-active)' : undefined,
-              color: showsFiles ? '#c7d2fe' : undefined,
+              color: showsFiles ? 'var(--accent-primary)' : undefined,
             }}
-            title={showsFiles ? 'Hide the files' : 'Your comparisons, gaps and literature reviews'}
+            title={showsFiles ? 'Hide the files' : 'Your comparisons, gaps, reviews and research plans'}
           >
             <Files style={{ width: 14, height: 14 }} />
             <span>Files</span>
@@ -426,18 +448,18 @@ export default function App() {
               padding: '6px 11px',
               fontSize: '0.78rem',
               borderColor: showsMemory ? 'var(--border-active)' : undefined,
-              color: showsMemory ? '#c7d2fe' : undefined,
+              color: showsMemory ? 'var(--accent-primary)' : undefined,
             }}
             title="Your notes and the papers you have read"
           >
             <NotebookPen style={{ width: 14, height: 14 }} />
-            <span>Memory</span>
+            <span>Notes</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
-              if (showsMemory || tab === 'files') setTab(openSource ? 'pdf' : 'graph')
+              setTab('pdf')
               setPanelOpen(!showsPaper)
             }}
             className={`btn-secondary ${showsPaper ? 'active' : ''}`}
@@ -445,12 +467,12 @@ export default function App() {
               padding: '6px 11px',
               fontSize: '0.78rem',
               borderColor: showsPaper ? 'var(--border-active)' : undefined,
-              color: showsPaper ? '#c7d2fe' : undefined,
+              color: showsPaper ? 'var(--accent-primary)' : undefined,
             }}
-            title={showsPaper ? 'Hide the paper and graph' : 'Show the paper and graph'}
+            title={showsPaper ? 'Hide the paper' : 'Show the paper'}
           >
             {showsPaper ? <PanelRightClose style={{ width: 14, height: 14 }} /> : <PanelRightOpen style={{ width: 14, height: 14 }} />}
-            <span>Paper & graph</span>
+            <span>Paper</span>
           </button>
 
           <button
@@ -472,6 +494,19 @@ export default function App() {
         </div>
       </header>
 
+      {toolsOpenedBy && (
+        <ToolsDialog
+          form={toolForm}
+          onChange={setToolForm}
+          onPickTool={showTool}
+          papers={indexedPapers}
+          libraryUid={activeLibraryUid}
+          fromChat={toolsOpenedBy === 'chat'}
+          busy={chatMutation.isPending}
+          onRun={handleRunTool}
+          onClose={() => setToolsOpenedBy(null)}
+        />
+      )}
       {showsSettings && <SettingsDialog preferences={preferences} onPreferences={setPreferences} onClose={() => setShowsSettings(false)} />}
 
       <main style={{ flex: 1, padding: '14px', overflow: 'hidden' }}>
@@ -526,16 +561,14 @@ export default function App() {
               activeLibraryName={activeLibraryName}
               selectedPaper={selectedPaper}
               indexedPapers={indexedPapers}
-              pickedPapers={pickedPapers}
-              onPickPapers={setTaskPapers}
               onClearPaperFilter={() => setSelectedPaperUid(null)}
               input={input}
               onInputChange={setInput}
               onSendMessage={handleSendMessage}
               runningMode={chatMutation.isPending ? chatMutation.variables.mode : null}
               mode={chatMode}
-              pickingForAuto={pickingForAuto}
-              onModeChange={handleModeChange}
+              onModeChange={setChatMode}
+              onOpenTool={openTools}
               liveSteps={liveSteps}
               onStop={handleStop}
               papers={papers}
@@ -548,14 +581,9 @@ export default function App() {
               onSaveFile={handleSaveFile}
               onOpenFile={(uid) => { if (mayLeaveFile()) { setFileUid(uid); showFiles() } }}
               onRunPlan={handleRunPlan}
+              onProposal={handleProposal}
               onCancelPlan={handleCancelPlan}
               onClarify={(question, meaning) => ask(`${question} (${meaning})`, 'plan', selectedPaperUid, { clarified: true })}
-              graphShownFor={panelOpen && tab === 'graph' ? shownAnswer : null}
-              onShowGraph={(index) => {
-                setPickedAnswer(index)
-                setTab('graph')
-                setPanelOpen(true)
-              }}
               paperTitle={paperTitle}
               openSource={panelOpen && tab === 'pdf' ? openSource : null}
               onOpenSource={openInPanel}
@@ -580,7 +608,6 @@ export default function App() {
                 <FilesPage
                   key={activeLibraryUid}
                   libraryUid={activeLibraryUid}
-                  indexedPapers={indexedPapers}
                   openUid={fileUid}
                   onOpen={setFileUid}
                   onUnsaved={(has) => { unsaved.current = has }}
@@ -599,20 +626,17 @@ export default function App() {
                   <FileText style={{ width: 28, height: 28, opacity: 0.4 }} />
                   <p>Click a source number in an answer to see the passage it comes from, or the open book next to a paper to read it.</p>
                 </div>
-              ) : tab === 'memory' ? (
+              ) : tab === 'experiments' ? (
+                <ExperimentsPanel libraryUid={activeLibraryUid} onOpenSource={openInPanel} />
+              ) : (
                 <MemoryPanel
                   memory={memory}
-                  graph={memoryGraph}
-                  error={memoryError?.message ?? memoryGraphError?.message ?? null}
+                  error={memoryError?.message ?? null}
                   papers={papers}
+                  onSaveNote={(text) => changeMemory(saveNote(activeLibraryUid, { text, question: null, paper_uids: [] }))}
+                  onChangeNote={(uid, text) => changeMemory(changeNote(uid, text))}
                   onDeleteNote={(uid) => changeMemory(deleteNote(uid))}
                   onMarkRead={(uid, read) => changeMemory(markRead(uid, read))}
-                />
-              ) : (
-                <GraphCanvas
-                  key={messages[shownAnswer]?.created_at}
-                  data={messages[shownAnswer]?.subgraph}
-                  question={messages[shownAnswer - 1]?.content ?? null}
                 />
               )}
             </SidePanel>

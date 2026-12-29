@@ -7,7 +7,6 @@ import { type Chunk, factsOf, holds } from './score'
 
 const { DEFAULT_LIBRARY, closeDatabase, prepareDatabase } = await import('../api/src/db')
 const { env } = await import('../api/src/env')
-const { closeGraph } = await import('../api/src/graph')
 const { generate } = await import('../api/src/llm')
 const { findPassages, listPapers } = await import('../api/src/search')
 const { mergeParts, splitQuestion } = await import('../api/src/split-question')
@@ -18,7 +17,7 @@ const LIMITS = [5, 10, 15]
 const AT_ONCE = 3
 
 await Promise.all([prepareDatabase(), prepareVectors()])
-const arxivId = await indexSamplePapers({ graph: false })
+const arxivId = await indexSamplePapers()
 
 let spent = 0
 const realFetch = globalThis.fetch
@@ -68,4 +67,4 @@ for (const [name, some] of [['one fact', rows.filter((r) => r.facts === 1)], ['s
   console.table(LIMITS.map((k, i) => ({ passages: k, 'one search': total((r) => r.one, i), 'split': total((r) => r.split, i), 'split and the question': total((r) => r.both, i) })))
 }
 console.log(`$${spent.toFixed(4)} paid`)
-await Promise.all([closeDatabase(), closeGraph()])
+await closeDatabase()

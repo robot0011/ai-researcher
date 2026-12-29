@@ -5,7 +5,7 @@ import { ArxivError } from '../src/arxiv'
 import { type LiteratureOptions, findLiterature } from '../src/literature'
 import { LLMError } from '../src/llm'
 
-const paper = (id: string, title = `Title ${id}`) => ({ id, title, url: `https://arxiv.org/abs/${id}`, summary: `Abstract ${id}`, year: '2020' })
+const paper = (id: string, title = `Title ${id}`) => ({ id, title, url: `https://arxiv.org/abs/${id}`, authors: [], summary: `Abstract ${id}`, year: '2020' })
 const look = (query: string) => new AIMessage({ content: '', tool_calls: [{ id: crypto.randomUUID(), name: 'search_arxiv', args: { query } }] })
 
 function script(...replies: AIMessage[]) {
@@ -42,10 +42,10 @@ test('a remark about a paper is not a suggestion', async () => {
   expect((await run({ callModel })).picks).toEqual([['arxiv:2', 'Explains the basics.']])
 })
 
-test('suggests at most five papers', async () => {
-  const papers = Array.from({ length: 8 }, (_, i) => paper(String(i)))
+test('suggests at most fifteen papers', async () => {
+  const papers = Array.from({ length: 18 }, (_, i) => paper(String(i)))
   const { callModel } = script(look('x y'), new AIMessage(papers.map((_, i) => `[${i + 1}] Good.`).join('\n')))
-  expect((await run({ callModel, search: async () => papers })).picks).toHaveLength(5)
+  expect((await run({ callModel, search: async () => papers })).picks).toHaveLength(15)
 })
 
 test('searches at most three times, and never twice at the same moment', async () => {

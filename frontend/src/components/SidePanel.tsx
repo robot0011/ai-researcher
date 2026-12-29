@@ -1,13 +1,13 @@
 import React from 'react'
 import { X } from 'lucide-react'
 
-export type SideTab = 'files' | 'pdf' | 'graph' | 'memory'
+export type SideTab = 'files' | 'pdf' | 'experiments' | 'memory'
 
 const TABS: { id: SideTab; label: string }[] = [
   { id: 'files', label: 'Files' },
   { id: 'pdf', label: 'Paper' },
-  { id: 'graph', label: 'Graph' },
-  { id: 'memory', label: 'Memory' },
+  { id: 'experiments', label: 'Experiments' },
+  { id: 'memory', label: 'Notes' },
 ]
 
 interface SidePanelProps {
@@ -20,7 +20,7 @@ interface SidePanelProps {
 export const SidePanel: React.FC<SidePanelProps> = ({ tab, onTabChange, onClose, children }) => (
   <div className="panel" style={{ height: '100%' }}>
     <div className="panel-header" style={{ padding: '10px 16px' }}>
-      <div role="group" aria-label="Side panel" style={{ display: 'flex', gap: '6px' }}>
+      <div role="group" aria-label="Side panel" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
         {TABS.map(({ id, label }) => (
           <button
             key={id}

@@ -1,10 +1,12 @@
-import React, { Fragment, useEffect, useState } from 'react'
-import { Pencil, Sparkles } from 'lucide-react'
-import { changeFile } from '../api.ts'
+import React, { Fragment, useEffect, useRef, useState } from 'react'
+import { Download, Pencil, Sparkles } from 'lucide-react'
+import { changeFile, readBibtex } from '../api.ts'
 import { FILE_KINDS } from '../tasks.ts'
+import { download, fileName, plainHtml, wordPage } from '../to-word.ts'
 import { Citation, ProjectFile } from '../types.ts'
 import { CitationContext } from './CitationMark.tsx'
 import { AiEdit } from './AiEdit.tsx'
+import { FileEditor, type ShownBlock, copyShown } from './FileEditor.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { ReviewEvidence } from './ReviewEvidence.tsx'
 
@@ -22,6 +24,9 @@ const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dat
 /** Shows one file, and lets the user change it. */
 export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, paperTitle, onOpenSource }) => {
   const [draft, setDraft] = useState<{ title: string; content: string } | null>(null)
+  /** What the page showed when the user started to type in it, or null to edit the Markdown. */
+  const [shownBlocks, setShownBlocks] = useState<ShownBlock[] | null>(null)
+  const blocksRef = useRef<HTMLDivElement | null>(null)
   /** The blocks that the AI should change. */
   const [picked, setPicked] = useState<{ from: number; to: number } | null>(null)
   const [isAsking, setIsAsking] = useState(false)
@@ -55,6 +60,27 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
     }
   }
 
+  const edit = (asMarkdown: boolean) => {
+    setPicked(null)
+    setShownBlocks(asMarkdown ? null : copyShown(file.blocks, blocksRef.current?.querySelectorAll<HTMLElement>('.file-block > .md-body') ?? []))
+    setDraft({ title: file.title, content: file.content })
+  }
+
+  const saveWord = () => download(fileName(file.title, 'doc'), 'application/msword',
+    wordPage(file.title, plainHtml(blocksRef.current?.querySelectorAll<HTMLElement>('.file-block > .md-body') ?? []), file.content, file.citations, paperTitle))
+
+  const saveBibtex = async () => {
+    setProblem(null)
+    setIsBusy(true)
+    try {
+      download(fileName(file.title, 'bib'), 'text/plain', await readBibtex(file.file_uid))
+    } catch (error) {
+      setProblem(messageOf(error))
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
   const cancel = () => {
     if (hasChanges && !window.confirm('Throw away your changes to this file?')) return
     setProblem(null)
@@ -66,13 +92,19 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
       <form onSubmit={save} className="review-column file-editor">
         <label htmlFor="file-title">Title</label>
         <input id="file-title" className="input-field" maxLength={300} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-        <label htmlFor="file-content">Text</label>
-        <textarea id="file-content" className="input-field" maxLength={200_000} value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} />
-        <p className="review-quiet">The text is Markdown. Keep a number such as [2] behind a sentence to keep the link to its page.</p>
+        {shownBlocks ? (
+          <FileEditor blocks={shownBlocks} onChange={(content) => setDraft((d) => d && { ...d, content })} />
+        ) : (
+          <>
+            <label htmlFor="file-content">Text</label>
+            <textarea id="file-content" className="input-field" maxLength={200_000} value={draft.content} onChange={(e) => setDraft({ ...draft, content: e.target.value })} />
+          </>
+        )}
         {problem && <p role="alert" className="review-problem">{problem}</p>}
-        <div className="plan-actions">
+        <div className="plan-actions file-save">
           <button type="submit" className="btn-primary" disabled={isBusy || !hasChanges || !draft.title.trim() || !draft.content.trim()}>Save</button>
           <button type="button" className="btn-ghost" onClick={cancel} disabled={isBusy}>Cancel</button>
+          <span className="review-quiet">Keep the number behind a sentence: it leads to the page.</span>
         </div>
       </form>
     )
@@ -83,6 +115,7 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
   const isPicked = (i: number) => shown !== null && i >= shown.from && i <= shown.to
   const pick = (i: number) => setPicked(picked ? { from: Math.min(picked.from, i), to: Math.max(picked.to, i) } : { from: i, to: i })
 
+  const isProposal = file.kind === 'proposal'
   const byHand = file.blocks.filter((b) => b.by_hand).length
 
   return (
@@ -94,21 +127,27 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
             {FILE_KINDS[file.kind]} · saved {dayOf(file.created_at)}{file.version > 1 && ` · changed ${dayOf(file.updated_at)}`}
           </p>
           <div className="plan-actions" style={{ marginTop: '10px' }}>
-            <button type="button" className="btn-secondary" disabled={isAsking} onClick={() => { setPicked(null); setDraft({ title: file.title, content: file.content }) }}>
+            <button type="button" className="btn-secondary" disabled={isAsking} onClick={() => edit(false)}>
               <Pencil style={{ width: 13, height: 13 }} /> Edit
+            </button>
+            <button type="button" className="btn-ghost" disabled={isAsking} onClick={() => edit(true)} title="For new table rows and formulas">Edit as Markdown</button>
+            <button type="button" className="btn-ghost" onClick={saveWord}><Download style={{ width: 13, height: 13 }} /> Word</button>
+            <button type="button" className="btn-ghost" disabled={isBusy} onClick={saveBibtex} title="Sends the titles of the cited papers to arXiv, to find their authors and year">
+              <Download style={{ width: 13, height: 13 }} /> {isBusy ? 'Asking arXiv…' : 'BibTeX'}
             </button>
             <span className="review-quiet">To let the AI change a part, point at it and choose "Edit with AI".</span>
           </div>
+          {problem && <p role="alert" className="review-problem">{problem}</p>}
         </header>
 
-        {byHand > 0 && <p className="review-quiet">{byHand === 1 ? 'One part was' : `${byHand} parts were`} edited by hand. The app has not checked {byHand === 1 ? 'it' : 'them'} against the papers.</p>}
+        {byHand > 0 && <p className="review-quiet">{byHand === 1 ? 'One part was' : `${byHand} parts were`} {isProposal ? 'written by you' : 'edited by hand'}. The app has not checked {byHand === 1 ? 'it' : 'them'} against the papers.</p>}
 
-        <div className="file-blocks">
+        <div className="file-blocks" ref={blocksRef}>
           {file.blocks.map((block, i) => (
             // Two blocks can hold the same text, and a block has no id.
             <Fragment key={`${i}-${block.text}`}>
               <div className={`file-block ${block.by_hand ? 'by-hand' : ''} ${isPicked(i) ? 'picked' : ''}`}>
-                {block.by_hand && <span className="file-mark">Edited by hand</span>}
+                {block.by_hand && <span className="file-mark">{isProposal ? 'Your words' : 'Edited by hand'}</span>}
                 <MarkdownText content={block.text} />
                 {!file.suggestion && !isPicked(i) && !isAsking && (
                   <button type="button" className="btn-secondary file-pick" onClick={() => pick(i)}>

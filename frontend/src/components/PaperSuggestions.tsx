@@ -48,7 +48,7 @@ export const PaperSuggestions: React.FC<PaperSuggestionsProps> = ({ suggestions,
                   {s.title} <ExternalLink style={{ width: 12, height: 12, verticalAlign: '-1px' }} />
                 </a>
                 <p>{s.reason}</p>
-                {error && <p role="alert" style={{ color: '#fda4af' }}>{error}</p>}
+                {error && <p role="alert" style={{ color: 'var(--accent-rose)' }}>{error}</p>}
               </div>
               {copy?.status === 'indexed' ? (
                 <span className="pill pill-emerald"><Check style={{ width: 11, height: 11 }} /> In project</span>

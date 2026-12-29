@@ -1,5 +1,7 @@
 # Pindah ke full TypeScript
 
+Neo4j yang disebut di sini sudah dihapus 30 Desember 2026 (ADR-036).
+
 Status: disetujui. Tahap 1 sampai 5 selesai. Tahap 6, nilai jawaban, sedang berjalan.
 
 ## Tujuan

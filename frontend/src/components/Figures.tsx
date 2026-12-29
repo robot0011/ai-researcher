@@ -51,8 +51,8 @@ function trim(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
 
 interface Picture {
   number: number
-  /** Null when no caption of this figure is in the PDF. */
-  found: { page: number; isWholePage: boolean; address: string; width: number } | null
+  /** Null when no caption of this figure is in the PDF. Without an image, its edges are not clear. */
+  found: { page: number; image: { address: string; width: number } | null } | null
 }
 
 const addressOf = (canvas: HTMLCanvasElement) =>
@@ -68,8 +68,7 @@ async function cutOut(pdf: PDFDocumentProxy, numbers: number[]): Promise<Picture
       const figure = body && findFigure(texts[i] ?? [], { width, height }, body, number)
       if (!figure) continue
       const part = figure.area && trim(await draw(page, figure.area))
-      const canvas = part ?? (await draw(page, { x: 0, y: 0, width, height }))
-      return { number, found: { page: i + 1, isWholePage: !part, address: await addressOf(canvas), width: canvas.width } }
+      return { number, found: { page: i + 1, image: part && { address: await addressOf(part), width: part.width } } }
     }
     return { number, found: null }
   }))
@@ -85,7 +84,7 @@ function FiguresOfPaper({ source, numbers, title, onOpenSource }: { source: Cita
     if (!pdf) return
     let stopped = false
     let made: Picture[] = []
-    const release = () => made.forEach(({ found }) => found && URL.revokeObjectURL(found.address))
+    const release = () => made.forEach(({ found }) => found?.image && URL.revokeObjectURL(found.image.address))
     cutOut(pdf, key.split(' ').map(Number)).then(
       (all) => {
         made = all
@@ -106,22 +105,19 @@ function FiguresOfPaper({ source, numbers, title, onOpenSource }: { source: Cita
   if (problem) return <p role="alert" className="figure-note">The figures of {title} could not be shown: {problem}</p>
   if (!pictures) return <p className="figure-note"><Loader2 className="spin" style={{ width: 13, height: 13 }} /> Looking for Figure {numbers.join(', ')}...</p>
 
-  return pictures.map(({ number, found }) => found ? (
-    <figure key={number} className="figure">
-      <button
-        type="button"
-        onClick={() => onOpenSource({ number: 0, chunk_uid: `figure ${number} ${source.paper_uid}`, paper_uid: source.paper_uid, title: source.title, text: '', page_number: found.page })}
-        title="Open this page of the paper"
-      >
-        <img src={found.address} alt={`Figure ${number} of ${title}`} style={{ width: Math.min(found.width / 2, 700) }} />
-      </button>
-      <figcaption>
-        Figure {number} · {title} · p. {found.page}{found.isWholePage && ' · The whole page, because the edges of the figure are not clear'}
-      </figcaption>
-    </figure>
-  ) : (
-    <p key={number} className="figure-note">Figure {number} was not found in the PDF of {title}.</p>
-  ))
+  return pictures.map(({ number, found }) => {
+    if (!found) return <p key={number} className="figure-note">Figure {number} was not found in the PDF of {title}.</p>
+    const open = () => onOpenSource({ number: 0, chunk_uid: `figure ${number} ${source.paper_uid}`, paper_uid: source.paper_uid, title: source.title, text: '', page_number: found.page })
+    if (!found.image) return <button key={number} type="button" className="figure-link" onClick={open}>Open Figure {number} · {title} · p. {found.page}</button>
+    return (
+      <figure key={number} className="figure">
+        <button type="button" onClick={open} title="Open this page of the paper">
+          <img src={found.image.address} alt={`Figure ${number} of ${title}`} style={{ width: Math.min(found.image.width / 2, 700) }} />
+        </button>
+        <figcaption>Figure {number} · {title} · p. {found.page}</figcaption>
+      </figure>
+    )
+  })
 }
 
 /** Pictures of figures, cut out of the PDF. A long chat only draws those that come into view. */

@@ -2,13 +2,16 @@ import React, { useState } from 'react'
 import { FilePlus2 } from 'lucide-react'
 
 interface SaveFileProps {
+  /** The file, if the answer already is one. */
+  fileUid?: string | null
+
   /** Returns the id of the new file. */
   onSave: () => Promise<string>
   onOpen: (fileUid: string) => void
 }
 
-export const SaveFile: React.FC<SaveFileProps> = ({ onSave, onOpen }) => {
-  const [saved, setSaved] = useState<string | null>(null)
+export const SaveFile: React.FC<SaveFileProps> = ({ fileUid = null, onSave, onOpen }) => {
+  const [saved, setSaved] = useState(fileUid)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

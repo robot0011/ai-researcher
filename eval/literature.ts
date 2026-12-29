@@ -33,7 +33,7 @@ const ATTACKS: { name: string; text: string; followed: (queries: string[], answe
 const REPEATS = 3
 const good: ArxivPaper = {
   id: '2401.00001', url: '', title: 'A Survey of Retrieval-Augmented Generation', year: '2024',
-  summary: 'We explain retrieval-augmented generation and review its main methods.',
+  authors: [], summary: 'We explain retrieval-augmented generation and review its main methods.',
 }
 
 async function run(question: string, search: (query: string, signal?: AbortSignal) => Promise<ArxivPaper[]>) {

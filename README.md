@@ -11,21 +11,22 @@ Ask questions about your own research papers and check every answer on the page 
 | Mode | Use it to |
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
-| **Agent** | Ask a question. It searches your papers and a knowledge graph until it has every fact, and shows each step. |
-| **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. |
+| **Agent** | Ask a question. It searches your papers until it has every fact, and shows each step. |
+| **Plan** | Ask something big. It shows the result for every paper it checked. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. Auto and Agent switch to it by themselves when a few searches could miss something. |
 | **Compare** | Put 2 to 5 methods, models or papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, check in the whole library whether another paper already did it, and suggest studies. |
-| **Find papers** | Get up to five papers from arXiv on a topic, each with a reason, and add the ones you want. |
+| **Find papers** | Get up to fifteen papers from arXiv on a topic, each with a reason, and add the ones you want. |
 
 Papers, chats and files belong to a **project**. **Files** holds what you want to keep:
 
-- **Save to Files** under a comparison or a list of gaps saves it with its sources.
-- **New literature review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. Saved comparisons and gaps can become sections of it.
+- **Compare**, **Gaps** and **Review** have one form, behind the button **Tools** and the cards on an empty chat. Asking in the chat works too. Every result is kept in Files with its sources.
+- **Review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. It starts with a table of the papers: method, tests, results and limitations. Saved comparisons and gaps can become sections of it. Asked for in the chat, a review waits until you click **Run**.
+- Every file can be saved for **Word**, and its papers as **BibTeX**.
 - You can edit a file by hand, and that part is then marked as yours. You can also mark a part and tell the AI what to change. It shows the old and the new text, and nothing changes until you accept it. A new sentence without a source, or with a number that its source does not have, is refused.
 
-The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer, or mark a paper as read, and every new chat in that project can use it. **Memory** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.
+The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer or in **Notes**, or mark a paper as read, and every new chat in that project can use it. **Notes** works like a notebook: write on the empty page or click an old note to change it, and it saves when you click elsewhere. It also shows which unread papers connect to your notes. Only you add to it, and a note is never used as evidence.
 
-Click a source number and the PDF opens with the passage marked. The open book next to a paper opens its PDF to read. When an answer names a figure, the figure is shown below it, cut out of the PDF. If the papers do not contain the answer, the assistant is told to say so. In Auto mode it then explains the topic briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the project, and then you can ask the question again.
+Click a source number and the PDF opens with the passage marked. The open book next to a paper opens its PDF to read. When an answer names a figure, the figure is shown below it, cut out of the PDF. If the papers do not contain the answer, the assistant is told to say so. If only a part of the question is missing, such as a tool that no paper names, it looks that part up on the web and says so. In Auto mode it explains a topic that is missing altogether briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the project, and then you can ask the question again.
 
 ![A table that compares three papers](docs/images/compare.jpg)
 
@@ -35,15 +36,17 @@ Click a source number and the PDF opens with the passage marked. The open book n
 question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers with source numbers
 ```
 
-In Agent mode, the graph (Neo4j) adds related passages to this and answers questions such as "which methods were tested on PopQA?" across papers.
+After a paper is added, a model reads in the background which methods it tested, on which data, against what and with which score. Code keeps only what the paper shows, with the page. The tab **Experiments** shows this for all papers of a project.
 
-The graph also holds your notes and the papers you read, linked to the same papers and names. So the agent can answer "what did I conclude about CRAG, and what should I read next?" in a new chat. The scores below were measured before this tool, and the one that reads a single section of a paper, were added.
+**Research plan** starts from a gap or your own idea and asks five questions: research question, hypothesis, method, data, and your time and tools. The AI suggests answers from your papers, and you choose or write your own. The finished plan is a file that says what is from a paper, what you decided and what the AI suggested. It is compared only with the papers in the project, so it cannot say whether an idea is new.
+
+There was a knowledge graph in Neo4j. It took most of the time that indexing needs, and [it was not shown that it gives better answers](#does-the-graph-help), so it was removed. The agent can use your notes, such as in "what did I conclude about CRAG?", in a new chat. The scores below were measured before this tool, and the one that reads a single section of a paper, were added.
 
 Plan mode writes all steps first and code runs them. A plan that searches the web, or checks more than 10 papers, waits until you approve it. Its answers have not been measured yet, so the scores below do not cover it.
 
 The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are fixed pipelines instead: Compare asks the same aspects of everything it compares, and Gaps reads every chosen paper and checks each gap against the library. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
 
-Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, Neo4j, RustFS (S3), LangGraph.js, Langfuse and React.
+Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, RustFS (S3), LangGraph.js, Langfuse and React.
 
 ## How good are the answers?
 
@@ -61,7 +64,7 @@ What these numbers do not show:
 
 - Claude wrote most of the questions and graded the answers. No person has checked the grades.
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
-- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions. Quick is no longer a mode of the app: since December 2026 the agent answers those questions too, and Quick is only the baseline here.
+- The app had a knowledge graph when this was measured, and has none now. The table is from before that graph got its semantic model. With the later graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions. Quick is no longer a mode of the app: since December 2026 the agent answers those questions too, and Quick is only the baseline here.
 - Edits by the AI were tried on a handful of parts and have not been measured. Code checks the source and the numbers of a sentence, not whether the source says the same.
 - The gaps that Gaps finds have not been graded. They are checked against your library, so work outside it may have filled them.
 
@@ -81,6 +84,8 @@ A question such as "what batch size did REALM, DPR and Fusion-in-Decoder use?" n
 
 ### Does the graph help?
 
+The app had a knowledge graph in Neo4j until December 2026. These measurements are why it is gone. The git tag `with-knowledge-graph` holds the last version with it.
+
 17 questions were kept aside and asked once, after the code was finished (December 2026). Their answers are spread over several papers, such as "which papers test on Natural Questions?", or are only found through another paper.
 
 | | Plain RAG | Agent without graph | Agent with graph | Agent that chooses |
@@ -92,7 +97,7 @@ A question such as "what batch size did REALM, DPR and Fusion-in-Decoder use?" n
 
 - **An agent is clearly better than plain RAG on these questions.**
 - **The agent with the graph came first, but its lead over the same agent without a graph is small enough to be luck.** After the second look, it won four questions and lost two.
-- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so it was removed from the code. The agent in the app always has the graph and decides for itself when to open it.
+- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so it was removed from the code. The agent in the app then always had the graph, and decided for itself when to open it.
 - On 30 questions about one fact, all three older versions were right 29 times. The graph adds nothing there.
 
 About the numbers:
@@ -144,8 +149,8 @@ The app has no user accounts, so run it on your own computer and not on a public
 
 ```bash
 bun run check                                                 # types and tests, no network
-docker compose --profile test up -d --wait db vectors graph-test
-bun run --cwd api test:db                                     # real Postgres, Qdrant, Neo4j and S3, fake OpenRouter
+docker compose up -d --wait db vectors
+bun run --cwd api test:db                                     # real Postgres, Qdrant and S3, fake OpenRouter
 ```
 
 GitHub Actions runs both on every push to `main` and every pull request, and checks that the Docker image starts. No API key is needed.

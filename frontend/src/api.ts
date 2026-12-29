@@ -1,4 +1,4 @@
-import { AgentStep, ChatMessage, ChatSummary, FileSummary, Memory, ModelSettings, NeedsPapers, NewNote, PaperTask, PlanStep, ProjectFile, Provider, SavedChat, SubgraphData } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, Experiments, FileSummary, Memory, ModelSettings, NeedsPapers, NewNote, PaperTask, PlanStep, ProjectFile, ProposalPart, Provider, SavedChat } from './types.ts'
 
 export interface ChatRequest {
   message: string
@@ -20,7 +20,7 @@ export interface TaskRequest {
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'task' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'task' | 'file_uid' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
   | NeedsPapers
   | { type: 'file'; file: ProjectFile }
   | { type: 'error'; detail: string }
@@ -63,11 +63,33 @@ export const deleteChat = async (chatUid: string): Promise<void> => {
 export const readMemory = async (libraryUid: string): Promise<Memory> =>
   (await request(`/api/memory?library_uid=${encodeURIComponent(libraryUid)}`)).json()
 
-export const readMemoryGraph = async (libraryUid: string): Promise<SubgraphData> =>
-  (await request(`/api/memory/graph?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+export const readExperiments = async (libraryUid: string): Promise<Experiments> =>
+  (await request(`/api/experiments?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+
+export const retryExperiments = async (libraryUid: string): Promise<void> => {
+  await post('/api/experiments/retry', { library_uid: libraryUid })
+}
+
+export const startProposal = async (body: { library_uid: string; idea: string; file_uid: string | null; chat_uid: string | null }, signal: AbortSignal): Promise<ChatMessage> =>
+  (await post('/api/proposals', body, signal)).json()
+
+const proposalPath = (uid: string) => `/api/proposals/${encodeURIComponent(uid)}`
+
+export const suggestPart = async (uid: string, part: ProposalPart): Promise<ChatMessage> => (await post(`${proposalPath(uid)}/suggest`, { part })).json()
+
+export const answerPart = async (uid: string, part: ProposalPart, answer: { text: string | null; suggestion?: number }): Promise<ChatMessage> =>
+  (await request(`${proposalPath(uid)}/answers/${part}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answer) })).json()
+
+export const writeProposal = async (uid: string): Promise<ChatMessage> => (await post(`${proposalPath(uid)}/write`, {})).json()
 
 export const saveNote = async (libraryUid: string, note: NewNote): Promise<void> => {
   await post('/api/memory/notes', { library_uid: libraryUid, ...note })
+}
+
+export const changeNote = async (noteUid: string, text: string): Promise<void> => {
+  await request(`/api/memory/notes/${encodeURIComponent(noteUid)}`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }),
+  })
 }
 
 export const deleteNote = async (noteUid: string): Promise<void> => {
@@ -118,6 +140,10 @@ export const listFiles = async (libraryUid: string): Promise<FileSummary[]> =>
 export const readFile = async (fileUid: string): Promise<ProjectFile> =>
   (await request(`/api/files/${encodeURIComponent(fileUid)}`)).json()
 
+/** The API asks arXiv for the authors, so this can take some seconds. */
+export const readBibtex = async (fileUid: string): Promise<string> =>
+  (await (await request(`/api/files/${encodeURIComponent(fileUid)}/bibtex`)).json()).bibtex
+
 /** The API reads the answer from the saved chat, so only its place is sent. */
 export const saveAnswer = async (chatUid: string, createdAt: string): Promise<ProjectFile> =>
   (await post('/api/files', { chat_uid: chatUid, created_at: createdAt })).json()
@@ -133,8 +159,8 @@ export const deleteFile = async (fileUid: string): Promise<void> => {
 
 const readFileEvent = (res: Response, onSteps: OnSteps) => readUntil(res, onSteps, (event) => event.type === 'file' ? event.file : null)
 
-export const writeReview = async (body: { library_uid: string; topic: string; paper_uids: string[]; file_uids: string[] }, signal: AbortSignal, onSteps: OnSteps) =>
-  readFileEvent(await post('/api/files/review', body, signal), onSteps)
+export const writeReview = async (body: { library_uid: string; topic: string; paper_uids: string[]; file_uids: string[]; chat_uid: string | null }, signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/files/review', body, signal), onSteps)
 
 /** Asks the AI to change some blocks. The file comes back with a suggestion, and its text is still the same. */
 export const suggestChange = async (file: ProjectFile, change: { from: number; to: number; instruction: string }, signal: AbortSignal, onSteps: OnSteps) =>

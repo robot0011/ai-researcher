@@ -18,7 +18,6 @@ const { generate } = await import('../api/src/llm')
 const { findPassages } = await import('../api/src/search')
 const { DEFAULT_LIBRARY, closeDatabase, db, prepareDatabase } = await import('../api/src/db')
 const { env } = await import('../api/src/env')
-const { closeGraph, prepareGraph } = await import('../api/src/graph')
 const { prepareVectors } = await import('../api/src/vectors')
 const { chunks, papers } = await import('../api/src/schema')
 
@@ -26,11 +25,12 @@ const AT_ONCE = Number(process.env.AT_ONCE ?? 12) // OpenRouter holds back money
 // The model answers differently each time, so one answer cannot show a small difference. The library set accepts that to save money.
 const REPEATS = Number(process.env.REPEATS ?? (questionSet === 'library' ? 1 : 3))
 const MAX_COST = Number(process.env.MAX_COST ?? 0.15)
+type AskedMode = Exclude<Mode, 'agent without graph'>
 const only = process.env.ONLY?.split(',')
 const questions = (await loadQuestions()).filter((q) => !only || only.includes(q.id))
-// Quick is plain RAG. The agent without the graph shows what the graph itself adds.
+// Quick is plain RAG.
 // With 20 passages it reads as much as an agent does, so it cannot lose only because it saw less.
-const ALL_MODES: Mode[] = ['quick', 'quick that splits', 'quick with 10 passages', 'quick with 20 passages', 'agent', 'agent without graph']
+const ALL_MODES: AskedMode[] = ['quick', 'quick that splits', 'quick with 10 passages', 'quick with 20 passages', 'agent']
 const chosen = process.argv.slice(2)
 const unknown = chosen.filter((name) => !ALL_MODES.some((mode) => mode === name))
 if (unknown.length > 0) throw new Error(`Unknown mode: ${unknown.join(', ')}. Choose from: ${ALL_MODES.join(', ')}`)
@@ -54,8 +54,8 @@ globalThis.fetch = Object.assign(
   { preconnect: realFetch.preconnect },
 )
 
-await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
-const arxivId = await indexSamplePapers({ graph: true })
+await Promise.all([prepareDatabase(), prepareVectors()])
+const arxivId = await indexSamplePapers()
 const paperIds = new Map((await db.select().from(papers)).map((paper) => [paper.id, arxivId.get(paper.uid) ?? paper.uid]))
 
 // A wrong quote or page in the questions would quietly lower every citation score.
@@ -84,13 +84,13 @@ async function quickWith(limit: number, question: string): Promise<Reply> {
   return { content, sources: matches.filter((_, i) => cited.has(i + 1)) }
 }
 
-async function agent(question: string, graph: boolean): Promise<Reply> {
+async function agent(question: string): Promise<Reply> {
   const begin = performance.now()
   const now = () => (performance.now() - begin) / 1000
   const steps: Step[] = []
   let round: { id: string; tool: string; input: string }[] = []
   let start = 0
-  for await (const event of answerWithAgent(question, scope, { graph })) {
+  for await (const event of answerWithAgent(question, scope)) {
     if (event.type === 'answer') return { ...event, steps }
     if (event.type === 'calls') {
       round = event.calls
@@ -105,16 +105,15 @@ async function agent(question: string, graph: boolean): Promise<Reply> {
   throw new Error('The agent ended without an answer.')
 }
 
-const modes: Record<Mode, (question: string) => Promise<Reply>> = {
+const modes: Record<AskedMode, (question: string) => Promise<Reply>> = {
   quick: (q) => quick(q),
   'quick that splits': (q) => quick(q, true),
   'quick with 10 passages': (q) => quickWith(10, q),
   'quick with 20 passages': (q) => quickWith(20, q),
-  agent: (q) => agent(q, true),
-  'agent without graph': (q) => agent(q, false),
+  agent,
 }
 
-async function record(q: Question, mode: Mode, run: number): Promise<Answer> {
+async function record(q: Question, mode: AskedMode, run: number): Promise<Answer> {
   const account = { cost: 0 }
   const start = performance.now()
   const done = (rest: Pick<Answer, 'content' | 'sources' | 'steps' | 'error'>): Answer => ({
@@ -134,7 +133,7 @@ async function record(q: Question, mode: Mode, run: number): Promise<Answer> {
 
 const recorded = questionSet === 'lists' ? listAnswersFile(librarySize) : resultFile('answers.json')
 const before: Answer[] = (await recorded.exists()) ? ((await recorded.json()) as (Answer | null)[]).filter((a) => a !== null) : []
-const answered = process.env.RETRY ? before.filter((a) => asked.includes(a.mode) && !a.error) : []
+const answered = process.env.RETRY ? before.filter((a) => asked.some((mode) => mode === a.mode) && !a.error) : []
 const isAnswered = (q: Question, mode: Mode, run: number) => answered.some((a) => a.key.startsWith(`${q.id}|${mode}|${run}|`))
 // Modes take turns, so a slow moment at the provider does not hit only one of them.
 const jobs = Array.from({ length: REPEATS }, (_, i) => i + 1).flatMap((run) =>
@@ -161,10 +160,10 @@ await Promise.all(
     }
   }),
 )
-const kept = [...before.filter((a) => ALL_MODES.includes(a.mode) && !asked.includes(a.mode)), ...answered]
+const kept = [...before.filter((a) => !asked.some((mode) => mode === a.mode)), ...answered]
 await Bun.write(recorded, JSON.stringify([...kept, ...answers], null, 1))
 const failed = answers.filter((a) => a.error)
 console.log(`${answers.length} answers, ${failed.length} failed, $${answers.reduce((sum, a) => sum + a.cost, 0).toFixed(3)}`)
 if (next < jobs.length) console.log(`STOPPED after $${MAX_COST}: ${jobs.length - next} questions were not asked.`)
 for (const a of failed) console.log(`  ${a.key}: ${a.error}`)
-await Promise.all([closeDatabase(), closeGraph()])
+await closeDatabase()

@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { type AgentEvent, type FoundSource, describeSource, escapeMarkup } from './agent'
-import { retryOnce } from './extract'
+import { retryOnce } from './retry'
 import { LLMError, parseReply } from './llm'
-import { toLetters } from './ontology'
+import { toLetters } from './names'
 import { type TaskPaper, inParallel } from './paper-tasks'
+import { usesOnlyNumbersOf } from './numbers'
 
 // topic --> 3 to 5 questions --> one reader for each paper, twice --> code checks every quote --> one model links the claims --> another look at each link next to its passages
 // The files in skills/literature-review say what to note and how to link. The order and the checks are code.
@@ -11,6 +12,7 @@ import { type TaskPaper, inParallel } from './paper-tasks'
 const skill = (name: string) => Bun.file(new URL(`skills/literature-review/${name}.md`, import.meta.url)).text()
 const PLAN_SKILL = await skill('plan-questions')
 const READER_SKILL = await skill('read-paper')
+const DESCRIBE_SKILL = await skill('describe-paper')
 const LINK_SKILL = await skill('link-claims')
 const CHECK_SKILL = await skill('check-links')
 
@@ -36,6 +38,15 @@ export interface Claim {
   source: FoundSource
 }
 
+export interface Fact {
+  text: string
+  source: FoundSource
+}
+
+/** One row of the table of papers. Null: the passages do not say it. */
+export type Facts = Record<typeof FACTS[number], Fact | null>
+const FACTS = ['method', 'tested_on', 'limitations'] as const
+
 export interface ClaimLink {
   from: number
   to: number
@@ -48,6 +59,8 @@ export interface Review {
   claims: Claim[]
   themes: { title: string; claims: number[] }[]
   links: ClaimLink[]
+  /** By paper id. A paper that is not in it could not be described. */
+  facts: Map<string, Facts>
   /** Claims without a real quote. */
   dropped: number
   /** Links that the passages did not confirm. */
@@ -78,6 +91,7 @@ const answerShape = z.object({ question: z.number().int(), claims: z.array(z.unk
 const pairShape = z.object({ from: z.number().int(), to: z.number().int() })
 const sideShape = z.object({ change: line, effect: line, measured: z.boolean() })
 const checkShape = z.object({ pair: z.number().int(), first: sideShape, second: sideShape, same_change: z.boolean(), same_effect: z.boolean(), comparable: z.boolean(), why: line })
+const factShape = z.object({ text: line, quote: z.string().max(2000) })
 const themeShape = z.object({ title: line, claims: z.array(z.number().int()) })
 
 const isTemporary = (error: unknown) => error instanceof LLMError || (error instanceof Error && error.name === 'TimeoutError')
@@ -104,7 +118,11 @@ export async function checkLinks(links: Pick<ClaimLink, 'from' | 'to'>[], claims
   const batches = Array.from({ length: Math.ceil(links.length / PAIRS_PER_CHECK) }, (_, i) => links.slice(i * PAIRS_PER_CHECK, (i + 1) * PAIRS_PER_CHECK))
   const checked = await Promise.all(batches.map(async (batch) => {
     const pairs = batch.map((l, i) => `<pair id="${i + 1}">\n${side(l.from)}\n${side(l.to)}\n</pair>`).join('\n\n')
-    const checks = await retryOnce(async () => readList(await ask(CHECK_SKILL, `${pairs}\n\nWrite "why" in ${language}.`), 'checks', checkShape))
+    const checks = await retryOnce(async () => readList(await ask(CHECK_SKILL, `${pairs}\n\nWrite "why" in ${language}.`), 'checks', checkShape)).catch((error: unknown) => {
+      // These pairs then count as not confirmed.
+      if (isTemporary(error)) return []
+      throw error
+    })
     return batch.map((link, i) => ({ link, check: checks.find((c) => c.pair === i + 1) }))
   }))
   return checked.flat().flatMap(({ link: { from, to }, check }): ClaimLink[] => {
@@ -148,28 +166,55 @@ export async function* reviewPapers({ topic, questions, papers, language = 'Engl
     return parseReply(reply.text)
   }
 
-  async function read(paper: TaskPaper): Promise<Omit<Claim, 'id'>[]> {
+  async function read(paper: TaskPaper) {
     const passages = await retryOnce(() => openPaper(paper.uid, topic))
     // Asked about nothing, the reader made up claims with quotes.
     if (passages.length === 0) throw new LLMError('No passages were found in this paper.')
-    const claims: Omit<Claim, 'id'>[] = []
-    for (let i = 0; i < READINGS; i++) {
-      for (const claim of await readOnce(paper, passages)) if (!claims.some((c) => isSame(c, claim))) claims.push(claim)
+    const [claims, facts] = await Promise.all([findClaims(paper, passages), describe(paper, passages).catch((error: unknown) => {
+      if (isTemporary(error)) return null
+      throw error
+    })])
+    return { claims, facts }
+  }
+
+  async function findClaims(paper: TaskPaper, passages: FoundSource[]) {
+    const claims = await retryOnce(() => readOnce(paper, passages))
+    for (let i = 1; i < READINGS; i++) {
+      const more = await readOnce(paper, passages).catch((error: unknown) => {
+        // One reading is worth more than none.
+        if (isTemporary(error)) return []
+        throw error
+      })
+      for (const claim of more) if (!claims.some((c) => isSame(c, claim))) claims.push(claim)
     }
     return claims.sort((a, b) => a.question - b.question)
+  }
+
+  async function describe(paper: TaskPaper, passages: FoundSource[]): Promise<Facts> {
+    const text = passages.map((p, i) => describeSource({ ...p, number: i + 1 })).join('\n\n')
+    const reply = await retryOnce(async () => {
+      const found = await ask('describe-paper', DESCRIBE_SKILL, `Paper: ${escapeMarkup(paper.title)}\n\n${text}`)
+      // A column that is left out is not the same as one that the paper does not state.
+      if (FACTS.some((key) => !(key in found))) throw new LLMError('The reader did not fill in every column.')
+      return found
+    })
+    const factOf = (key: typeof FACTS[number]) => {
+      const { text: fact = '', quote = '' } = factShape.safeParse(reply[key]).data ?? {}
+      const source = findQuote(quote, passages)
+      return source && usesOnlyNumbersOf(fact, `${source.text} ${paper.title}`) ? { text: fact, source } : null
+    }
+    return { method: factOf('method'), tested_on: factOf('tested_on'), limitations: factOf('limitations') }
   }
 
   async function readOnce(paper: TaskPaper, passages: FoundSource[]): Promise<Omit<Claim, 'id'>[]> {
     const text = passages.map((p, i) => describeSource({ ...p, number: i + 1 })).join('\n\n')
     const list = questions.map((q, i) => `${i + 1}. ${q}`).join('\n')
-    const answers = await retryOnce(async () => {
-      const found = readList(await ask('read-for-review', READER_SKILL, `${text}\n\nTopic: ${topic}\nQuestions:\n${list}`), 'answers', answerShape)
-      // Allowed to leave a question out, the reader often left out one that the paper answers.
-      return questions.map((_, i) => {
-        const answer = found.find((a) => a.question === i + 1)
-        if (!answer) throw new LLMError('The reader did not answer every question.')
-        return answer
-      })
+    const found = readList(await ask('read-for-review', READER_SKILL, `${text}\n\nTopic: ${topic}\nQuestions:\n${list}`), 'answers', answerShape)
+    // Allowed to leave a question out, the reader often left out one that the paper answers.
+    const answers = questions.map((_, i) => {
+      const answer = found.find((a) => a.question === i + 1)
+      if (!answer) throw new LLMError('The reader did not answer every question.')
+      return answer
     })
     return answers.flatMap(({ question, claims: proposed }) => {
       const claims = proposed.flatMap((item) => {
@@ -184,13 +229,16 @@ export async function* reviewPapers({ topic, questions, papers, language = 'Engl
 
   yield { type: 'calls', calls: papers.map((p) => ({ id: p.uid, tool: 'read_for_review', input: p.title })) }
   const claimsOf = new Map<TaskPaper, Omit<Claim, 'id'>[]>()
+  const facts = new Map<string, Facts>()
   let problem: unknown
   for await (const outcome of inParallel(papers, READERS_AT_ONCE, read)) {
     signal?.throwIfAborted()
     const { uid: id } = outcome.item
     if ('value' in outcome) {
-      claimsOf.set(outcome.item, outcome.value)
-      yield { type: 'results', results: [{ id, found: outcome.value.length, added: outcome.value.length }] }
+      const { claims, facts: found } = outcome.value
+      claimsOf.set(outcome.item, claims)
+      if (found) facts.set(id, found)
+      yield { type: 'results', results: [{ id, found: claims.length, added: claims.length }] }
     } else if (isTemporary(outcome.error)) {
       problem = outcome.error
       yield { type: 'results', results: [{ id, found: 0, added: 0, error: (outcome.error as Error).message }] }
@@ -202,18 +250,30 @@ export async function* reviewPapers({ topic, questions, papers, language = 'Engl
   const known = new Map(claims.map((c) => [c.id, c]))
   const papersOf = (ids: number[]) => new Set(ids.map((id) => known.get(id)?.paper))
   const result = {
-    claims, dropped,
+    claims, dropped, facts,
     silent: papers.filter((p) => claimsOf.get(p)?.length === 0),
     failed: papers.filter((p) => !claimsOf.has(p)),
   }
-  if (papersOf([...known.keys()]).size < 2) return { ...result, themes: [], links: [], unconfirmed: 0, cost }
+  /** Without themes from the model, the questions that all papers were asked hold the findings together. */
+  const byQuestion = () => questions.map((title, i) => ({ title, claims: claims.filter((c) => c.question === i + 1).map((c) => c.id) })).filter((t) => t.claims.length > 0)
+  if (papersOf([...known.keys()]).size < 2) return { ...result, themes: byQuestion(), links: [], unconfirmed: 0, cost }
 
   yield { type: 'calls', calls: [{ id: 'link', tool: 'link_claims', input: `${claims.length} findings from ${papersOf([...known.keys()]).size} papers` }] }
   const list = claims.map((c) =>
     `<claim id="${c.id}" paper="${escapeMarkup(c.paper.title)}" conditions="${escapeMarkup(c.conditions ?? 'not stated')}">${escapeMarkup(c.text)}</claim>`).join('\n')
-  const { themes, pairs } = await retryOnce(async () => {
-    const reply = await ask('link-claims', LINK_SKILL, `${list}\n\nTopic: ${topic}\nWrite the theme titles in ${language}.`, true)
+  const findLinks = async (think: boolean) => {
+    const reply = await ask('link-claims', LINK_SKILL, `${list}\n\nTopic: ${topic}\nWrite the theme titles in ${language}.`, think)
     return { themes: readList(reply, 'themes', themeShape), pairs: readList(reply, 'pairs', pairShape) }
+  }
+  let unlinked: string | undefined
+  // Reasoning finds more links, but can take longer than a provider allows.
+  const { themes, pairs } = await findLinks(true).catch((error: unknown) => {
+    if (isTemporary(error)) return findLinks(false)
+    throw error
+  }).catch((error: unknown) => {
+    if (!isTemporary(error)) throw error
+    unlinked = `The findings could not be linked, so they are grouped by question. ${(error as Error).message}`
+    return { themes: [], pairs: [] }
   })
   const seen = new Set<string>()
   const proposed = pairs.filter(({ from, to }) => {
@@ -223,10 +283,11 @@ export async function* reviewPapers({ topic, questions, papers, language = 'Engl
     return true
   }).slice(0, MOST_PAIRS)
   const confirmed = proposed.length === 0 ? [] : await checkLinks(proposed, known, language, (system, user) => ask('check-links', system, user))
-  yield { type: 'results', results: [{ id: 'link', found: confirmed.length, added: confirmed.length }] }
+  yield { type: 'results', results: [{ id: 'link', found: confirmed.length, added: confirmed.length, error: unlinked }] }
+  const shared = themes.map((t) => ({ title: t.title, claims: [...new Set(t.claims)].filter((id) => known.has(id)) })).filter((t) => papersOf(t.claims).size > 1)
   return {
     ...result,
-    themes: themes.map((t) => ({ title: t.title, claims: [...new Set(t.claims)].filter((id) => known.has(id)) })).filter((t) => papersOf(t.claims).size > 1),
+    themes: shared.length > 0 ? shared : byQuestion(),
     links: confirmed,
     unconfirmed: proposed.length - confirmed.length,
     cost,

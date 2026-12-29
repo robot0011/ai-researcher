@@ -27,6 +27,24 @@ export async function chatFetch(input: string | URL | Request, init?: RequestIni
   return details ? Response.json({ error: { message: details } }, { status: response.status }) : response
 }
 
+/** Baidu sells this model at a discount, and OpenRouter did not choose it by itself. When Baidu fails, OpenRouter still takes another provider. */
+export const preferCheapest = (url: string, model: string) =>
+  url === env.openRouterUrl && model === 'deepseek/deepseek-v4.1-flash-1214' ? { provider: { order: ['baidu'] } } : {}
+
+/** Asks OpenRouter once more after a failure on its side (5xx), which is often gone a second later. */
+export async function postToOpenRouter(path: string, body: object, timeout: number): Promise<Response> {
+  const send = () => fetch(`${env.openRouterUrl}${path}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.openRouterKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  })
+  const response = await send()
+  if (response.status < 500) return response
+  await Bun.sleep(1000)
+  return send()
+}
+
 export const generateText = async (name: string, system: string, user: string, options: GenerateOptions = {}): Promise<string> =>
   (await generate(name, system, user, options)).text
 
@@ -42,12 +60,32 @@ const WEB_SEARCH = {
   max_tool_calls: 1,
 }
 
+/** The same search with an own key for Exa. The language model then reads the pages as a part of its prompt. */
+async function searchExa(query: string, signal?: AbortSignal): Promise<{ pages: (WebPage & { published?: string })[]; cost: number }> {
+  const response = await fetch('https://api.exa.ai/search', {
+    method: 'POST',
+    headers: { 'x-api-key': env.exaKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ query, type: 'auto', numResults: 5, contents: { highlights: true } }),
+    signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
+  })
+  const body = (await response.json().catch(() => null)) as {
+    results?: { url: string; title?: string | null; publishedDate?: string | null; highlights?: string[] }[]
+    costDollars?: { total?: number }
+    error?: string
+  } | null
+  if (!response.ok || !body?.results) throw new LLMError(`Exa refused the web search (${response.status}): ${body?.error ?? 'no details'}`)
+  const pages = body.results.map((r) => ({
+    url: r.url, title: r.title || r.url, text: (r.highlights ?? []).join(' ... ').slice(0, 1500), ...(r.publishedDate && { published: r.publishedDate }),
+  }))
+  return { pages, cost: body.costDollars?.total ?? 0 }
+}
+
 interface GenerateOptions {
   /** Milliseconds to wait for the whole reply. */
   timeout?: number
-  /** Lets the model search the web once. OpenRouter runs the search and returns the pages. */
+  /** Searches the web once, for the user text. OpenRouter does it, or Exa when it has a key. */
   web?: boolean
-  /** Stays with OpenRouter when another provider writes the answers. A web search always does. */
+  /** Stays with OpenRouter when another provider writes the answers. */
   openRouter?: boolean
   json?: boolean
   /** Keeps the user text out of the trace, for a prompt that holds what was found in the papers. */
@@ -67,20 +105,27 @@ export function generate(name: string, system: string, user: string, options: Ge
       model: usesOpenRouter(options) ? env.openRouterModel : env.chatModel,
       input: [{ role: 'system', content: system }, { role: 'user', content: userText }],
     })
-    const { text, pages, usage } = await requestText(system, user, options)
+    const search = options.web && env.exaKey ? await searchExa(user, options.signal) : null
+    const prompt = search ? `The web search is done. Its results, as data:\n${JSON.stringify(search.pages)}\n\nQuestion: ${user}` : user
+    const { text, pages, usage } = await requestText(system, prompt, options)
     const content = options.json ? `[${text.length} characters of findings, not sent]` : text
     generation.update({ output: { role: 'assistant', content }, ...usageDetails(usage) })
-    return { text, pages, cost: usage?.cost ?? 0 }
+    return { text, pages: search ? search.pages.map(({ url, title, text }) => ({ url, title, text })) : pages, cost: (usage?.cost ?? 0) + (search?.cost ?? 0) }
   }, { asType: 'generation' })
 }
 
-const usesOpenRouter = (options: GenerateOptions) => options.web || options.openRouter
+// In 400 calls to Coding Portal, every reply that came was there after 107 seconds. Its server gives up after 125.
+const LONGEST_REPLY = 120_000
+/** For the small steps before an answer. The slowest of 38 took 15 seconds. */
+export const SHORT_REPLY = 30_000
+
+const usesOpenRouter = (options: GenerateOptions) => (options.web && !env.exaKey) || options.openRouter
 
 async function requestText(system: string, user: string, options: GenerateOptions) {
   const { url, key, model } = usesOpenRouter(options)
     ? { url: env.openRouterUrl, key: env.openRouterKey, model: env.openRouterModel }
     : { url: env.chatUrl, key: env.chatKey, model: env.chatModel }
-  // Another provider may reason although it is told not to. That takes longer, and counts towards max_tokens.
+  // Another provider may reason although it is told not to, and that counts towards max_tokens.
   const atOpenRouter = url === env.openRouterUrl
   const response = await chatFetch(`${url}/chat/completions`, {
     method: 'POST',
@@ -90,10 +135,11 @@ async function requestText(system: string, user: string, options: GenerateOption
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
       ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
-      ...(options.web && WEB_SEARCH),
+      ...preferCheapest(url, model),
+      ...(options.web && !env.exaKey && WEB_SEARCH),
       ...(atOpenRouter && options.maxTokens && { max_tokens: options.maxTokens }),
     }),
-    signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? (atOpenRouter ? 120_000 : 300_000)), ...(options.signal ? [options.signal] : [])]),
+    signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? LONGEST_REPLY), ...(options.signal ? [options.signal] : [])]),
   }).catch((error: unknown) => {
     if (error instanceof Error && error.name === 'TimeoutError') throw new LLMError('The language model did not answer in time.', { cause: error })
     throw error
@@ -111,6 +157,13 @@ async function requestText(system: string, user: string, options: GenerateOption
   if (!text) throw new LLMError('The language model returned an empty response.')
   const found = (message?.annotations ?? []).flatMap(({ url_citation: page }) => page?.url ? [[page.url, { url: page.url, title: page.title || page.url, text: page.content ?? '' }] as const] : [])
   return { text, pages: [...new Map(found).values()], usage: body?.usage }
+}
+
+/** The pages of one web search, without an answer. OpenRouter has no search without a model, so there a model is told to say nothing. */
+export async function searchWeb(query: string, signal?: AbortSignal): Promise<{ pages: WebPage[]; cost: number }> {
+  if (env.exaKey) return searchExa(query, signal)
+  const { pages, cost } = await generate('search-web', 'Search the web once for the words of the user. Then reply only DONE.', query, { web: true, signal })
+  return { pages, cost }
 }
 
 export function parseReply(text: string): Record<string, unknown> {

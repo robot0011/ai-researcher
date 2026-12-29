@@ -1,6 +1,6 @@
 import { startActiveObservation } from '@langfuse/tracing'
 import { env } from './env'
-import { type Usage, usageDetails } from './llm'
+import { type Usage, postToOpenRouter, usageDetails } from './llm'
 
 export class RerankError extends Error {
   override name = 'RerankError'
@@ -25,12 +25,7 @@ export async function rerank<T extends Passage>(query: string, passages: T[], li
 }
 
 async function requestScores(query: string, documents: string[]) {
-  const response = await fetch(`${env.openRouterUrl}/rerank`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.openRouterKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.rerankModel, query, documents }),
-    signal: AbortSignal.timeout(30_000),
-  })
+  const response = await postToOpenRouter('/rerank', { model: env.rerankModel, query, documents }, 30_000)
   const body = (await response.json().catch(() => null)) as {
     results?: { index: number; relevance_score: number }[]
     error?: { message?: string }

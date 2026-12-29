@@ -11,10 +11,10 @@ import { chatTurns, chats, libraries, projectFiles } from './schema'
 import { findPassages } from './search'
 import { observeAgent } from './tracing'
 
-// What the user keeps of a project: comparisons, gaps and reviews, with their sources. The user can change the text.
+// What the user keeps of a project: comparisons, gaps, reviews and research plans, with their sources. The user can change the text.
 // No chat reads a file, because its text can be the user's own.
 
-export type FileKind = PaperTask | 'review'
+export type FileKind = PaperTask | 'review' | 'proposal'
 
 type NewFile = Pick<typeof projectFiles.$inferInsert, 'libraryId' | 'kind' | 'title' | 'content' | 'sources' | 'review' | 'createdAt' | 'updatedAt'>
 
@@ -35,8 +35,15 @@ export async function findTaskAnswer(chatUid: string, createdAt: string) {
     .innerJoin(chats, eq(chatTurns.chatId, chats.id))
     .where(and(eq(chats.uid, chatUid), eq(sql`${chatTurns.answer}->>'created_at'`, createdAt)))
   if (!turn) return null
-  const { task, citations } = turn.answer as StoredAnswer & { task?: PaperTask; citations?: Citation[] }
-  return { ...turn, task, sources: citations ?? [] }
+  return { ...turn, answer: turn.answer as StoredAnswer }
+}
+
+/** Keeps an answer of Compare or Gaps as a file, unless it already is one. Null for any other answer. */
+export async function keepAnswer(libraryId: number, question: string, answer: StoredAnswer): Promise<string | null> {
+  const { task, citations = [], file_uid: known } = answer as StoredAnswer & { task?: PaperTask; citations?: Citation[]; file_uid?: string }
+  if (!task || citations.length === 0) return null
+  if (known && (await readFile(known))) return known
+  return createFile({ libraryId, kind: task, title: question.replace(/\s+/g, ' ').trim().slice(0, 120), content: answer.content, sources: citations })
 }
 
 export const listFiles = (libraryUid: string) =>

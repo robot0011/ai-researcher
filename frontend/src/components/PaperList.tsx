@@ -126,7 +126,7 @@ export const PaperList: React.FC<PaperListProps> = ({
       <div className="panel-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FolderOpen style={{ width: 16, height: 16, color: '#818cf8' }} />
+            <FolderOpen style={{ width: 16, height: 16, color: 'var(--accent-primary)' }} />
             <h2 style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-main)' }}>
               Project
             </h2>
@@ -207,8 +207,8 @@ export const PaperList: React.FC<PaperListProps> = ({
             gap: '5px',
             padding: '12px',
             borderRadius: '10px',
-            border: `1px dashed ${isDraggingOver ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.16)'}`,
-            background: isDraggingOver ? 'rgba(99, 102, 241, 0.1)' : 'rgba(255, 255, 255, 0.02)',
+            border: `1px dashed ${isDraggingOver ? 'var(--accent-primary)' : 'rgba(70, 52, 34, 0.16)'}`,
+            background: isDraggingOver ? 'rgba(47, 107, 79, 0.1)' : 'rgba(70, 52, 34, 0.02)',
             cursor: isUploading ? 'not-allowed' : 'pointer',
             transition: 'all 0.15s ease',
             textAlign: 'center',
@@ -219,16 +219,16 @@ export const PaperList: React.FC<PaperListProps> = ({
               width: 28,
               height: 28,
               borderRadius: '8px',
-              background: 'rgba(99, 102, 241, 0.14)',
+              background: 'rgba(47, 107, 79, 0.14)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
             {isUploading ? (
-              <Loader2 className="spin" style={{ width: 14, height: 14, color: '#a5b4fc' }} />
+              <Loader2 className="spin" style={{ width: 14, height: 14, color: 'var(--accent-primary)' }} />
             ) : (
-              <Upload style={{ width: 14, height: 14, color: '#a5b4fc' }} />
+              <Upload style={{ width: 14, height: 14, color: 'var(--accent-primary)' }} />
             )}
           </div>
           <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)' }}>
@@ -254,10 +254,10 @@ export const PaperList: React.FC<PaperListProps> = ({
             style={{
               marginTop: '8px',
               padding: '8px 10px',
-              background: 'rgba(251, 113, 133, 0.1)',
-              border: '1px solid rgba(251, 113, 133, 0.28)',
+              background: 'rgba(168, 50, 62, 0.1)',
+              border: '1px solid rgba(168, 50, 62, 0.28)',
               borderRadius: '8px',
-              color: '#fda4af',
+              color: 'var(--accent-rose)',
               fontSize: '0.75rem',
             }}
           >
@@ -278,8 +278,8 @@ export const PaperList: React.FC<PaperListProps> = ({
             padding: '8px 10px',
             borderRadius: '8px',
             border: selectedPaperUid === null ? '1px solid var(--border-active)' : '1px solid transparent',
-            background: selectedPaperUid === null ? 'rgba(99, 102, 241, 0.12)' : 'transparent',
-            color: selectedPaperUid === null ? '#e0e7ff' : 'var(--text-muted)',
+            background: selectedPaperUid === null ? 'rgba(47, 107, 79, 0.12)' : 'transparent',
+            color: selectedPaperUid === null ? 'var(--accent-primary)' : 'var(--text-muted)',
             fontSize: '0.8125rem',
             fontWeight: 600,
             cursor: 'pointer',
@@ -287,7 +287,7 @@ export const PaperList: React.FC<PaperListProps> = ({
           }}
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Layers style={{ width: 14, height: 14, color: selectedPaperUid === null ? '#818cf8' : 'var(--text-dim)' }} />
+            <Layers style={{ width: 14, height: 14, color: selectedPaperUid === null ? 'var(--accent-primary)' : 'var(--text-dim)' }} />
             All in this project
           </span>
           <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{papers.length}</span>
@@ -315,7 +315,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                   gap: '4px',
                   padding: '10px 10px 10px 12px',
                   borderRadius: '10px',
-                  background: isSelected ? 'rgba(99, 102, 241, 0.12)' : 'rgba(255, 255, 255, 0.02)',
+                  background: isSelected ? 'rgba(47, 107, 79, 0.12)' : 'rgba(70, 52, 34, 0.02)',
                   border: isSelected ? '1px solid var(--border-active)' : '1px solid var(--border-subtle)',
                   transition: 'all 0.15s ease',
                 }}
@@ -370,8 +370,6 @@ export const PaperList: React.FC<PaperListProps> = ({
                         <span>{p.total_pages}p</span>
                         <span>·</span>
                         <span>{p.total_chunks} chunks</span>
-                        <span>·</span>
-                        <span>{p.total_entities} entities</span>
                       </>
                     )}
                   </div>
@@ -416,7 +414,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                       color: 'var(--text-dim)',
                       flexShrink: 0,
                     }}
-                    title="Remove from this project and its knowledge graph"
+                    title="Remove from this project"
                   >
                     {isDeleting ? (
                       <Loader2 className="spin" style={{ width: 13, height: 13 }} />

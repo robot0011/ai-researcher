@@ -29,5 +29,5 @@ function buildPrompt(question: string, passages: Assignment['passages'], languag
 }
 
 // Reads [1] and [1, 2].
-const citedNumbers = (content: string) =>
+export const citedNumbers = (content: string) =>
   new Set([...content.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap((match) => (match[1] ?? '').split(',').map(Number)))

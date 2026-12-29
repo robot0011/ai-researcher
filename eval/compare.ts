@@ -3,7 +3,6 @@
 import { mkdir } from 'node:fs/promises'
 import { answerWithComparison } from '../api/src/answer'
 import { closeDatabase } from '../api/src/db'
-import { closeGraph } from '../api/src/graph'
 
 const [out = '.', ...questions] = process.argv.slice(2)
 await mkdir(out, { recursive: true })
@@ -24,4 +23,4 @@ for (const [i, question] of questions.entries()) {
   }
   await Bun.write(`${out}/${i + 1}.md`, `# ${question}\n${seconds()} s\n\n${lines.join('\n')}\n`)
 }
-await Promise.all([closeDatabase(), closeGraph()])
+await closeDatabase()

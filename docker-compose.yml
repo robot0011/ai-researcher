@@ -32,25 +32,6 @@ services:
       timeout: 5s
       retries: 20
 
-  graph:
-    image: neo4j:5-community
-    container_name: ai_researcher_graph
-    environment: &neo4j
-      NEO4J_AUTH: neo4j/researcher
-      NEO4J_server_memory_heap_initial__size: 256m
-      NEO4J_server_memory_heap_max__size: 512m
-      NEO4J_server_memory_pagecache_size: 128m
-    ports:
-      - "127.0.0.1:7474:7474"
-      - "127.0.0.1:7687:7687"
-    volumes:
-      - graph_data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:7474 || exit 1"]
-      interval: 3s
-      timeout: 5s
-      retries: 20
-
   # Holds the PDF files. The page on port 9001 shows them (user researcher, password researcher-secret).
   files:
     image: rustfs/rustfs:1.1.0
@@ -72,20 +53,6 @@ services:
       timeout: 5s
       retries: 20
 
-  # Neo4j Community has one database per server, so the tests get their own server.
-  graph-test:
-    image: neo4j:5-community
-    container_name: ai_researcher_graph_test
-    profiles: ["test"]
-    environment: *neo4j
-    ports:
-      - "127.0.0.1:7688:7687"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:7474 || exit 1"]
-      interval: 3s
-      timeout: 5s
-      retries: 20
-
   # The whole app in one container. `bun run dev` starts the app without it.
   app:
     build: .
@@ -98,9 +65,6 @@ services:
       API_PORT: "8001"
       API_DATABASE_URL: postgresql://postgres:postgres@db:5432/ai_researcher
       API_QDRANT_URL: http://vectors:6333
-      API_NEO4J_URL: bolt://graph:7687
-      API_NEO4J_USER: neo4j
-      API_NEO4J_PASSWORD: researcher
       API_S3_ENDPOINT: http://files:9000
       API_UPLOAD_DIR: /app/api/data/uploads
     ports:
@@ -113,13 +77,10 @@ services:
         condition: service_healthy
       vectors:
         condition: service_healthy
-      graph:
-        condition: service_healthy
       files:
         condition: service_healthy
 
 volumes:
   db_data:
   vector_data:
-  graph_data:
   file_data:

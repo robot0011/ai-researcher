@@ -2,7 +2,6 @@
 // It reads the library of the database in API_DATABASE_URL, and the answer takes some minutes.
 import { answerWithGaps } from '../api/src/answer'
 import { closeDatabase } from '../api/src/db'
-import { closeGraph } from '../api/src/graph'
 import { listPapers } from '../api/src/search'
 
 const [out = 'gaps.md', request = 'Find research gaps in these papers', ...titles] = process.argv.slice(2)
@@ -23,4 +22,4 @@ try {
   lines.push(`ERROR ${error instanceof Error ? error.message : error}`)
 }
 await Bun.write(out, `# ${request}\n${seconds()} s\n\n${lines.join('\n')}\n`)
-await Promise.all([closeDatabase(), closeGraph()])
+await closeDatabase()

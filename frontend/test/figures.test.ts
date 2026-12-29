@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MarkdownText } from '../src/components/MarkdownText'
 import { type TextPart, bodyText, drawnArea, figuresOf, findFigure } from '../src/figures.ts'
+import { prepareMath } from '../src/math.ts'
 import type { Citation } from '../src/types.ts'
 
 const source = (number: number, paper_uid: string, text = ''): Citation => ({ number, chunk_uid: `c${number}`, paper_uid, text })
@@ -15,6 +19,18 @@ test('a figure belongs to the source that is cited with it', () => {
 test('a figure without a source is only shown when there is one paper it can come from', () => {
   expect(keys(figuresOf('It works [1].\n\nFigure 4 shows it.', [source(1, 'rag')]).named)).toEqual(['rag 4'])
   expect(keys(figuresOf('Both work [1][2].\n\nFigure 4 shows it.', [source(1, 'rag'), source(2, 'crag')]).named)).toEqual([])
+})
+
+test('a figure stands right after the paragraph, list item or table that names it', () => {
+  const sources = [source(1, 'rag'), source(2, 'crag')]
+  const shown = (content: string) => {
+    const figures = figuresOf(prepareMath(content), sources).named
+    return renderToStaticMarkup(createElement(MarkdownText, { content, figures, showFigures: (some) => `{${keys(some)}}` })).replace(/<sup.*?<\/sup>|<button.*?<\/button>|<\/?div[^>]*>|<\/?strong>|\[?<!-- -->\]?|\n/g, '')
+  }
+  expect(shown('It costs $5 and \\(x\\).\n\nSee **Figure 1** [1].\n\nEnd.')).toMatch(/<p>See Figure 1.*?<\/p>\{rag 1\}<p>End\.<\/p>$/)
+  expect(shown('- One, Figure 1 [1] and Figure 2 [2].\n- Two.')).toMatch(/<li>One.*?\{rag 1,crag 2\}<\/li><li>Two\.<\/li>/)
+  expect(shown('1. One.\n\n   Figure 1 [1].\n\n2. Two.')).toMatch(/Figure 1.*?<\/p>\{rag 1\}<\/li><li><p>Two/)
+  expect(shown('| A |\n|---|\n| Figure 1 [1] |\n\nEnd.')).toMatch(/<\/table>\{rag 1\}<p>End/)
 })
 
 const page = { width: 600, height: 800 }
@@ -35,7 +51,7 @@ test('a sentence that begins with a figure is not its caption', () => {
   expect(findFigure(parts, page, body, 2)).toBeNull()
 })
 
-test('the whole page is shown when nothing fits above the caption', () => {
+test('has no area when nothing fits above the caption', () => {
   expect(findFigure([...paragraph(100, 5), line('Figure 2: Below its caption', 175)], page, body, 2)).toEqual({ area: null })
 })
 

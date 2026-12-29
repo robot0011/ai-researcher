@@ -12,10 +12,9 @@ Search only `api/src` and `frontend/src` unless the question is about config or 
 | Topic | Start at |
 |---|---|
 | HTTP endpoints, validation, errors | `api/src/app.ts` |
-| Upload and indexing | `api/src/papers.ts` -> `pdf.ts`, `embeddings.ts`, `extract.ts` |
-| Chat answers | `api/src/answer.ts` -> `search.ts`, `graph.ts` |
+| Upload and indexing | `api/src/papers.ts` -> `pdf.ts`, `embeddings.ts` |
+| Chat answers | `api/src/answer.ts` -> `search.ts` |
 | Vector search | `api/src/search.ts` |
-| Graph queries | `api/src/graph.ts` |
 | Language model, settings | `api/src/llm.ts`, `api/src/env.ts` |
 | Tables, migrations | `api/src/schema.ts`, `api/drizzle/` |
 | Retrieval evaluation | `eval/` |
