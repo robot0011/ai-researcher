@@ -554,6 +554,25 @@ test('a question about two papers is searched in each of them, and never outside
   }
 })
 
+test('with the graph switched off, a paper is indexed and answered without it, and the notes stay', async () => {
+  env.useGraph = false
+  try {
+    forgetTraces()
+    const { body } = await upload(makePdf(['Rockets fly to orbit', 'Cats sleep all day']))
+    expect(await settled(body.paper_uid)).toMatchObject({ status: 'indexed', total_chunks: 2, total_entities: 0 })
+    expect((await traceOf('index-paper')).tree.map(([name]) => name)).not.toContain('extract-findings')
+
+    const { createTools } = await import('../src/tools')
+    expect(createTools({ libraryUid: 'lib_default' }).map((t) => t.name)).toEqual(['search_papers', 'read_section', 'recall_memory'])
+    const answer = await call('POST', '/api/chat/message', { message: 'What do cats do?', library_uid: 'lib_default' })
+    expect(answer.body.content).toBe('Cats sleep [1].')
+    expect(answer.body.subgraph).toEqual({ nodes: [], edges: [] })
+    await call('DELETE', `/api/papers/${body.paper_uid}`)
+  } finally {
+    env.useGraph = true
+  }
+})
+
 test('an agent without the graph gets no graph tools', async () => {
   const { createTools } = await import('../src/tools')
   const names = (graph: boolean) => createTools({}, { graph }).map((t) => t.name)

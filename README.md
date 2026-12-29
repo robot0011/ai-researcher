@@ -11,7 +11,7 @@ Ask questions about your own research papers and check every answer on the page 
 | Mode | Use it to |
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
-| **Agent** | Ask a question. It searches your papers and a knowledge graph until it has every fact, and shows each step. |
+| **Agent** | Ask a question. It searches your papers until it has every fact, and shows each step. |
 | **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. |
 | **Compare** | Put 2 to 5 methods, models or papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, check in the whole library whether another paper already did it, and suggest studies. |
@@ -35,9 +35,9 @@ Click a source number and the PDF opens with the passage marked. The open book n
 question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers with source numbers
 ```
 
-In Agent mode, the graph (Neo4j) adds related passages to this and answers questions such as "which methods were tested on PopQA?" across papers.
+The knowledge graph (Neo4j) is **switched off** for now. It took most of the time that indexing needs, and [it is not shown that it gives better answers](#does-the-graph-help). Without it, a paper of 16 pages was ready in 8 seconds and one of 30 pages in 25. With `USE_GRAPH=on` in `.env`, the agent also gets related passages from it and can answer "which methods were tested on PopQA?" by following links between papers.
 
-The graph also holds your notes and the papers you read, linked to the same papers and names. So the agent can answer "what did I conclude about CRAG, and what should I read next?" in a new chat. The scores below were measured before this tool, and the one that reads a single section of a paper, were added.
+Neo4j also holds your notes and the papers you read, linked to the same papers and names. So the agent can answer "what did I conclude about CRAG, and what should I read next?" in a new chat. The scores below were measured before this tool, and the one that reads a single section of a paper, were added.
 
 Plan mode writes all steps first and code runs them. A plan that searches the web, or checks more than 10 papers, waits until you approve it. Its answers have not been measured yet, so the scores below do not cover it.
 

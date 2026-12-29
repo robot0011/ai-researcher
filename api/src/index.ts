@@ -31,7 +31,7 @@ const copied = await copyOldFiles(await listPaperUids({}))
 if (copied > 0) console.log(`Copied ${copied} PDF files from ${env.uploadDir} to S3`)
 const restored = await restoreVectors()
 if (restored > 0) console.log(`Copied ${restored} vectors from Postgres to Qdrant`)
-const outdated = await countOutdatedPapers()
+const outdated = env.useGraph ? await countOutdatedPapers() : 0
 if (outdated > 0) console.warn(`The graph of ${outdated} papers is from an older version and is not searched. Run: bun run --cwd api reindex`)
 if (env.siteDir) app.use(await serveSite(env.siteDir))
 // Writing an answer can take longer than the 10 second default.

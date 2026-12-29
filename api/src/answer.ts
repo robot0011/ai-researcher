@@ -88,7 +88,7 @@ export type AutoEvent = AnswerEvent | LiteratureAnswer | ChatReply | WebAnswer |
 export const answerWithAgent = (
   question: string,
   scope: SearchScope,
-  { signal, language, graph = true }: { signal?: AbortSignal; language?: string; graph?: boolean } = {},
+  { signal, language, graph = env.useGraph }: { signal?: AbortSignal; language?: string; graph?: boolean } = {},
 ): AnswerEvents =>
   observeAgent('run-research-agent', { input: question, metadata: { ...scope, graph } }, signal, async function* (agent) {
     let recalled = false

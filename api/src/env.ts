@@ -24,6 +24,8 @@ export const env = {
   databaseUrl: process.env.API_DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5433/ai_researcher',
   qdrantUrl: process.env.API_QDRANT_URL || 'http://127.0.0.1:6333',
   qdrantCollection: process.env.API_QDRANT_COLLECTION || 'passages',
+  /** Off: papers are indexed and questions answered without the knowledge graph. Neo4j still holds the notes. */
+  useGraph: process.env.USE_GRAPH === 'on',
   neo4jUrl: process.env.API_NEO4J_URL || 'bolt://127.0.0.1:7687',
   neo4jUser: process.env.API_NEO4J_USER || 'neo4j',
   neo4jPassword: process.env.API_NEO4J_PASSWORD || 'researcher',

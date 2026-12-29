@@ -370,8 +370,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                         <span>{p.total_pages}p</span>
                         <span>·</span>
                         <span>{p.total_chunks} chunks</span>
-                        <span>·</span>
-                        <span>{p.total_entities} entities</span>
+                        {p.total_entities > 0 && <><span>·</span><span>{p.total_entities} entities</span></>}
                       </>
                     )}
                   </div>

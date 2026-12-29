@@ -26,7 +26,7 @@ export const TASKS: Record<Tool, TaskInfo> = {
 /** The modes of the chat itself. The tools have their own form. */
 export const MODES: { id: Exclude<ChatMode, Tool>; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'Reads your question and chooses how to answer it. Opens a tool when that fits better.' },
-  { id: 'agent', label: 'Agent', hint: 'Searches your papers and the graph until it has every fact, then answers.' },
+  { id: 'agent', label: 'Agent', hint: 'Searches your papers until it has every fact, then answers.' },
   { id: 'plan', label: 'Plan', hint: 'Writes a plan first, then runs it. Can check every paper and search the web. Asks you before anything big.' },
   { id: 'literature', label: 'Find papers', hint: 'Suggests papers on arXiv that you can add to the project.' },
 ]

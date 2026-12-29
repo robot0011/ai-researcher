@@ -456,7 +456,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              if (showsMemory || tab === 'files') setTab(openSource ? 'pdf' : 'graph')
+              if (showsMemory || tab === 'files') setTab('pdf')
               setPanelOpen(!showsPaper)
             }}
             className={`btn-secondary ${showsPaper ? 'active' : ''}`}
@@ -466,10 +466,10 @@ export default function App() {
               borderColor: showsPaper ? 'var(--border-active)' : undefined,
               color: showsPaper ? '#c7d2fe' : undefined,
             }}
-            title={showsPaper ? 'Hide the paper and graph' : 'Show the paper and graph'}
+            title={showsPaper ? 'Hide the paper' : 'Show the paper'}
           >
             {showsPaper ? <PanelRightClose style={{ width: 14, height: 14 }} /> : <PanelRightOpen style={{ width: 14, height: 14 }} />}
-            <span>Paper & graph</span>
+            <span>Paper</span>
           </button>
 
           <button
@@ -604,7 +604,7 @@ export default function App() {
             />
           )}
           <section hidden={!panelOpen} style={{ height: '100%', overflow: 'hidden' }}>
-            <SidePanel tab={tab} onTabChange={setTab} onClose={() => setPanelOpen(false)}>
+            <SidePanel tab={tab} hasGraph={tab === 'graph' || !!messages[shownAnswer]?.subgraph?.nodes.length} onTabChange={setTab} onClose={() => setPanelOpen(false)}>
               {/* Stays on the page while it is hidden, so a review goes on and unsaved text is kept. */}
               <div hidden={tab !== 'files'} style={{ flex: 1, minHeight: 0 }}>
                 <FilesPage

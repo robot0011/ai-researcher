@@ -179,6 +179,7 @@ export async function readPaperGraph(paperUids: string[]): Promise<GraphData> {
 
 // The part of the graph behind an answer: the findings its sources support, and what those are about.
 export async function readEvidenceGraph(chunkUids: string[]): Promise<GraphData> {
+  if (!env.useGraph) return { nodes: [], edges: [] }
   const { records } = await driver.executeQuery(
     `MATCH path = (p:Paper)-[:FINDS]->(f:Finding)-->() WHERE EXISTS { (f)-[:EVIDENCED_BY]->(e:Chunk) WHERE e.uid IN $uids } RETURN path
      UNION ALL MATCH path = (p:Paper)-[:MENTIONS]->(:Entity)<-[:ABOUT]-(f:Finding)<-[:FINDS]-(p)

@@ -397,3 +397,18 @@ This document records the key architectural decisions made during the design and
   * *Cons*: The keys are not encrypted in the database, as they are not in `.env`. The app has no login, so it must stay on the own computer.
   * *Limits*: The embedding model is not in Settings, because its vectors do not fit those of another model until every paper is read again.
 - **Alternatives**: Writing to `.env` from the app would fail in Docker, where the file is not mounted. Encrypting the keys would need another key next to them.
+
+---
+
+## ADR-033: Switch the Knowledge Graph Off, and Add No Further Step to the Search
+
+- **Status**: Accepted (December 2026)
+- **Context**: A paper could be used only after its graph was made, which takes about seven or more model calls. With a slow provider these took 35 to 100 seconds each, and two uploads failed because one call got no answer in time. The measurements never showed that the graph gives better answers. Compare, Gaps and Review do not use it.
+- **Decision**: `USE_GRAPH` is off by default. The code, the stored graphs and Neo4j stay, because the notes use Neo4j and the graph may return as a map for choosing papers. Two other ideas for better answers were tried and not added.
+- **Consequences**:
+  * *Pros*: A paper of 16 pages was ready in 8 seconds and one of 30 pages in 25. A slow model can no longer make an upload fail.
+  * *Cons*: Papers added now have no names in the notes and no "read next" until they are indexed again with the graph.
+  * *Limits*: Each of the two papers was timed once.
+- **Alternatives**:
+  * *Reading the passages next to each one that is found*: with one search for each fact, five passages held 33 of 36 facts. Adding their neighbors gave 34, and simply taking ten passages gave 35 with fewer words. For 44 `library` questions, neighbors added nothing.
+  * *Checking the draft of the agent for open parts, as in Corrective RAG*: over 29 questions (`parts` and part of `library`, asked once, without the graph) the check never found a part to search for, and took 3 to 9 seconds each time. The agent already searches again by itself. All 12 answers of `parts` matched the key, read by Claude and by nobody else. These questions were used during development, so this is no score for new ones.

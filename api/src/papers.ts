@@ -2,6 +2,7 @@ import { startActiveObservation } from '@langfuse/tracing'
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
+import { env } from './env'
 import { extractKnowledge, retryOnce } from './extract'
 import { saveFile } from './files'
 import { deletePaperGraph, readKnownEntities, readVocabulary, savePaperGraph } from './graph'
@@ -34,7 +35,7 @@ interface NewPaper {
   title: string
 }
 
-export const indexPaper = (paper: NewPaper, pdf: Uint8Array, options = { graph: true }) =>
+export const indexPaper = (paper: NewPaper, pdf: Uint8Array, options = { graph: env.useGraph }) =>
   startActiveObservation('index-paper', async (chain) => {
     chain.update({ input: paper.title, metadata: { paper: paper.uid, ...options } })
     chain.update(await readAndStore(paper, pdf, options))
@@ -58,7 +59,7 @@ async function readAndStore(paper: NewPaper, pdf: Uint8Array, options: { graph: 
   }
 }
 
-/** Reads a stored paper again. Everything that calls a model comes first, so its failure leaves the old passages in place. */
+/** Reads a stored paper again, always with the graph, also for papers that were added while it was off. Everything that calls a model comes first, so its failure leaves the old passages in place. */
 export async function reindexPaper(paper: NewPaper, pdf: Uint8Array) {
   return store(paper, await prepare(paper, pdf, { graph: true }))
 }

@@ -2,6 +2,7 @@ import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
 import type { AgentTool } from './agent'
 import { embed } from './embeddings'
+import { env } from './env'
 import { type Memory, notesAbout, readMemory } from './memory'
 import { type Fact, type Link, commonNames, findFindings, findLinks, findRelatedChunks, queryFacts } from './graph'
 import { RELATIONS, type RelationType, toKey } from './ontology'
@@ -30,12 +31,12 @@ export function hideNotes(text: string): string {
 }
 
 // The scope is fixed by the request. The model cannot see or change it, and no tool writes anything.
-// Without the graph, the agent has the same limits and only searches text. The evaluation compares the two.
-export function createTools(scope: SearchScope, { graph = true } = {}): AgentTool[] {
+// Without the graph, the agent has the same limits and only searches text and reads the notes. The evaluation compares the two.
+export function createTools(scope: SearchScope, { graph = env.useGraph } = {}): AgentTool[] {
   // After the notes were read, the words of a search can come from them.
   let recalled = false
   const tools = defineTools(scope, graph).map((tool) => traceTool(tool, () => recalled))
-  if (!graph || !scope.libraryUid) return tools
+  if (!scope.libraryUid) return tools
   const memory = traceTool(memoryTool(scope.libraryUid))
   return [...tools, { ...memory, run: (args, signal) => memory.run(args, signal).finally(() => { recalled = true }) }]
 }

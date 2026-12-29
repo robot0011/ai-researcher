@@ -32,6 +32,7 @@ const graph = neo4j.driver(graphUrl, neo4j.auth.basic('neo4j', 'researcher'))
 await graph.executeQuery('MATCH (n) DETACH DELETE n')
 await graph.close()
 process.env.API_NEO4J_URL = graphUrl
+process.env.USE_GRAPH = 'on'
 
 // Bucket names cannot hold capitals or underscores.
 process.env.API_S3_BUCKET = `papers-test${slot.replace('_', '-').toLowerCase()}`
