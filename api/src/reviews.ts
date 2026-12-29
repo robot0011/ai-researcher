@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import type { NumberedSource } from './agent'
+import { citedNumbers } from './answer-writer'
 import { isByHand, joinSources } from './blocks'
 import { type Citation, citationJson } from './citations'
 import { db } from './db'
@@ -109,13 +110,16 @@ const toEvidence = ({ questions, links, dropped, cost, themes, claims, papers, s
 const SECTION: Record<PaperTask, string> = { compare: 'Comparison', gaps: 'Research gaps' }
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
 
-/** The review as one text. Saved comparisons and gaps follow the themes as they are, so no model can change what was checked in them. */
+/** The review as one text, and its summary for the chat. Saved comparisons and gaps follow the themes as they are, so no model can change what was checked in them. */
 export function toReviewFile(topic: string, review: StoredReview, files: WithFile[] = []) {
-  const parts = review.claims.length === 0
-    ? ['These papers report no results on this topic, so there is nothing to review.']
+  const nothing = review.claims.length === 0 ? 'These papers report no results on this topic, so there is nothing to review.' : null
+  const parts = nothing
+    ? [nothing]
     : [`## In short\n\n${review.summary}`, ...review.themes.filter((t) => t.text).map((t) => `## ${oneLine(t.title)}\n\n${t.text}`)]
   const checked = parts.flatMap(blockTexts)
   let sources = review.sources.map(citationJson)
+  const summary = nothing ?? review.summary
+  const short = { content: summary, citations: sources.filter((s) => citedNumbers(summary).has(s.number)) }
   for (const file of files) {
     const joined = joinSources(sources, file.sources)
     sources = joined.sources
@@ -125,7 +129,7 @@ export function toReviewFile(topic: string, review: StoredReview, files: WithFil
     parts.push(`${heading}\n\n${adapt(file.content)}`)
     checked.push(heading, ...blockTexts(file.content).filter((text) => !isByHand(text, file.checked)).map(adapt))
   }
-  return { file: { kind: 'review' as const, title: topic, content: parts.join('\n\n'), sources, review: toEvidence(review) }, checked }
+  return { file: { kind: 'review' as const, title: topic, content: parts.join('\n\n'), sources, review: toEvidence(review) }, checked, short }
 }
 
 /** Reviews had a table of their own before there were files. Returns how many were moved. */

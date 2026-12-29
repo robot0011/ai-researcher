@@ -22,6 +22,10 @@
     "lightrag": "LightRAG: Simple and Fast Retrieval-Augmented Generation"
   },
   "trial": [
+    { "question": "buatkan literature review tentang cara mengurangi halusinasi", "mode": "review", "papers": [] },
+    { "question": "Write a related work section on dense retrieval from my papers", "mode": "review", "papers": [] },
+    { "question": "bikin tinjauan pustaka soal self-refinement", "mode": "review", "papers": [] },
+    { "question": "Find a literature review about RAG on arXiv", "mode": "literature" },
     { "question": "What learning rate does Toolformer use for finetuning?", "mode": "agent" },
     { "question": "Berapa jumlah passage yang dibaca Fusion-in-Decoder?", "mode": "agent" },
     { "question": "What is a reflection token in Self-RAG?", "mode": "agent" },

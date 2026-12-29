@@ -296,18 +296,6 @@ textarea {
   min-width: 96px;
 }
 
-.picker {
-  padding: 10px 16px 0;
-}
-
-.picker-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.75rem;
-  color: var(--text-dim);
-  margin-bottom: 6px;
-}
-
 .link-button {
   background: none;
   border: none;
@@ -318,26 +306,6 @@ textarea {
   cursor: pointer;
 }
 
-.picker-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-height: 96px;
-  overflow-y: auto;
-}
-
-.picker-paper {
-  cursor: pointer;
-  max-width: 230px;
-}
-
-.picker-paper span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.picker-paper:focus-visible,
 .link-button:focus-visible {
   outline: 2px solid var(--accent-cyan);
   outline-offset: 1px;
@@ -911,45 +879,8 @@ textarea {
   color: var(--accent-rose);
 }
 
-.review-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.review-form label {
-  font-size: 0.875rem;
-}
-
-.review-form textarea {
-  resize: vertical;
-  font-size: 0.9375rem;
-}
-
-.review-form .picker {
-  padding: 0;
-}
-
-.review-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-top: 4px;
-  font-size: 0.8125rem;
-  color: var(--text-dim);
-}
-
-.review-progress {
-  margin-top: 20px;
-}
-
 .file-list {
   margin-bottom: 32px;
-}
-
-.review-form h3 {
-  font-size: 1.05rem;
 }
 
 .file-choice {
@@ -967,7 +898,7 @@ textarea {
   color: var(--text-muted);
 }
 
-.review-form .file-choice label {
+.file-choice label {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -992,6 +923,28 @@ textarea {
   font-family: var(--font-mono);
   font-size: 0.8125rem;
   line-height: 1.7;
+}
+
+.file-typing {
+  padding: 12px 0;
+  outline: none;
+}
+
+.file-typing > .md-body {
+  border-radius: 6px;
+}
+
+.file-typing > .md-body:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.file-save {
+  position: sticky;
+  /* The padding under the text of the scrolling part. */
+  bottom: -48px;
+  padding: 10px 0;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .file-blocks {
@@ -1312,4 +1265,43 @@ textarea {
 
 .other-figures summary {
   cursor: pointer;
+}
+
+.tool-papers {
+  max-height: 260px;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 660px;
+}
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  text-align: left;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.tool:hover {
+  border-color: var(--border-active);
+}
+
+.tool strong {
+  font-size: 0.875rem;
+  color: var(--text-main);
 }

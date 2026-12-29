@@ -40,8 +40,10 @@ export interface CompareOptions {
 /** The request does not say what to compare, so nothing was answered. */
 export interface NeedsPapers {
   type: 'needs_papers'
-  task: keyof typeof TASKS
+  task: keyof typeof TASKS | 'review'
   papers: TaskPaper[]
+  /** Only for a review: what it should be about, if the user said so. */
+  topic?: string
 }
 
 interface Cell {

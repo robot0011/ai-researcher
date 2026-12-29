@@ -20,7 +20,7 @@ export interface TaskRequest {
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'task' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'task' | 'file_uid' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
   | NeedsPapers
   | { type: 'file'; file: ProjectFile }
   | { type: 'error'; detail: string }
@@ -133,8 +133,8 @@ export const deleteFile = async (fileUid: string): Promise<void> => {
 
 const readFileEvent = (res: Response, onSteps: OnSteps) => readUntil(res, onSteps, (event) => event.type === 'file' ? event.file : null)
 
-export const writeReview = async (body: { library_uid: string; topic: string; paper_uids: string[]; file_uids: string[] }, signal: AbortSignal, onSteps: OnSteps) =>
-  readFileEvent(await post('/api/files/review', body, signal), onSteps)
+export const writeReview = async (body: { library_uid: string; topic: string; paper_uids: string[]; file_uids: string[]; chat_uid: string | null }, signal: AbortSignal, onSteps: OnSteps) =>
+  readEvents(await post('/api/files/review', body, signal), onSteps)
 
 /** Asks the AI to change some blocks. The file comes back with a suggestion, and its text is still the same. */
 export const suggestChange = async (file: ProjectFile, change: { from: number; to: number; instruction: string }, signal: AbortSignal, onSteps: OnSteps) =>

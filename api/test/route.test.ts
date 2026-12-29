@@ -37,6 +37,13 @@ test('a short English message keeps the language of the chat', async () => {
   expect(asked).toHaveLength(1)
 })
 
+test('names the topic of a review, and only of a review', async () => {
+  expect((await choose({ mode: 'review', topic: ' sleep ' })).route).toMatchObject({ mode: 'review', topic: 'sleep' })
+  expect((await choose({ mode: 'review' })).route).toMatchObject({ topic: '' })
+  expect((await choose({ mode: 'agent', topic: 'sleep' })).route).not.toHaveProperty('topic')
+  await expect(choose({ mode: 'review' }, { papers: [] })).rejects.toBeInstanceOf(LLMError)
+})
+
 test('ignores papers that do not exist', async () => {
   expect((await choose({ mode: 'gaps', papers: [0, 2, 99, -1] })).route.named).toEqual([papers[1]!])
 })

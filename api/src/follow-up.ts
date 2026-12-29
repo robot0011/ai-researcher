@@ -83,7 +83,7 @@ export async function readInChat(question: string, chat: { chatUid?: string | nu
   const turns = found && found.libraryUid === chat.libraryUid ? found.turns : []
   return completeQuestion({
     question,
-    earlier: turns.map((t) => ({ question: t.question, meaning: readMeaning(t.answer.steps), answer: t.answer.content, fromLibrary: !t.answer.kind })),
+    earlier: turns.map((t) => ({ question: t.question, meaning: readMeaning(t.answer.steps), answer: t.answer.content, fromLibrary: !t.answer.kind || t.answer.kind === 'review' })),
     generate: (system, user) => generate('complete-question', system, user, { json: true, signal }),
   })
 }

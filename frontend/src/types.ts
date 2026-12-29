@@ -90,13 +90,27 @@ export interface AgentStep {
 
 export type PaperTask = 'compare' | 'gaps'
 
-export type ChatMode = 'auto' | 'agent' | 'plan' | 'literature' | PaperTask
+/** What the user can start with chosen papers. Each result is kept as a file. */
+export type Tool = PaperTask | 'review'
+
+/** What a tool form holds. */
+export interface ToolForm {
+  tool: Tool
+  text: string
+  paper_uids: string[]
+  /** Saved comparisons and gaps that go into a review. */
+  file_uids: string[]
+}
+
+export type ChatMode = 'auto' | 'agent' | 'plan' | 'literature' | Tool
 
 /** Auto chose a task, but the user has to pick the papers. */
 export interface NeedsPapers {
   type: 'needs_papers'
-  task: PaperTask
+  task: Tool
   paper_uids: string[]
+  /** Only for a review: what it should be about. */
+  topic?: string
 }
 
 export interface PlanStep {
@@ -121,9 +135,11 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
   /** Suggested papers, a reply to a greeting, an explanation from the web, a plan to approve, or a question back, instead of an answer from the library. */
-  kind?: 'literature' | 'chat' | 'web' | 'plan' | 'clarify'
-  /** Only on an answer of Compare or Gaps, which can be saved as a file. */
+  kind?: 'literature' | 'chat' | 'web' | 'plan' | 'clarify' | 'review'
+  /** Only on an answer of Compare or Gaps. */
   task?: PaperTask
+  /** The file that keeps this answer. Missing on answers from before files were kept at once. */
+  file_uid?: string | null
   plan?: Plan
   /** Only with `clarify`: what the question can mean. */
   options?: string[]
@@ -168,7 +184,7 @@ interface ReviewedPaper {
 
 export interface FileSummary {
   file_uid: string
-  kind: PaperTask | 'review'
+  kind: Tool
   title: string
   updated_at: string
 }

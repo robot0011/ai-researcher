@@ -19,8 +19,8 @@ Ask questions about your own research papers and check every answer on the page 
 
 Papers, chats and files belong to a **project**. **Files** holds what you want to keep:
 
-- **Save to Files** under a comparison or a list of gaps saves it with its sources.
-- **New literature review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. Saved comparisons and gaps can become sections of it.
+- **Compare**, **Gaps** and **Review** have one form, behind the button **Tools** and the cards on an empty chat. Asking in the chat works too. Every result is kept in Files with its sources.
+- **Review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. Saved comparisons and gaps can become sections of it. Asked for in the chat, a review waits until you click **Run**.
 - You can edit a file by hand, and that part is then marked as yours. You can also mark a part and tell the AI what to change. It shows the old and the new text, and nothing changes until you accept it. A new sentence without a source, or with a number that its source does not have, is refused.
 
 The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer, or mark a paper as read, and every new chat in that project can use it. **Memory** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.

@@ -1,9 +1,9 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, SubgraphData } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, readMemoryGraph, saveAnswer, saveNote, runPlan, runTask } from './api.ts'
+import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, SubgraphData, Tool, ToolForm } from './types.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, readMemoryGraph, saveAnswer, saveNote, runPlan, runTask, writeReview } from './api.ts'
 import { arxivId } from './literature.ts'
-import { isTask } from './tasks.ts'
+import { MODES, openTool } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
 import { PaperList } from './components/PaperList.tsx'
 import { FilesPage } from './components/FilesPage.tsx'
@@ -14,6 +14,7 @@ import { PanelErrorBoundary } from './components/PanelErrorBoundary.tsx'
 import { SettingsDialog } from './components/SettingsDialog.tsx'
 import { SidePanel, SideTab } from './components/SidePanel.tsx'
 import { Splitter } from './components/Splitter.tsx'
+import { ToolsDialog } from './components/ToolsDialog.tsx'
 import { DEFAULTS, LEFT, RIGHT, loadPreferences, savePreferences, showTextSize } from './preferences.ts'
 import {
   BrainCircuit,
@@ -25,16 +26,21 @@ import {
   PanelRightOpen,
   Plus,
   Settings,
+  Wrench,
 } from 'lucide-react'
 
 // pdf.js is large, so it loads when the first source is opened.
 const PdfViewer = lazy(() => import('./components/PdfViewer.tsx'))
+
+const EMPTY_FORM: ToolForm = { tool: 'compare', text: '', paper_uids: [], file_uids: [] }
 
 interface Asked {
   text: string
   mode: ChatMode
   paperUid: string | null
   signal: AbortSignal
+  /** The form of the tool to run. */
+  form?: ToolForm
   /** The user has already said what the question means. */
   clarified?: boolean
   /** Not from memory. */
@@ -55,10 +61,11 @@ export default function App() {
   const [openSource, setOpenSource] = useState<Citation | null>(null)
   const [activeLibraryUid, setActiveLibraryUid] = useState<string>('lib_default')
   const [selectedPaperUid, setSelectedPaperUid] = useState<string | null>(null)
-  const [chatMode, setChatMode] = useState<ChatMode>('auto')
-  const [pickingForAuto, setPickingForAuto] = useState(false)
+  const [chatMode, setChatMode] = useState<(typeof MODES)[number]['id']>('auto')
   const [input, setInput] = useState('')
-  const [taskPapers, setTaskPapers] = useState<string[]>([])
+  const [storedForm, setToolForm] = useState(EMPTY_FORM)
+  /** Who opened the tools, or null while they are closed. */
+  const [toolsOpenedBy, setToolsOpenedBy] = useState<'user' | 'chat' | null>(null)
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([])
   const requestRef = useRef<AbortController | null>(null)
   const openRef = useRef<string | null>(null)
@@ -93,7 +100,12 @@ export default function App() {
 
   const indexedPapers = papers.filter((p) => p.status === 'indexed')
   // A picked paper can be deleted, or belong to the library that was open before.
-  const pickedPapers = taskPapers.filter((uid) => indexedPapers.some((p) => p.paper_uid === uid))
+  const toolForm = { ...storedForm, paper_uids: storedForm.paper_uids.filter((uid) => indexedPapers.some((p) => p.paper_uid === uid)) }
+  const showTool = (tool: Tool, form = toolForm) => setToolForm(openTool(form, tool, indexedPapers.map((p) => p.paper_uid)))
+  const openTools = (tool: Tool) => {
+    showTool(tool)
+    setToolsOpenedBy('user')
+  }
 
   const { data: chats = [], error: chatsError, refetch: refetchChats } = useQuery<ChatSummary[]>({
     queryKey: ['chats', activeLibraryUid],
@@ -123,27 +135,29 @@ export default function App() {
   }
 
   const chatMutation = useMutation({
-    mutationFn: async ({ text, mode, paperUid, signal, clarified, fresh, approved }: Asked) => {
+    mutationFn: async ({ text, mode, paperUid, signal, form, clarified, fresh, approved }: Asked) => {
       if (approved) return runPlan(approved.uid, approved.steps, signal, setLiveSteps)
       const shared = { message: text, library_uid: activeLibraryUid, chat_uid: chatUid }
       if (mode === 'literature') return findPapers({ ...shared, paper_uid: null }, signal, setLiveSteps)
-      if (isTask(mode)) return runTask({ ...shared, task: mode, paper_uids: pickedPapers }, signal, setLiveSteps)
+      if (form?.tool === 'review') return writeReview({ library_uid: activeLibraryUid, topic: text, paper_uids: form.paper_uids, file_uids: form.file_uids, chat_uid: chatUid }, signal, setLiveSteps)
+      if (form) return runTask({ ...shared, task: form.tool, paper_uids: form.paper_uids }, signal, setLiveSteps)
       const body = { ...shared, paper_uid: paperUid }
       if (mode === 'plan') return askPlan(body, !clarified, signal, setLiveSteps)
       return (mode === 'auto' ? askAuto : askAgent)({ ...body, fresh }, signal, setLiveSteps)
     },
     onSettled: () => refetchChats(),
-    onSuccess: (answer, { text, signal, approved }) => {
+    onSuccess: (answer, { text, signal, form, approved }) => {
       if (signal.aborted) return
       if ('paper_uids' in answer) {
-        // Nothing was answered, so the question goes back to where it can be sent again.
+        // Nothing was answered, so the question goes to the form of the tool, where it can be run.
         setMessages((prev) => prev.slice(0, -1))
-        setInput(text)
-        setTaskPapers(answer.paper_uids)
-        setChatMode(answer.task)
-        setPickingForAuto(true)
+        showTool(answer.task, { ...EMPTY_FORM, text: answer.topic ?? text, paper_uids: answer.paper_uids })
+        setToolsOpenedBy('chat')
         return
       }
+      // After an error the form keeps what was filled in.
+      if (form) setToolForm(EMPTY_FORM)
+      if (answer.file_uid) void queries.invalidateQueries({ queryKey: ['files', activeLibraryUid] })
       setChatUid(answer.chat_uid ?? null)
       // The answer takes the place of its plan, as it does in the saved chat.
       setMessages((prev) => approved ? prev.map((m) => (m.plan?.uid === approved.uid ? answer : m)) : [...prev, answer])
@@ -171,15 +185,14 @@ export default function App() {
     cancelRequest()
   }
 
-  const handleModeChange = (mode: ChatMode) => {
-    setChatMode(mode)
-    setPickingForAuto(false)
-  }
-
   const handleSendMessage = (text: string) => {
     ask(text, chatMode, selectedPaperUid)
     setInput('')
-    if (pickingForAuto) handleModeChange('auto')
+  }
+
+  const handleRunTool = (form: ToolForm) => {
+    setToolsOpenedBy(null)
+    ask(form.text, form.tool, null, { form })
   }
 
   // The new paper is not the one the chat was focused on, so the whole library is asked.
@@ -212,7 +225,7 @@ export default function App() {
     }
   }
 
-  const ask = (text: string, mode: ChatMode, paperUid: string | null, options: Pick<Asked, 'clarified' | 'fresh'> = {}) => {
+  const ask = (text: string, mode: ChatMode, paperUid: string | null, options: Pick<Asked, 'clarified' | 'fresh' | 'form'> = {}) => {
     openRef.current = null
     setPickedAnswer(null)
     setMessages((prev) => [
@@ -300,6 +313,7 @@ export default function App() {
     setActiveLibraryUid(libraryUid)
     setSelectedPaperUid(null)
     setFileUid(null)
+    setToolForm(EMPTY_FORM)
     handleStartNewSession()
   }
 
@@ -397,6 +411,11 @@ export default function App() {
             <span>New Chat</span>
           </button>
 
+          <button type="button" onClick={() => openTools(toolForm.tool)} className="btn-secondary" style={{ padding: '6px 11px', fontSize: '0.78rem' }} title="Compare papers, find gaps or write a literature review">
+            <Wrench style={{ width: 14, height: 14 }} />
+            <span>Tools</span>
+          </button>
+
           <button
             type="button"
             onClick={() => (showsFiles ? setPanelOpen(false) : showFiles())}
@@ -472,6 +491,19 @@ export default function App() {
         </div>
       </header>
 
+      {toolsOpenedBy && (
+        <ToolsDialog
+          form={toolForm}
+          onChange={setToolForm}
+          onPickTool={showTool}
+          papers={indexedPapers}
+          libraryUid={activeLibraryUid}
+          fromChat={toolsOpenedBy === 'chat'}
+          busy={chatMutation.isPending}
+          onRun={handleRunTool}
+          onClose={() => setToolsOpenedBy(null)}
+        />
+      )}
       {showsSettings && <SettingsDialog preferences={preferences} onPreferences={setPreferences} onClose={() => setShowsSettings(false)} />}
 
       <main style={{ flex: 1, padding: '14px', overflow: 'hidden' }}>
@@ -526,16 +558,14 @@ export default function App() {
               activeLibraryName={activeLibraryName}
               selectedPaper={selectedPaper}
               indexedPapers={indexedPapers}
-              pickedPapers={pickedPapers}
-              onPickPapers={setTaskPapers}
               onClearPaperFilter={() => setSelectedPaperUid(null)}
               input={input}
               onInputChange={setInput}
               onSendMessage={handleSendMessage}
               runningMode={chatMutation.isPending ? chatMutation.variables.mode : null}
               mode={chatMode}
-              pickingForAuto={pickingForAuto}
-              onModeChange={handleModeChange}
+              onModeChange={setChatMode}
+              onOpenTool={openTools}
               liveSteps={liveSteps}
               onStop={handleStop}
               papers={papers}
@@ -580,7 +610,6 @@ export default function App() {
                 <FilesPage
                   key={activeLibraryUid}
                   libraryUid={activeLibraryUid}
-                  indexedPapers={indexedPapers}
                   openUid={fileUid}
                   onOpen={setFileUid}
                   onUnsaved={(has) => { unsaved.current = has }}

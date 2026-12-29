@@ -14,6 +14,14 @@ const COMPONENTS: Components = {
   table: ({ children }) => <div className="table-scroll"><table>{children}</table></div>,
 }
 
+/** How every text is read, also in the test that turns it back into Markdown. */
+export const READING = {
+  remarkPlugins: [remarkGfm, remarkMath],
+  rehypePlugins: [rehypeCitations, rehypeKatex],
+  // An image address can carry data out as soon as it is shown, and answers never need one.
+  disallowedElements: ['img'],
+}
+
 interface HastNode {
   type: string
   tagName?: string
@@ -41,10 +49,7 @@ function rehypeCitations() {
 export const MarkdownText: React.FC<{ content: string }> = ({ content }) => (
   <div className="md-body">
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeCitations, rehypeKatex]}
-      // An image address can carry data out as soon as it is shown, and answers never need one.
-      disallowedElements={['img']}
+      {...READING}
       components={COMPONENTS}
     >
       {prepareMath(content)}

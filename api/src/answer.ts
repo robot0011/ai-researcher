@@ -163,13 +163,18 @@ const REROUTE_STEP = 'reroute'
 export async function* answerAutomatically(question: string, scope: SearchScope, { signal, chatUid, mayUseWeb = true }: { signal?: AbortSignal; chatUid?: string | null; mayUseWeb?: boolean } = {}): AsyncGenerator<AutoEvent> {
   const earlier = await recentQuestions(chatUid, scope.libraryUid)
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
-  const { mode, named, language, cost } = await startActiveObservation('choose-mode', async (chain) => {
+  const { mode, named, language, cost, topic } = await startActiveObservation('choose-mode', async (chain) => {
     chain.update({ input: question, metadata: { ...scope } })
     const route = await chooseRoute({ question, papers, earlier, nameLanguage: (text) => nameLanguage(text, signal), generate: (system, user) => generate('pick-mode', system, user, { json: true, signal }) })
     chain.update({ output: { mode: route.mode, papers: route.named.map((p) => p.title) } })
     return route
   }, { asType: 'chain' })
 
+  // A review takes minutes and uses credit, so only the user starts it.
+  if (mode === 'review') {
+    yield { type: 'needs_papers', task: 'review', papers: named, topic }
+    return
+  }
   const forGaps = mode === 'gaps' ? papersForGaps(named, papers) : null
   if (forGaps && !forGaps.ready) {
     yield { type: 'needs_papers', task: 'gaps', papers: forGaps.papers }

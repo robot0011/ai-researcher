@@ -24,7 +24,7 @@ import { TASKS } from './paper-tasks'
 import { REVIEW_PAPERS } from './review'
 import { runReview, toReviewFile } from './reviews'
 import { findProblem } from './plan'
-import { acceptSuggestion, changeFile, createFile, deleteFile, findTaskAnswer, listFiles, readFile, refuseSuggestion, suggestChange } from './project-files'
+import { acceptSuggestion, changeFile, createFile, deleteFile, findTaskAnswer, keepAnswer, listFiles, readFile, refuseSuggestion, suggestChange } from './project-files'
 import { listPaperUids, listPapers } from './search'
 import { streamLines } from './stream'
 import { checkSettings, clearSettings, describeSettings, saveSettings } from './settings'
@@ -231,10 +231,11 @@ const questionBody = t.Composite([chatBody, t.Object({ fresh: t.Optional(t.Boole
 
 type ChatTurn = Pick<typeof chatBody.static, 'message' | 'library_uid' | 'chat_uid'>
 
-const withChat = async (body: ChatTurn, answer: StoredAnswer, memoryKey?: string | null) => ({
-  ...answer,
-  chat_uid: await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer, memoryKey }),
-})
+async function withChat(body: ChatTurn, answer: StoredAnswer, memoryKey?: string | null) {
+  const library = body.library_uid && 'task' in answer ? await findLibrary(body.library_uid) : null
+  const kept = { ...answer, ...(library && { file_uid: await keepAnswer(library.id, body.message, answer) }) }
+  return { ...kept, chat_uid: await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer: kept, memoryKey }) }
+}
 
 type StepEvent = Exclude<AgentEvent, { type: 'answer' }>
 
@@ -298,7 +299,7 @@ const streamAndSave = (request: Request, answer: (signal: AbortSignal) => AsyncG
     let steps: { id: string }[] = []
     for await (const event of answer(signal)) {
       if (event.type === 'needs_papers') {
-        yield { type: event.type, task: event.task, paper_uids: event.papers.map((p) => p.uid) }
+        yield { type: event.type, task: event.task, paper_uids: event.papers.map((p) => p.uid), topic: event.topic }
       } else if (event.type === 'remembered') {
         yield { type: 'answer', ...(await save({ ...event.answer, steps, cost: event.cost, remembered_at: event.answer.created_at, created_at: new Date().toISOString() })) }
       } else if (event.type !== 'answer') {
@@ -352,7 +353,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     {
       body: questionBody,
       detail: {
-        description: 'Chooses agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Ends with `needs_papers` instead of an answer when the user has to pick the papers first.',
+        description: 'Chooses agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Ends with `needs_papers` instead of an answer when the user has to pick the papers first, and always when they ask for a literature review.',
       },
     },
   )
@@ -533,14 +534,12 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
     async ({ body }) => {
       const found = await findTaskAnswer(body.chat_uid, body.created_at)
       if (!found) return status(404, { detail: 'This answer is no longer in the chat' })
-      const { libraryId, task, question, answer, sources } = found
-      if (!task || sources.length === 0) return status(400, { detail: 'Only a comparison or a list of gaps can be saved as a file' })
-      const title = question.replace(/\s+/g, ' ').trim().slice(0, 120)
-      return showFile(await createFile({ libraryId, kind: task, title, content: answer.content, sources }))
+      const uid = await keepAnswer(found.libraryId, found.question, found.answer)
+      return uid ? showFile(uid) : status(400, { detail: 'Only a comparison or a list of gaps can be saved as a file' })
     },
     {
       body: t.Object({ chat_uid: t.String(), created_at: t.String({ maxLength: 40 }) }),
-      detail: { description: 'Keeps a saved answer of Compare or Gaps as a file. The answer is named by its chat and its time, and its text is read from the chat.' },
+      detail: { description: 'Keeps a saved answer of Compare or Gaps as a file. New answers are kept without this, and have a `file_uid`. The answer is named by its chat and its time, and its text is read from the chat.' },
     },
   )
   .post(
@@ -557,14 +556,20 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
         return status(400, { detail: 'Only comparisons and gaps saved in this project can go into a review' })
       }
       return streamLines(request, async function* (signal) {
+        let steps: { id: string }[] = []
         for await (const event of runReview(topic, papers, { signal })) {
-          if (event.type !== 'review') yield event
-          else {
-            const { file, checked } = toReviewFile(topic, event.review, included)
-            const saved = await readFile(await createFile({ ...file, libraryId: library.id }, checked))
-            if (!saved) throw new Error('The review was not saved.')
-            yield { type: 'file', file: fileJson(saved) }
+          if (event.type !== 'review') {
+            steps = addToSteps(steps, event)
+            yield event
+            continue
           }
+          const { file, checked, short } = toReviewFile(topic, event.review, included)
+          const answer = {
+            role: 'assistant' as const, kind: 'review', ...short, steps, cost: event.review.cost,
+            file_uid: await createFile({ ...file, libraryId: library.id }, checked),
+            created_at: new Date().toISOString(),
+          }
+          yield { type: 'answer', ...(await withChat({ message: topic, library_uid: body.library_uid, chat_uid: body.chat_uid }, answer)) }
         }
       }, (error) => describeError(error).detail)
     },
@@ -574,8 +579,9 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
         topic: t.String({ minLength: 1, maxLength: 300 }),
         paper_uids: t.Array(t.String(), { maxItems: 100 }),
         file_uids: t.Optional(t.Array(t.String(), { maxItems: 10 })),
+        chat_uid: t.Optional(t.Nullable(t.String())),
       }),
-      detail: { description: 'Writes a literature review of the chosen papers on one topic and saves it as a file. The comparisons and gaps named in `file_uids` become sections of it, unchanged. Streams `calls` and `results` for each step, then `file` or `error`.' },
+      detail: { description: 'Writes a literature review of the chosen papers on one topic and saves it as a file. The comparisons and gaps named in `file_uids` become sections of it, unchanged. Streams the same events as `/api/chat/agent`. The answer has `kind: "review"` and holds only the summary, and `file_uid` names the file.' },
     },
   )
   .get('/:uid', ({ params }) => showFile(params.uid))

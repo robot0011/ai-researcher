@@ -839,9 +839,13 @@ test('keeps a comparison as a file that the user can change, and shows what was 
   }
   const answer = await task('compare')
   expect(answer.task).toBe('compare')
+  // It is a file already, so saving it again makes no second one.
+  expect((await call('GET', `/api/files/${answer.file_uid}`)).body).toMatchObject({ kind: 'compare', content: answer.content })
+  expect((await call('GET', `/api/chats/${answer.chat_uid}`)).body.messages[1].file_uid).toBe(answer.file_uid)
   const save = (a: any) => call('POST', '/api/files', { chat_uid: a.chat_uid, created_at: a.created_at })
   const { status, body: file } = await save(answer)
   expect(status).toBe(200)
+  expect(file.file_uid).toBe(answer.file_uid)
   expect(file).toMatchObject({ kind: 'compare', title: 'Compare them', library_uid: library, content: answer.content, version: 1, review: null, suggestion: null })
   expect(file.citations).toEqual(answer.citations)
   expect(file.blocks.map((b: any) => b.by_hand)).toEqual([false, false])
@@ -889,8 +893,11 @@ test('writes a review as a file, puts saved comparisons in it, and sends none of
   forgetTraces()
   const { events } = await write({ topic: ' time ', file_uids: [saved.file_uid] })
   expect(events.filter((e) => e.type === 'calls').flatMap((e) => e.calls.map((c: any) => c.tool))).toEqual(['plan_questions', 'read_for_review', 'read_for_review', 'link_claims', 'write_review'])
-  const { type, file } = events.at(-1)
-  expect(type).toBe('file')
+  const shown = events.at(-1)
+  expect(shown).toMatchObject({ type: 'answer', kind: 'review', content: 'Private summary. [1]', citations: [{ number: 1, text: 'Rockets fly for hours' }] })
+  const chat = (await call('GET', `/api/chats/${shown.chat_uid}`)).body
+  expect(chat.messages).toMatchObject([{ role: 'user', content: 'time' }, { kind: 'review', file_uid: shown.file_uid }])
+  const file = (await call('GET', `/api/files/${shown.file_uid}`)).body
   expect(file).toMatchObject({ kind: 'review', title: 'time', library_uid: library, version: 1 })
   expect(file.content).toStartWith('## In short\n\nPrivate summary. [1]\n\n## Private theme\n\nPrivate text. [1][2]\n\n## Comparison: Compare them\n\n')
   expect(file.review).toMatchObject({
@@ -1088,6 +1095,10 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   expect(literature.slice(0, 2)).toEqual(chosen('literature'))
   expect(literature.at(-1)).toMatchObject({ type: 'answer', kind: 'literature', citations: [{ reason: 'Explains cats.' }] })
   expect(literature.at(-1).cost).toBeCloseTo(0.0025) // Choosing the mode already named the language, so it is not asked again.
+
+  // A review costs time and credit, so Auto only prepares it.
+  route = { mode: 'review', papers: [2], topic: 'sleep' }
+  expect(await ask()).toEqual([{ type: 'needs_papers', task: 'review', paper_uids: [uids[1]], topic: 'sleep' }])
 
   const before = (await call('GET', `/api/chats?library_uid=${library}`)).body.length
   comparedThings = [{ name: 'Cats', paper: 1 }]

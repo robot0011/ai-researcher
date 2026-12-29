@@ -324,7 +324,7 @@ What to know about its answers:
 
 ## Literature review
 
-The panel **Files** writes a review of 2 to 20 papers on one topic and saves it as a file. The order and the checks are code. The files in `api/src/skills/literature-review` tell the models what to note, how to group and how to write.
+**Review** in the form **Tools** writes a review of 2 to 20 papers on one topic and saves it as a file. The chat shows its summary. Auto recognises a request for a review and fills in the topic and papers, but only the user starts it. The order and the checks are code. The files in `api/src/skills/literature-review` tell the models what to note, how to group and how to write.
 
 ```mermaid
 flowchart TB
@@ -352,7 +352,7 @@ The checks cannot tell whether a sentence without numbers says more than its cla
 
 ## Files
 
-A file is a comparison, a list of gaps or a literature review that the user keeps (`project-files.ts`, table `files`). It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
+A file is a comparison, a list of gaps or a literature review (`project-files.ts`, table `files`). Each is kept as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
 
 `blocks.ts` cuts the text into headings, paragraphs, list items and tables. The file keeps the blocks that came out of a checked step, and any other block is shown as "Edited by hand". A file has a version, and a change made on an old one is refused.
 
