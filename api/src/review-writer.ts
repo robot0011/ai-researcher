@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { type FoundSource, type NumberedSource, escapeMarkup } from './agent'
-import { retryOnce } from './extract'
+import { retryOnce } from './retry'
 import { LLMError, parseReply } from './llm'
 import { usesOnlyNumbersOf } from './numbers'
 import { type TaskPaper, cellText, toTable } from './paper-tasks'

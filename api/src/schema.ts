@@ -24,9 +24,13 @@ export const papers = pgTable(
     title: text().notNull(),
     abstract: text().notNull().default(''),
     totalPages: integer('total_pages').notNull().default(0),
+    /** Not used any more. It stays, so that the version tagged with-knowledge-graph still runs on this database. */
     totalEntities: integer('total_entities').notNull().default(0),
     status: text({ enum: ['processing', 'indexed', 'failed'] }).notNull().default('processing'),
     errorMessage: text('error_message'),
+    /** Whether the table `experiments` holds what this paper tested. */
+    experimentsStatus: text('experiments_status', { enum: ['waiting', 'read', 'failed'] }).notNull().default('waiting'),
+    experimentsError: text('experiments_error'),
     /** When the user marked the paper as read. */
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -45,6 +49,24 @@ export const chunks = pgTable(
     section: text(),
     text: text().notNull(),
     embedding: vector({ dimensions: 768 }).notNull(),
+  },
+  (t) => [index().on(t.paperId)],
+)
+
+// What each paper tested, one row for each method and dataset. A model reads it, and code checks the quote and the names.
+export const experiments = pgTable(
+  'experiments',
+  {
+    id: id(),
+    paperId: integer('paper_id').notNull().references(() => papers.id, { onDelete: 'cascade' }),
+    /** The position of the passage that says it. */
+    position: integer().notNull(),
+    page: integer().notNull(),
+    method: text().notNull(),
+    dataset: text().notNull(),
+    baselines: jsonb().$type<string[]>().notNull(),
+    metrics: jsonb().$type<{ name: string; value: string | null }[]>().notNull(),
+    quote: text().notNull(),
   },
   (t) => [index().on(t.paperId)],
 )
@@ -84,7 +106,7 @@ export const projectFiles = pgTable(
     id: id(),
     uid: text().notNull().unique(),
     libraryId: integer('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
-    kind: text({ enum: ['compare', 'gaps', 'review'] }).notNull(),
+    kind: text({ enum: ['compare', 'gaps', 'review', 'proposal'] }).notNull(),
     title: text().notNull(),
     content: text().notNull(),
     sources: jsonb().$type<Citation[]>().notNull(),

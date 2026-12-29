@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { escapeMarkup } from './agent'
 import { readChat } from './chats'
-import { retryOnce } from './extract'
+import { retryOnce } from './retry'
 import { LLMError, SHORT_REPLY, generate, parseReply } from './llm'
 
 // The short memory of a chat: "and the newest version?" --> "What is the newest version of ROS 2?" --> answered like any question.

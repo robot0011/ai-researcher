@@ -36,15 +36,17 @@ Click a source number and the PDF opens with the passage marked. The open book n
 question -> 50 closest passages (Qdrant) -> reranker keeps 5 -> model answers with source numbers
 ```
 
-The knowledge graph (Neo4j) is **switched off** for now. It took most of the time that indexing needs, and [it is not shown that it gives better answers](#does-the-graph-help). Without it, a paper of 16 pages was ready in 8 seconds and one of 30 pages in 25. With `USE_GRAPH=on` in `.env`, the agent also gets related passages from it and can answer "which methods were tested on PopQA?" by following links between papers.
+After a paper is added, a model reads in the background which methods it tested, on which data, against what and with which score. Code keeps only what the paper shows, with the page. The tab **Experiments** shows this for all papers of a project.
 
-Neo4j also holds your notes and the papers you read, linked to the same papers and names. So the agent can answer "what did I conclude about CRAG, and what should I read next?" in a new chat. The scores below were measured before this tool, and the one that reads a single section of a paper, were added.
+**Research plan** starts from a gap or your own idea and asks five questions: research question, hypothesis, method, data, and your time and tools. The AI suggests answers from your papers, and you choose or write your own. The finished plan is a file that says what is from a paper, what you decided and what the AI suggested. It is compared only with the papers in the project, so it cannot say whether an idea is new.
+
+There was a knowledge graph in Neo4j. It took most of the time that indexing needs, and [it was not shown that it gives better answers](#does-the-graph-help), so it was removed. The agent can use your notes, such as in "what did I conclude about CRAG?", in a new chat. The scores below were measured before this tool, and the one that reads a single section of a paper, were added.
 
 Plan mode writes all steps first and code runs them. A plan that searches the web, or checks more than 10 papers, waits until you approve it. Its answers have not been measured yet, so the scores below do not cover it.
 
 The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are fixed pipelines instead: Compare asks the same aspects of everything it compares, and Gaps reads every chosen paper and checks each gap against the library. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
 
-Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, Neo4j, RustFS (S3), LangGraph.js, Langfuse and React.
+Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, RustFS (S3), LangGraph.js, Langfuse and React.
 
 ## How good are the answers?
 
@@ -62,7 +64,7 @@ What these numbers do not show:
 
 - Claude wrote most of the questions and graded the answers. No person has checked the grades.
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
-- The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions. Quick is no longer a mode of the app: since December 2026 the agent answers those questions too, and Quick is only the baseline here.
+- The app had a knowledge graph when this was measured, and has none now. The table is from before that graph got its semantic model. With the later graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions. Quick is no longer a mode of the app: since December 2026 the agent answers those questions too, and Quick is only the baseline here.
 - Edits by the AI were tried on a handful of parts and have not been measured. Code checks the source and the numbers of a sentence, not whether the source says the same.
 - The gaps that Gaps finds have not been graded. They are checked against your library, so work outside it may have filled them.
 
@@ -82,6 +84,8 @@ A question such as "what batch size did REALM, DPR and Fusion-in-Decoder use?" n
 
 ### Does the graph help?
 
+The app had a knowledge graph in Neo4j until December 2026. These measurements are why it is gone. The git tag `with-knowledge-graph` holds the last version with it.
+
 17 questions were kept aside and asked once, after the code was finished (December 2026). Their answers are spread over several papers, such as "which papers test on Natural Questions?", or are only found through another paper.
 
 | | Plain RAG | Agent without graph | Agent with graph | Agent that chooses |
@@ -93,7 +97,7 @@ A question such as "what batch size did REALM, DPR and Fusion-in-Decoder use?" n
 
 - **An agent is clearly better than plain RAG on these questions.**
 - **The agent with the graph came first, but its lead over the same agent without a graph is small enough to be luck.** After the second look, it won four questions and lost two.
-- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so it was removed from the code. The agent in the app always has the graph and decides for itself when to open it.
+- **Choosing when to use the graph did not pay off.** The last column is an agent for which a small model call decides that first. It was no better than having no graph, so it was removed from the code. The agent in the app then always had the graph, and decided for itself when to open it.
 - On 30 questions about one fact, all three older versions were right 29 times. The graph adds nothing there.
 
 About the numbers:
@@ -145,8 +149,8 @@ The app has no user accounts, so run it on your own computer and not on a public
 
 ```bash
 bun run check                                                 # types and tests, no network
-docker compose --profile test up -d --wait db vectors graph-test
-bun run --cwd api test:db                                     # real Postgres, Qdrant, Neo4j and S3, fake OpenRouter
+docker compose up -d --wait db vectors
+bun run --cwd api test:db                                     # real Postgres, Qdrant and S3, fake OpenRouter
 ```
 
 GitHub Actions runs both on every push to `main` and every pull request, and checks that the Docker image starts. No API key is needed.

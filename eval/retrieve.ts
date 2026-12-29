@@ -7,7 +7,6 @@ import { indexSamplePapers } from './papers'
 import type { Results } from './score'
 
 const { DEFAULT_LIBRARY, closeDatabase, prepareDatabase } = await import('../api/src/db')
-const { closeGraph } = await import('../api/src/graph')
 const { findPassages } = await import('../api/src/search')
 const { prepareVectors } = await import('../api/src/vectors')
 
@@ -15,7 +14,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const questions = await loadQuestions()
 
 await Promise.all([prepareDatabase(), prepareVectors()])
-const arxivId = await indexSamplePapers({ graph: false }) // Retrieval scores do not depend on the graph.
+const arxivId = await indexSamplePapers()
 
 const results: Results = {}
 for (const question of questions) {
@@ -24,4 +23,4 @@ for (const question of questions) {
 }
 await mkdir(`${root}/eval/results`, { recursive: true })
 await Bun.write(resultFile('typescript.json'), JSON.stringify({ 'typescript with Qdrant': results }, null, 1))
-await Promise.all([closeDatabase(), closeGraph()])
+await closeDatabase()

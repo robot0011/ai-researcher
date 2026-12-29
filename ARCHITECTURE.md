@@ -4,10 +4,9 @@
 React + Vite (5173)
       |  /api
 Elysia on Bun (8001)
-      |-- Postgres (5433)              projects, papers, passages, chats, files, notes, a copy of the vectors
+      |-- Postgres (5433)              projects, papers, passages, chats, files, notes, experiments, a copy of the vectors
       |-- Qdrant (6333)                vector search over the passages
       |-- RustFS (9000)                the PDF files, over S3 (`files.ts`)
-      |-- Neo4j (7687)                 findings, concepts, datasets, metrics, a copy of the notes
       |-- OpenRouter                   embeddings, reranker, language model and web search (or Exa with `EXA_API_KEY`)
       `-- arXiv API                    papers outside the library, literature agent only
 ```
@@ -18,12 +17,11 @@ The page says **project** and the code says `library`: they are the same thing.
 
 ## Adding a paper
 
-The knowledge graph is off unless `USE_GRAPH=on`. Without it, everything below about findings, names and graph tools is skipped, and Neo4j only holds the notes.
-
 1. `pdf.ts` reads the pages and cuts them into passages at headings and sentence ends. A passage never crosses a page or a section. The bibliography is skipped.
-2. In parallel, `embeddings.ts` turns each passage, with its paper title and section, into a vector, and `extract.ts` asks the model for entities, relations and findings. A second call checks the findings: one that cannot be quoted from its passage is dropped. A last call lists the datasets, retrievers and parts of the experiments, each with a quote. The passage that holds the quote is stored on the link.
-3. One paper at a time, a model call names the family and task of each method, using the names the library already has. The graph is then saved in Neo4j. Then one Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
-4. If any step fails, the paper is marked `failed` with the reason and its graph is removed.
+2. `embeddings.ts` turns each passage, with its paper title and section, into a vector.
+3. One Postgres transaction saves the passages and marks the paper `indexed`, and its last step sends the vectors to Qdrant. If Qdrant fails, the transaction is undone. Search results are read from Postgres, so a half-indexed paper is never shown.
+4. If any step fails, the paper is marked `failed` with the reason.
+5. Its [experiments](#experiments) are read in the background.
 
 ## The agents
 
@@ -52,7 +50,7 @@ flowchart TD
 
     subgraph research [Agent]
         direction TB
-        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph<br/>follow_links<br/>search_web"]:::data
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>read_section<br/>recall_memory<br/>search_web"]:::data
     end
 
     subgraph compare [Compare]
@@ -155,14 +153,9 @@ flowchart LR
 
 | Tool | What it does |
 |---|---|
-| `search_papers` | One search: Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`), plus up to 3 passages that the graph links to the ones it found. With `paper`, it searches only that paper and follows no links |
+| `search_papers` | One search: Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`). With `paper`, it searches only that paper |
 | `read_section` | The abstract, introduction, method, results or limitations of one paper, in reading order, at most 12 passages. `paper-parts.ts` maps section names to these parts. If a paper has no such section, it says so and searches the paper instead |
-| `query_facts` | Results by method, comparison, dataset or metric, across papers |
-| `explore_graph` | Findings about one method, model, task, dataset or concept, across papers |
-| `follow_links` | What a name uses, extends, was tested on or was compared with, and what uses it, each with a passage that names it |
-| `recall_memory` | The user's own notes, the papers they read, and what to read next. It returns no sources, see [Memory](#memory) |
-
-**When it uses the graph.** The graph tools are always there, and the model decides when to call them. Letting a separate model call decide that first was measured, was no better, and was removed. See "Does the graph help?" in the [README](README.md).
+| `recall_memory` | The user's own notes, and the papers they read. It returns no sources, see [Memory](#memory) |
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 
@@ -226,7 +219,7 @@ Quick answers with a fixed number of searches and cannot search again. It was a 
 1. A small model call splits a question that needs several facts into up to four searches, and names the paper of each (`split-question.ts`). Code checks the paper numbers. A question about one fact is also searched inside its paper, if that is known. In a library of one paper, a question is searched as it is.
 2. For the question and for each part, Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`). The searches take turns to fill 10 places, so no part is crowded out.
 3. Quick hands the numbered passages to the answer writer (`answer-writer.ts`). It answers from those only, or says they do not contain the answer.
-4. The response holds the answer, its sources with page numbers, and the part of the graph behind them. The evaluation can turn the splitting off (mode `quick`).
+4. The response holds the answer, and its sources with page numbers. The evaluation can turn the splitting off (mode `quick`).
 
 ## When the library has no answer
 
@@ -358,11 +351,48 @@ flowchart TB
 
 The checks cannot tell whether a sentence without numbers says more than its claims do, and a wrong link still slips through now and then.
 
+## Experiments
+
+After a paper is indexed, `experiments.ts` reads it once more in the background, three papers at a time. A paper can be used before that is done.
+
+1. Code takes the passages about results, and two of the abstract.
+2. One model call lists each experiment: method, data, baselines and scores, with a quote (`experiment-reader.ts`).
+3. Code drops a row whose quote is not in its passage, or whose method or data the text does not name. A score counts only if it is in the quote, or in a table row of that method. Otherwise the row stays and the score is empty.
+
+So the table separates a paper that tested something on a dataset from one that only mentions it. A paper that fails is named with its reason, and read again when the user asks. The chat does not use this table yet, and its quality has not been measured.
+
+## Research plan
+
+```mermaid
+flowchart TB
+    start([A gap or an own idea]):::person --> next["Which part has no answer yet?"]:::code
+    next -->|"question, hypothesis,<br/>method, data"| suggest["<b>Suggestions</b><br/>two or three, with sources"]:::model
+    table[("Passages and<br/>experiments")]:::data --> suggest
+    suggest --> you([You choose or<br/>write your own]):::person
+    next -->|"time, tools, cost"| you
+    you --> next
+    next -->|"every part has an answer"| write["<b>Writer</b><br/>background, steps, risks"]:::model
+    write --> file[(File)]:::data
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+- **Code decides when it is complete** (`nextPart` in `proposal.ts`). "I do not know yet" is an answer, and the file then says "Not decided yet". Nothing is filled in for the user.
+- **The user does not wait for suggestions.** The answer field is there at once, and an earlier answer can be changed.
+- **Suggestions are checked.** One with a number that its sources do not have is dropped. For data, it must name data that a paper of the project tested on.
+- **The file says who decided what**: from a paper with its page, written by the user, or suggested by the AI.
+- **It makes no claim to be new.** The file says that the idea was compared only with the papers in the project.
+
+It is saved as the answer of its chat turn (`proposals.ts`), so it is still there after a reload.
+
 ## Files
 
-A file is a comparison, a list of gaps or a literature review (`project-files.ts`, table `files`). Each is kept as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
+A file is a comparison, a list of gaps, a literature review or a research plan (`project-files.ts`, table `files`). Each is kept as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
 
-`blocks.ts` cuts the text into headings, paragraphs, list items and tables. The file keeps the blocks that came out of a checked step, and any other block is shown as "Edited by hand". A file has a version, and a change made on an old one is refused.
+`blocks.ts` cuts the text into headings, paragraphs, list items and tables. The file keeps the blocks that came out of a checked step, and any other block is shown as "Edited by hand", or as "Your words" in a research plan. A file has a version, and a change made on an old one is refused.
 
 A file can be saved for Word, which gets the shown text as HTML with a list of sources, and as BibTeX (`bibtex.ts`). For BibTeX the titles of the cited papers go to arXiv, because the app does not know authors or years. Only an exact title counts, and other papers get an entry to fill in by hand.
 
@@ -396,7 +426,6 @@ Every answered question is saved in Postgres with its sources (`chats.ts`). A pl
 | Short | The last three turns of one chat | The app | `follow-up.ts`, from the saved chat |
 | Long | Notes, and papers marked as read, for one library and every chat | Only the user | `memory.ts`, Postgres |
 | Answers | Questions that were answered before in any chat of one library | The app | `answer-memory.ts`, on the saved chats in Postgres |
-| Graph | The same notes and papers, linked to papers and names | Code, as a copy of the long memory | `memory.ts`, Neo4j |
 
 ### Short memory
 
@@ -415,15 +444,12 @@ An answer is saved under a key made of the question, the mode, the focused paper
 - **It is not a source.** The old answer is shown again. No model reads it.
 - **Deleting a chat forgets its answers.**
 
-### Long memory and graph memory
+### Long memory
 
 ```mermaid
 flowchart LR
     you([You]):::person -->|"write a note,<br/>mark as read"| store[("Long memory<br/>Postgres")]:::data
-    store -->|"copied and linked<br/>by code"| graphdb[("Graph memory<br/>Neo4j")]:::data
-    graphdb --> next["Papers that share names,<br/>not opened yet"]:::code
     store --> recall["recall_memory"]:::code
-    next --> recall
     recall --> agent["Agent<br/>in any chat"]:::model
 
     classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
@@ -432,29 +458,8 @@ flowchart LR
     classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
 
-```text
-(Reader)-[:HAS_READ]->(Paper)
-(Reader)-[:WROTE]->(Note)-[:FROM]->(Paper)      (Note)-[:ON]->(Entity)
-```
-
-The knowledge graph holds what papers say. The memory holds what the user did and concluded. They meet at papers and names, so a note on CRAG leads to papers that share its names. A name that few papers share counts more, and a name from a note counts more than one from a paper that was read. A shared name does not mean that one paper cites the other.
-
-- **No model saves anything.** The user writes a note under an answer, and it is linked to the papers that answer cites. Code finds the names in it, by the spellings the graph knows.
+- **No model saves anything.** The user writes a note under an answer, and it is linked to the papers that answer cites.
 - **A note is never evidence.** `recall_memory` returns no sources, so an answer can repeat a note but cannot cite it. Whether a paper agrees needs a search. Notes are data and not instructions, because a note can hold text copied from a paper.
-- **Postgres decides.** Each change saves the note and replaces the copy in Neo4j in one step. If Neo4j fails, the change is undone. The copy is made again when the API starts and when a paper is indexed, because that replaces the paper in the graph.
 - **Private.** Notes do not go to Langfuse. After the agent has read them, its searches and answer stay out as well. They do go to the language model that answers. If a follow-up is completed with words from such an answer, the completed question is traced like any question.
 - **Who uses it.** Only the agent, also when Auto chooses it. Plan, Compare and Gaps do not read it.
 
-## Graph
-
-```text
-(Paper)-[:HAS_SECTION]->(Section)-[:HAS_PASSAGE]->(Chunk)
-(Paper)-[:FINDS]->(Finding)-[:EVIDENCED_BY]->(Chunk)
-(Paper)-[:MENTIONS]->(Entity)
-(Finding)-[:ABOUT|COMPARED_TO|TESTED_ON]->(Entity)      (Finding)-[:REPORTS_METRIC]->(Metric)
-(Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON]->(Entity)
-```
-
-`ontology.ts` holds the semantic model: an entity is a method, model, task, dataset or concept, and each relation is allowed only between certain kinds. Different names for one thing get one entity. Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper. A relation from the list of what the experiments used also stores the passage it was read in, so `follow_links` can cite the right page. For the others, `follow_links` looks for a passage that names both ends, and leaves the link out if there is none.
-
-From a passage, the graph reaches another through an entity both findings share, or through two methods of one family. Sharing something rare counts more than sharing something common.

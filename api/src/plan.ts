@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { escapeMarkup } from './agent'
 import { env } from './env'
-import { retryOnce } from './extract'
+import { retryOnce } from './retry'
 import { LLMError, parseReply } from './llm'
 import { type TaskPaper, languageName } from './paper-tasks'
 

@@ -15,7 +15,6 @@ const describe = (source: Citation, title: string) =>
     title,
     source.section,
     source.score !== undefined && `Similarity to the question: ${source.score.toFixed(2)}`,
-    source.via && `Found through the graph: ${source.via.join(', ')}`,
   ].filter(Boolean).join('. ')
 
 export const SourceList: React.FC<SourceListProps> = ({ content, citations, paperTitle, openSource, onOpenSource }) => {

@@ -18,7 +18,6 @@ export interface Paper {
   doi?: string
   total_pages: number
   total_chunks: number
-  total_entities: number
   status: 'pending' | 'processing' | 'indexed' | 'failed'
   error_message?: string | null
   /** When the user marked the paper as read. */
@@ -28,33 +27,10 @@ export interface Paper {
 
 export type str = string
 
-export interface GraphNode {
-  id: string
-  label: string
-  properties: Record<string, any>
-  x?: number
-  y?: number
-  vx?: number
-  vy?: number
-}
-
-export interface GraphEdge {
-  source: string
-  target: string
-  type: string
-}
-
-export interface SubgraphData {
-  nodes: GraphNode[]
-  edges: GraphEdge[]
-}
-
 /** What the user saved in a library. Only the user adds to it. */
 export interface Memory {
-  notes: { note_uid: string; text: string; question: string | null; paper_uids: string[]; topics: string[]; created_at: string }[]
+  notes: { note_uid: string; text: string; question: string | null; paper_uids: string[]; created_at: string }[]
   read: string[]
-  /** Papers that share names with what the user read or noted, but that they have not opened. */
-  next: { paper_uid: string; title: string; via: string[] }[]
 }
 
 export interface NewNote {
@@ -76,7 +52,6 @@ export interface Citation {
   url?: string
   /** Why a paper on arXiv was suggested. */
   reason?: string
-  via?: string[]
 }
 
 export interface AgentStep {
@@ -91,14 +66,14 @@ export interface AgentStep {
 export type PaperTask = 'compare' | 'gaps'
 
 /** What the user can start with chosen papers. Each result is kept as a file. */
-export type Tool = PaperTask | 'review'
+export type Tool = PaperTask | 'review' | 'proposal'
 
 /** What a tool form holds. */
 export interface ToolForm {
   tool: Tool
   text: string
   paper_uids: string[]
-  /** Saved comparisons and gaps that go into a review. */
+  /** Saved comparisons and gaps that go into a review, or the file with the gap that a research plan starts from. */
   file_uids: string[]
 }
 
@@ -130,22 +105,56 @@ export interface Plan {
   base_cost: number
 }
 
+export type ProposalPart = 'question' | 'hypothesis' | 'method' | 'evaluation' | 'limits'
+
+/** A research plan that is being made by answering questions. The finished plan is a file. */
+export interface Proposal {
+  uid: string
+  status: 'open' | 'done'
+  idea: string
+  from_gap: boolean
+  /** A text of null: the user does not know it yet. */
+  answers: Partial<Record<ProposalPart, { text: string | null; from: 'user' | 'ai'; sources: number[] }>>
+  suggestions: Partial<Record<ProposalPart, { text: string; sources: number[] }[]>>
+}
+
+/** What a paper really tested. */
+export interface Experiment {
+  paper_uid: string
+  title: string
+  chunk_uid: string
+  page_number: number
+  method: string
+  dataset: string
+  baselines: string[]
+  /** A value of null: the score was not found in the passage. */
+  metrics: { name: string; value: string | null }[]
+  quote: string
+}
+
+export interface Experiments {
+  experiments: Experiment[]
+  /** Papers that are still to be read. */
+  waiting: number
+  failed: { paper_uid: string; title: string; error: string | null }[]
+}
+
 export interface ChatMessage {
   id?: number
   role: 'user' | 'assistant'
   content: string
   /** Suggested papers, a reply to a greeting, an explanation from the web, a plan to approve, or a question back, instead of an answer from the library. */
-  kind?: 'literature' | 'chat' | 'web' | 'plan' | 'clarify' | 'review'
+  kind?: 'literature' | 'chat' | 'web' | 'plan' | 'clarify' | 'review' | 'proposal'
   /** Only on an answer of Compare or Gaps. */
   task?: PaperTask
   /** The file that keeps this answer. Missing on answers from before files were kept at once. */
   file_uid?: string | null
   plan?: Plan
+  proposal?: Proposal
   /** Only with `clarify`: what the question can mean. */
   options?: string[]
   /** The library does not answer this question. */
   missing?: boolean
-  subgraph?: SubgraphData
   citations?: Citation[]
   steps?: AgentStep[]
   cost?: number

@@ -17,7 +17,6 @@ export interface FoundSource {
   url?: string
   paperUid?: string
   score?: number
-  via?: string[]
 }
 export type NumberedSource = FoundSource & { number: number }
 

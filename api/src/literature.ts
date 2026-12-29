@@ -3,8 +3,7 @@ import { type AgentEvent, type AgentTool, type CallModel, type NumberedSource, T
 import { callModel } from './agent-model'
 import { type ArxivPaper, ArxivError, searchArxiv } from './arxiv'
 import { env } from './env'
-import { retryOnce } from './extract'
-import type { GraphData } from './graph'
+import { retryOnce } from './retry'
 import { LLMError, SHORT_REPLY, generate, parseReply } from './llm'
 import { languageName } from './paper-tasks'
 import { type SearchScope, listPapers } from './search'
@@ -42,7 +41,7 @@ Reply with only JSON: {"language": "English"}`
 
 export type Suggestion = NumberedSource & { reason: string }
 type Step = Exclude<AgentEvent, { type: 'answer' }>
-export type LiteratureAnswer = Omit<Extract<AgentEvent, { type: 'answer' }>, 'sources'> & { kind: 'literature'; sources: Suggestion[]; graph: GraphData }
+export type LiteratureAnswer = Omit<Extract<AgentEvent, { type: 'answer' }>, 'sources'> & { kind: 'literature'; sources: Suggestion[] }
 
 export interface LiteratureOptions {
   question: string
@@ -143,7 +142,7 @@ export async function* findLiterature({ question, owned, callModel, search, name
     if (suggestions.length === 0 && found > 0 && !/^\W*none\b/i.test(event.content)) {
       throw new LLMError('The language model did not name any papers in a usable form.')
     }
-    yield { ...event, cost: event.cost + languageCost, kind: 'literature', content: suggestions.length > 0 ? FOUND : NOTHING, sources: suggestions, graph: { nodes: [], edges: [] } }
+    yield { ...event, cost: event.cost + languageCost, kind: 'literature', content: suggestions.length > 0 ? FOUND : NOTHING, sources: suggestions }
   }
 }
 

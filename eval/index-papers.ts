@@ -4,8 +4,7 @@ import '../api/test-db/setup'
 import { indexSamplePapers } from './papers'
 
 const { closeDatabase, prepareDatabase } = await import('../api/src/db')
-const { closeGraph, prepareGraph } = await import('../api/src/graph')
 const { prepareVectors } = await import('../api/src/vectors')
-await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
-await indexSamplePapers({ graph: true, only: process.argv[2] })
-await Promise.all([closeDatabase(), closeGraph()])
+await Promise.all([prepareDatabase(), prepareVectors()])
+await indexSamplePapers({ only: process.argv[2] })
+await closeDatabase()

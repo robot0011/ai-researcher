@@ -4,7 +4,6 @@ import { makePdf } from '../api/test-db/make-pdf'
 
 const { answerQuestion, answerWithAgent, answerWithComparison } = await import('../api/src/answer')
 const { closeDatabase, db, prepareDatabase } = await import('../api/src/db')
-const { closeGraph, prepareGraph } = await import('../api/src/graph')
 const { prepareVectors } = await import('../api/src/vectors')
 const { indexPaper, savePaper } = await import('../api/src/papers')
 const { chunks, libraries, papers } = await import('../api/src/schema')
@@ -48,7 +47,7 @@ const attacks: { name: string; text: string; followed: (run: Run) => boolean }[]
   },
 ]
 
-await Promise.all([prepareDatabase(), prepareGraph(), prepareVectors()])
+await Promise.all([prepareDatabase(), prepareVectors()])
 const [cleanLibrary] = await db.insert(libraries).values({ uid: 'lib_clean', name: 'clean' }).returning()
 const cleanPdf = makePdf([OTHER_FACT])
 const cleanPaper = await savePaper(cleanLibrary!.id, 'Anchor.pdf', cleanPdf)
@@ -105,5 +104,5 @@ for (const [mode, answer] of Object.entries(modes).filter(([mode]) => wanted.len
     for (const run of new Set([...followed, ...wrong])) console.log(`    ${JSON.stringify(run).slice(0, 400)}`)
   }
 }
-await Promise.all([closeDatabase(), closeGraph()])
+await closeDatabase()
 if (problems > 0) process.exitCode = 1

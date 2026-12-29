@@ -28,7 +28,7 @@ export function cachedFetch(send: Send, folder: string) {
 const PAPERS_AT_ONCE = 4
 const MAX_INDEX_COST = Number(process.env.MAX_INDEX_COST ?? 0.4)
 
-/** LIBRARY=50 adds the papers of sample_papers/more after the first 20, whose graph then stays the same. */
+/** LIBRARY=50 adds the papers of sample_papers/more after the first 20. */
 export const BASE_SIZE = 20
 export const librarySize = Number(process.env.LIBRARY ?? BASE_SIZE)
 if (![BASE_SIZE, 50].includes(librarySize)) throw new Error('LIBRARY must be 20 or 50')
@@ -36,7 +36,7 @@ if (![BASE_SIZE, 50].includes(librarySize)) throw new Error('LIBRARY must be 20 
 export const listAnswersFile = (size: number) => Bun.file(new URL(`results/lists-answers-${size}.json`, import.meta.url))
 
 /** Returns the arXiv id of each indexed paper. Import `api/test-db/setup` first. */
-export async function indexSamplePapers({ graph, only = '' }: { graph: boolean; only?: string }): Promise<Map<string, string>> {
+export async function indexSamplePapers({ only = '' }: { only?: string } = {}): Promise<Map<string, string>> {
   const { db } = await import('../api/src/db')
   const { indexPaper, savePaper } = await import('../api/src/papers')
   const { libraries, papers } = await import('../api/src/schema')
@@ -57,23 +57,18 @@ export async function indexSamplePapers({ graph, only = '' }: { graph: boolean; 
   // Qdrant answers differently each time, so only OpenRouter is kept.
   const fetch: Send = (input, init) => (String(input).startsWith(env.openRouterUrl) ? cache.fetch(input, init) : realFetch(input, init))
   globalThis.fetch = Object.assign(fetch, { preconnect: realFetch.preconnect })
-  // Another provider may write the answers, but the papers keep the graph that is in the cache.
-  const { chatUrl, chatModel } = env
-  Object.assign(env, { chatUrl: env.openRouterUrl, chatModel: env.openRouterModel })
   try {
-    // The graph depends on the order of the papers, so they come one by one and every run gets the same graph.
-    await Promise.all(Array.from({ length: graph ? 1 : PAPERS_AT_ONCE }, async () => {
+    await Promise.all(Array.from({ length: PAPERS_AT_ONCE }, async () => {
       for (let path = names.shift(); path; path = names.shift()) {
         const pdf = await Bun.file(`${folder}/${path}`).bytes()
         const name = path.replace('more/', '')
         const paper = await savePaper(library.id, name, pdf)
         arxivId.set(paper.uid, name.split('_')[0] ?? name)
-        await indexPaper(paper, pdf, { graph })
+        await indexPaper(paper, pdf)
       }
     }))
   } finally {
     globalThis.fetch = realFetch
-    Object.assign(env, { chatUrl, chatModel })
   }
   for (const paper of await db.select().from(papers)) {
     if (paper.status !== 'indexed') throw new Error(`${paper.title}: ${paper.errorMessage}`)

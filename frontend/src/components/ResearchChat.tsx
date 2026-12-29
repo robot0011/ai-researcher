@@ -7,6 +7,7 @@ import { NoteForm } from './NoteForm.tsx'
 import { PanelErrorBoundary } from './PanelErrorBoundary.tsx'
 import { PaperSuggestions } from './PaperSuggestions.tsx'
 import { PlanCard } from './PlanCard.tsx'
+import { ProposalCard } from './ProposalCard.tsx'
 import { SaveFile } from './SaveFile.tsx'
 import { SourceList } from './SourceList.tsx'
 import { TOOLS } from './ToolsDialog.tsx'
@@ -15,7 +16,7 @@ import { type FigureMention, figuresOf } from '../figures.ts'
 import { prepareMath } from '../math.ts'
 import { askedBefore, literatureOffer } from '../literature.ts'
 import { MODES, TASKS, answeredBy } from '../tasks.ts'
-import { Send, Bot, User, Sparkles, Network, X, Loader2, Search, Square } from 'lucide-react'
+import { Send, Bot, User, Sparkles, X, Loader2, Search, Square } from 'lucide-react'
 
 const Figures = lazy(() => import('./Figures.tsx'))
 
@@ -48,11 +49,11 @@ interface ResearchChatProps {
   onSaveFile: (answer: ChatMessage) => Promise<string>
   onOpenFile: (fileUid: string) => void
   onRunPlan: (plan: Plan, steps: PlanStep[]) => void
+  /** A part of a research plan was answered, suggested or written. */
+  onProposal: (answer: ChatMessage) => void
   onCancelPlan: (plan: Plan) => void
   /** The user says what an unclear question means. */
   onClarify: (question: string, meaning: string) => void
-  graphShownFor: number | null
-  onShowGraph: (messageIndex: number) => void
   paperTitle: (source: Citation) => string
   openSource: Citation | null
   onOpenSource: (source: Citation) => void
@@ -65,11 +66,12 @@ const WAITING: Record<ChatMode, string> = {
   compare: 'Reading the papers...',
   gaps: 'Reading the papers...',
   review: 'Choosing what to ask every paper...',
+  proposal: 'Preparing the questions...',
   literature: 'Choosing words to search arXiv with...',
 }
 
 // Errors and "Stopped." have no kind and no sources, so only an answer with sources or from the web gets a note.
-const canNote = (m: ChatMessage) => m.kind !== 'literature' && Boolean(m.citations?.length)
+const canNote = (m: ChatMessage) => m.kind !== 'literature' && m.kind !== 'proposal' && Boolean(m.citations?.length)
 
 const AnswerText: React.FC<Pick<ResearchChatProps, 'paperTitle' | 'onOpenSource'> & { message: ChatMessage }> = ({ message, ...shared }) => {
   const { named, others } = figuresOf(prepareMath(message.content), message.kind === 'literature' ? [] : message.citations ?? [])
@@ -121,10 +123,9 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onSaveFile,
   onOpenFile,
   onRunPlan,
+  onProposal,
   onCancelPlan,
   onClarify,
-  graphShownFor,
-  onShowGraph,
   paperTitle,
   openSource,
   onOpenSource,
@@ -347,6 +348,12 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     />
                   )}
 
+                  {m.proposal?.status === 'open' && (
+                    <CitationContext.Provider value={{ citations: m.citations ?? [], paperTitle, onOpenSource }}>
+                      <ProposalCard key={m.proposal.uid} proposal={m.proposal} onChange={onProposal} />
+                    </CitationContext.Provider>
+                  )}
+
                   {m.kind === 'clarify' && (
                     <div role="group" aria-label="What do you mean?" className="plan-actions" style={{ marginTop: '12px' }}>
                       {m.options?.map((option) => (
@@ -369,20 +376,9 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     />
                   )}
 
-                  {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (
+                  {!isUser && m.kind !== 'literature' && m.kind !== 'proposal' && m.citations && m.citations.length > 0 && (
                     <div className="sources">
                       <span style={{ fontSize: '0.8125rem', color: 'var(--text-dim)' }}>Sources</span>
-                      {m.subgraph && m.subgraph.nodes.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onShowGraph(idx)}
-                          aria-pressed={graphShownFor === idx}
-                          className={`pill ${graphShownFor === idx ? 'pill-indigo' : ''}`}
-                          style={{ cursor: 'pointer', marginLeft: 'auto' }}
-                        >
-                          <Network style={{ width: 11, height: 11 }} /> Graph
-                        </button>
-                      )}
                       <SourceList content={m.content} citations={m.citations} paperTitle={paperTitle} openSource={openSource} onOpenSource={onOpenSource} />
                     </div>
                   )}

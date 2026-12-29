@@ -1,7 +1,6 @@
 import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
-import { mentions } from './ontology'
 import { type Part, partsOf } from './paper-parts'
 import { chunkUid } from './papers'
 import { rerank } from './rerank'
@@ -54,15 +53,6 @@ export async function searchChunks(queryVector: number[], filter: Filter, limit 
   })
 }
 
-/** The passages of a paper that name the second thing, or only those that name both if there are any. Names are the keys of the graph. */
-export async function findNaming(paperUid: string, first: string[], second: string[]): Promise<string[]> {
-  const rows = await db.select({ position: chunks.position, text: chunks.text }).from(chunks).innerJoin(papers, eq(chunks.paperId, papers.id)).where(eq(papers.uid, paperUid))
-  const naming = (names: string[], passages: typeof rows) => passages.filter(({ text }) => names.some((name) => mentions(text, name)))
-  const named = naming(second, rows)
-  const both = naming(first, named)
-  return (both.length > 0 ? both : named).map(({ position }) => chunkUid(paperUid, position))
-}
-
 /** The passages of all indexed papers but the named ones. */
 export async function listChunkUids({ libraryUid }: SearchScope, exceptPaperUids: string[]): Promise<string[]> {
   const rows = await db.select({ paperUid: papers.uid, position: chunks.position }).from(chunks).innerJoin(papers, eq(chunks.paperId, papers.id)).innerJoin(libraries, eq(papers.libraryId, libraries.id))
@@ -103,7 +93,4 @@ export async function listPapers(scope: SearchScope) {
 
 export const listPaperUids = async (scope: SearchScope) => (await listPapers(scope)).map((p) => p.uid)
 
-export type Source = Awaited<ReturnType<typeof searchChunks>>[number] & {
-  /** Concepts or datasets that led here through the graph. Missing when the text itself matched. */
-  via?: string[]
-}
+export type Source = Awaited<ReturnType<typeof searchChunks>>[number]

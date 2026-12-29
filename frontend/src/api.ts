@@ -1,4 +1,4 @@
-import { AgentStep, ChatMessage, ChatSummary, FileSummary, Memory, ModelSettings, NeedsPapers, NewNote, PaperTask, PlanStep, ProjectFile, Provider, SavedChat, SubgraphData } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, Experiments, FileSummary, Memory, ModelSettings, NeedsPapers, NewNote, PaperTask, PlanStep, ProjectFile, ProposalPart, Provider, SavedChat } from './types.ts'
 
 export interface ChatRequest {
   message: string
@@ -20,7 +20,7 @@ export interface TaskRequest {
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'task' | 'file_uid' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'task' | 'file_uid' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
   | NeedsPapers
   | { type: 'file'; file: ProjectFile }
   | { type: 'error'; detail: string }
@@ -63,8 +63,24 @@ export const deleteChat = async (chatUid: string): Promise<void> => {
 export const readMemory = async (libraryUid: string): Promise<Memory> =>
   (await request(`/api/memory?library_uid=${encodeURIComponent(libraryUid)}`)).json()
 
-export const readMemoryGraph = async (libraryUid: string): Promise<SubgraphData> =>
-  (await request(`/api/memory/graph?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+export const readExperiments = async (libraryUid: string): Promise<Experiments> =>
+  (await request(`/api/experiments?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+
+export const retryExperiments = async (libraryUid: string): Promise<void> => {
+  await post('/api/experiments/retry', { library_uid: libraryUid })
+}
+
+export const startProposal = async (body: { library_uid: string; idea: string; file_uid: string | null; chat_uid: string | null }, signal: AbortSignal): Promise<ChatMessage> =>
+  (await post('/api/proposals', body, signal)).json()
+
+const proposalPath = (uid: string) => `/api/proposals/${encodeURIComponent(uid)}`
+
+export const suggestPart = async (uid: string, part: ProposalPart): Promise<ChatMessage> => (await post(`${proposalPath(uid)}/suggest`, { part })).json()
+
+export const answerPart = async (uid: string, part: ProposalPart, answer: { text: string | null; suggestion?: number }): Promise<ChatMessage> =>
+  (await request(`${proposalPath(uid)}/answers/${part}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answer) })).json()
+
+export const writeProposal = async (uid: string): Promise<ChatMessage> => (await post(`${proposalPath(uid)}/write`, {})).json()
 
 export const saveNote = async (libraryUid: string, note: NewNote): Promise<void> => {
   await post('/api/memory/notes', { library_uid: libraryUid, ...note })

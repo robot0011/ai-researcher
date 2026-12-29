@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { type AgentEvent, type FoundSource, type NumberedSource, describeSource, escapeMarkup } from './agent'
 import { LLMError } from './llm'
-import { toLetters } from './ontology'
+import { toLetters } from './names'
 import { type Generate, TASKS, type TaskPaper, askWith, holdsQuote, inParallel, languageName, cellText } from './paper-tasks'
 import { usesOnlyNumbersOf } from './numbers'
 import { type Page, findRows, groupRows } from './table-rows'

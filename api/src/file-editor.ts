@@ -3,7 +3,7 @@ import { type AgentEvent, type FoundSource, describeSource, escapeMarkup } from 
 import { joinSources, toBlocks } from './blocks'
 import { type Citation, citationJson } from './citations'
 import { LLMError, parseReply } from './llm'
-import { toLetters } from './ontology'
+import { toLetters } from './names'
 import type { Generate } from './paper-tasks'
 import { usesOnlyNumbersOf } from './numbers'
 

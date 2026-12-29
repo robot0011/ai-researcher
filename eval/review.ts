@@ -5,7 +5,6 @@ import { indexSamplePapers } from './papers'
 
 const { DEFAULT_LIBRARY, closeDatabase, prepareDatabase } = await import('../api/src/db')
 const { env } = await import('../api/src/env')
-const { closeGraph } = await import('../api/src/graph')
 const { generate } = await import('../api/src/llm')
 const { planQuestions, reviewPapers, withoutSteps } = await import('../api/src/review')
 const { listPapers, openForReview } = await import('../api/src/search')
@@ -15,7 +14,7 @@ const MAX_COST = Number(process.env.MAX_COST ?? 0.08)
 const topic = process.argv[2] ?? 'When does retrieval make the answers of a language model worse instead of better?'
 
 await Promise.all([prepareDatabase(), prepareVectors()])
-await indexSamplePapers({ graph: false })
+await indexSamplePapers()
 
 let spent = 0
 const realFetch = globalThis.fetch
@@ -46,5 +45,4 @@ console.log(`Nothing on the topic: ${review.silent.map((p) => short(p.title)).jo
 for (const theme of review.themes) console.log(`\n## ${theme.title}\n${theme.claims.map((id) => `    ${claim(id)}`).join('\n')}`)
 for (const link of review.links) console.log(`\n${link.kind.toUpperCase()}: ${link.why}\n    ${claim(link.from)}\n    ${claim(link.to)}`)
 
-await closeGraph()
 await closeDatabase()

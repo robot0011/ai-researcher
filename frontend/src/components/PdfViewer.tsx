@@ -24,7 +24,7 @@ export default function PdfViewer({ source, title }: PdfViewerProps) {
       <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
           <span style={{ flex: 1, minWidth: 0, fontSize: '0.875rem', fontWeight: 600 }} className="line-clamp-2">
-            {source.text && `[${source.number}] `}{title ?? 'Paper'}
+            {source.number > 0 && source.text && `[${source.number}] `}{title ?? 'Paper'}
           </span>
           <a href={`${address}#page=${page}`} target="_blank" rel="noreferrer" className="source-link">
             {source.text ? `Page ${page}` : 'New tab'} <ExternalLink style={{ width: 12, height: 12 }} />

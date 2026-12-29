@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { escapeMarkup } from './agent'
-import { retryOnce } from './extract'
+import { retryOnce } from './retry'
 import { LLMError, parseReply } from './llm'
 
 // question + paper titles --> one small model call --> one search for each fact it needs, inside the right paper if one is named

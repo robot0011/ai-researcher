@@ -1,29 +1,16 @@
 import { expect, test } from 'bun:test'
 import { AIMessage } from '@langchain/core/messages'
 import { type AgentEvent, runAgent } from '../src/agent'
-import { findTopics, notesAbout } from '../src/memory'
+import { notesAbout } from '../src/memory'
 import { hideNotes } from '../src/tools'
 
-const topics = [
-  { key: 'densepassageretrieval', aliases: ['densepassageretrieval', 'dpr'] },
-  { key: 'retrieval', aliases: ['retrieval'] },
-  { key: 'rag', aliases: ['rag'] },
-]
-
-test('finds the names of the graph that a note uses, and prefers the longer one', () => {
-  expect(findTopics('Dense passage retrieval needs training data', topics)).toEqual(['densepassageretrieval'])
-  expect(findTopics('DPR is a part of RAG', topics).sort()).toEqual(['densepassageretrieval', 'rag'])
-  expect(findTopics('Storage was fragile', topics)).toEqual([])
+test('finds notes by their words', () => {
+  const notes = [{ text: 'I like dpr' }, { text: 'Other' }]
+  expect(notesAbout(notes, 'DPR')).toEqual(notes.slice(0, 1))
 })
 
-test('finds notes by their words and by their topics', () => {
-  const notes = [{ text: 'Needs much training data', topics: ['DPR'] }, { text: 'I like dpr', topics: [] }, { text: 'Other', topics: ['RAG'] }]
-  expect(notesAbout(notes, 'DPR')).toEqual(notes.slice(0, 2))
-})
-
-test('keeps notes and findings out of the traces', () => {
+test('keeps notes out of the traces', () => {
   expect(hideNotes('Found again: [1]\n\nWhat the user saved:\n- my idea')).toBe('Found again: [1]\n\nWhat the user saved: [not sent]')
-  expect(hideNotes('Findings in these passages:\n- a claim')).toBe('Findings in these passages: [not sent]')
   expect(hideNotes('Nothing found.')).toBe('Nothing found.')
 })
 

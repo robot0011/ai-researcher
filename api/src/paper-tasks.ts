@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { LLMError, parseReply } from './llm'
-import { toLetters } from './ontology'
+import { toLetters } from './names'
 
 // What Compare (compare.ts), Gaps (gaps.ts) and the reviews share.
 

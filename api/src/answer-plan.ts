@@ -3,7 +3,6 @@ import type { AgentEvent, FoundSource } from './agent'
 import { type AnswerEvents, EMPTY_LIBRARY } from './answer'
 import { embed } from './embeddings'
 import { env } from './env'
-import { type GraphData, readEvidenceGraph } from './graph'
 import { generate } from './llm'
 import type { TaskPaper } from './paper-tasks'
 import { type Clarification, type PlanStep, estimateCost, makePlan, needsApproval, stepCost } from './plan'
@@ -27,13 +26,13 @@ export interface StoredPlan {
   base_cost: number
 }
 
-type Bare = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData }
+type Bare = Extract<AgentEvent, { type: 'answer' }>
 /** Nothing ran yet: the user has to approve the plan first. */
 export type PlanAnswer = Bare & { kind: 'plan'; plan: StoredPlan }
 /** The question can mean several things, and the user has to say which. */
 export type ClarifyAnswer = Bare & { kind: 'clarify'; options: string[] }
 
-const waiting = (cost: number): Omit<Bare, 'content'> => ({ type: 'answer', sources: [], cost, stopped: null, graph: { nodes: [], edges: [] } })
+const waiting = (cost: number): Omit<Bare, 'content'> => ({ type: 'answer', sources: [], cost, stopped: null })
 
 const indexedPapers = async (scope: SearchScope) => (await listPapers(scope)).filter((p) => p.status === 'indexed')
 
@@ -104,7 +103,7 @@ export const runSteps = (question: string, language: string, steps: PlanStep[], 
       if (event.type !== 'answer') yield event
       else {
         agent.update({ output: event.content, metadata: { stopped: event.stopped ?? 'finished', cited: describeSources(event.sources) } })
-        yield { ...event, graph: await readEvidenceGraph(event.sources.filter((s) => s.paperUid).map((s) => s.id)) }
+        yield event
       }
     }
   })

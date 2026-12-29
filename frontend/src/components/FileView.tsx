@@ -115,6 +115,7 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
   const isPicked = (i: number) => shown !== null && i >= shown.from && i <= shown.to
   const pick = (i: number) => setPicked(picked ? { from: Math.min(picked.from, i), to: Math.max(picked.to, i) } : { from: i, to: i })
 
+  const isProposal = file.kind === 'proposal'
   const byHand = file.blocks.filter((b) => b.by_hand).length
 
   return (
@@ -139,14 +140,14 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
           {problem && <p role="alert" className="review-problem">{problem}</p>}
         </header>
 
-        {byHand > 0 && <p className="review-quiet">{byHand === 1 ? 'One part was' : `${byHand} parts were`} edited by hand. The app has not checked {byHand === 1 ? 'it' : 'them'} against the papers.</p>}
+        {byHand > 0 && <p className="review-quiet">{byHand === 1 ? 'One part was' : `${byHand} parts were`} {isProposal ? 'written by you' : 'edited by hand'}. The app has not checked {byHand === 1 ? 'it' : 'them'} against the papers.</p>}
 
         <div className="file-blocks" ref={blocksRef}>
           {file.blocks.map((block, i) => (
             // Two blocks can hold the same text, and a block has no id.
             <Fragment key={`${i}-${block.text}`}>
               <div className={`file-block ${block.by_hand ? 'by-hand' : ''} ${isPicked(i) ? 'picked' : ''}`}>
-                {block.by_hand && <span className="file-mark">Edited by hand</span>}
+                {block.by_hand && <span className="file-mark">{isProposal ? 'Your words' : 'Edited by hand'}</span>}
                 <MarkdownText content={block.text} />
                 {!file.suggestion && !isPicked(i) && !isAsking && (
                   <button type="button" className="btn-secondary file-pick" onClick={() => pick(i)}>

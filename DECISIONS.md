@@ -402,7 +402,7 @@ This document records the key architectural decisions made during the design and
 
 ## ADR-033: Switch the Knowledge Graph Off, and Add No Further Step to the Search
 
-- **Status**: Accepted (December 2026)
+- **Status**: Accepted (December 2026). The graph was removed later, see ADR-036
 - **Context**: A paper could be used only after its graph was made, which takes about seven or more model calls. With a slow provider these took 35 to 100 seconds each, and two uploads failed because one call got no answer in time. The measurements never showed that the graph gives better answers. Compare, Gaps and Review do not use it.
 - **Decision**: `USE_GRAPH` is off by default. The code, the stored graphs and Neo4j stay, because the notes use Neo4j and the graph may return as a map for choosing papers. Two other ideas for better answers were tried and not added.
 - **Consequences**:
@@ -439,3 +439,16 @@ This document records the key architectural decisions made during the design and
   * *Cons*: One more small call for each question, and one or two wasted calls of the agent before a plan starts.
   * *Limits*: Tried on one library of five papers. The author of the prompt also wrote the questions and what counts as right. The quality of the answers of Plan has not been measured.
 - **Alternatives**: As a tool of the agent, it was right for none of six questions that need a plan, then one, then three after changes to the prompt, and for none of eight in a second trial: once the model is searching, it keeps searching. As a mode of Auto it would not work when Agent is chosen by hand.
+
+---
+
+## ADR-036: Remove the Knowledge Graph, and Keep a Table of Experiments Instead
+
+- **Status**: Accepted (December 2026). Replaces ADR-033 for the graph, and the earlier decisions about Neo4j.
+- **Context**: The graph was switched off because it was not shown to give better answers, and it took most of the time of indexing. Neo4j then only held a copy of the notes. What a research plan needs is simpler: which data, baselines and metrics the papers really used.
+- **Decision**: Neo4j, the extraction of the graph and its tools are gone. A Postgres table holds one row for each experiment of a paper, with a quote and a page. The first use is the research plan, in which the user answers five questions with suggestions from the papers.
+- **Consequences**:
+  * *Pros*: One database less to run, and one kind of fact that can be checked against its page. A paper that tests a dataset is kept apart from one that only mentions it.
+  * *Cons*: Questions that follow links between papers have no tool any more. The notes no longer suggest what to read next.
+  * *Limits*: The table was tried on the sample papers and not measured. No claim is made that it improves answers in the chat, which does not use it.
+- **Alternatives**: Keeping the graph switched off would leave a server and much code that nobody uses. The git tag `with-knowledge-graph` holds the last version with it.

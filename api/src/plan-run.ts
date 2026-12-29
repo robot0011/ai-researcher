@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { type AgentEvent, FIGURE_RULE, FORMULA_RULE, type FoundSource, MISSING_RULE, type NumberedSource, describeSource, escapeMarkup, keepRealCitations, readMissing } from './agent'
-import { retryOnce } from './extract'
+import { retryOnce } from './retry'
 import { LLMError, parseReply } from './llm'
 import { type TaskPaper, cellText, toTable } from './paper-tasks'
 import { usesOnlyNumbersOf } from './numbers'

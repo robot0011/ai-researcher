@@ -852,14 +852,6 @@ textarea {
   color: var(--text-dim);
 }
 
-.memory-views .pill {
-  cursor: pointer;
-}
-
-.memory-views span {
-  margin-left: auto;
-}
-
 .memory-problem {
   padding: 8px 16px;
   font-size: 0.8125rem;
@@ -1372,4 +1364,54 @@ textarea {
 .tool strong {
   font-size: 0.875rem;
   color: var(--text-main);
+}
+
+.proposal li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.proposal form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.proposal textarea {
+  resize: vertical;
+}
+
+.proposal-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.proposal-option .btn-secondary {
+  flex: 1;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+
+.experiments {
+  margin-top: 16px;
+  overflow-x: auto;
+  font-size: 0.8125rem;
+}
+
+.experiments table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.experiments th,
+.experiments td {
+  padding: 8px 10px 8px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.experiments .link-button {
+  text-align: left;
 }

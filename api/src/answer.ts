@@ -8,7 +8,6 @@ import { type NeedsPapers, runComparison } from './compare'
 import { embed } from './embeddings'
 import { env } from './env'
 import { GAP_QUERIES, LIMITATIONS_QUERY, findGaps } from './gaps'
-import { type GraphData, readEvidenceGraph } from './graph'
 import { openLibrary } from './library-names'
 import { type LiteratureAnswer, nameLanguage, suggestPapers } from './literature'
 import { LLMError, SHORT_REPLY, generate, searchWeb } from './llm'
@@ -40,7 +39,7 @@ const WORK_PASSAGES = 8
 // Taking notes takes 20 to 40 seconds. A paper that takes much longer is left out and named, instead of waiting five minutes for it.
 const NOTES_TIMEOUT = 90_000
 
-/** Plain RAG, with one search for each fact the question needs. The app does not use it: the agent took over, and this is what the evaluation compares it with. The passages go to the answer writer. The graph only shows what the cited passages say. */
+/** Plain RAG, with one search for each fact the question needs. The app does not use it: the agent took over, and this is what the evaluation compares it with. The passages go to the answer writer. */
 export const answerQuestion = (question: string, scope: SearchScope, options: QuickOptions = {}) =>
   startActiveObservation('answer-question', async (chain) => {
     chain.update({ input: question, metadata: { ...scope } })
@@ -58,17 +57,16 @@ async function answerFromSearch(question: string, scope: SearchScope, { signal, 
     return { sources, searchCost: parts?.cost ?? 0 }
   }, { asType: 'retriever' })
   if (sources.length === 0) {
-    return { content: EMPTY_LIBRARY, sources, graph: { nodes: [], edges: [] }, cost: searchCost, missing: true }
+    return { content: EMPTY_LIBRARY, sources, cost: searchCost, missing: true }
   }
 
-  const { content, cited, missing, cost } = await writeAnswer({
+  const { content, missing, cost } = await writeAnswer({
     question,
     passages: sources,
     language,
     generate: (system, user) => generate('generate-answer', system, user, { signal }),
   })
-  const graph = await readEvidenceGraph(sources.filter((_, i) => cited.has(i + 1)).map((s) => s.uid))
-  return { content, sources, graph, cost: cost + searchCost, missing }
+  return { content, sources, cost: cost + searchCost, missing }
 }
 
 /** Finds passages for each fact that a question needs. A question about one fact, or a library of one paper, has no parts. */
@@ -81,7 +79,7 @@ async function searchParts(question: string, scope: SearchScope, signal?: AbortS
 }
 
 /** `task` marks an answer that the user can keep as a file. `kind` marks one that has only websites as sources. */
-type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData; task?: PaperTask; kind?: 'web' }
+type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { task?: PaperTask; kind?: 'web' }
 
 type AnswerEvent = Exclude<AgentEvent, { type: 'answer' }> | AgentAnswer
 export type AnswerEvents = AsyncGenerator<AnswerEvent>
@@ -90,7 +88,6 @@ export type AutoEvent = AnswerEvent | PlanAnswer | ClarifyAnswer | LiteratureAns
 interface AgentOptions {
   signal?: AbortSignal
   language?: string
-  graph?: boolean
   /** What the user typed. With it, the agent may look up on the web what the papers lack, and a plan may take over. The evaluation leaves it out. */
   typed?: string
   /** False if the question holds words from the papers. A plan sends its own words to the web, not only typed ones. */
@@ -126,11 +123,11 @@ export async function* answerWithAgent(question: string, scope: SearchScope, opt
 const searchWithAgent = (
   question: string,
   scope: SearchScope,
-  { signal, language, graph = env.useGraph, typed }: AgentOptions,
+  { signal, language, typed }: AgentOptions,
 ): AnswerEvents =>
-  observeAgent('run-research-agent', { input: question, metadata: { ...scope, graph } }, signal, async function* (agent) {
+  observeAgent('run-research-agent', { input: question, metadata: { ...scope } }, signal, async function* (agent) {
     let recalled = false
-    for await (const event of streamAgent(question, scope, { graph, language, typed, signal })) {
+    for await (const event of streamAgent(question, scope, { language, typed, signal })) {
       if (event.type === 'calls') recalled ||= event.calls.some((c) => c.tool === MEMORY_TOOL)
       if (event.type === 'answer') {
         // Without a source an answer from the notes looks like a gap in the library, and Auto would search the web for it.
@@ -170,7 +167,7 @@ export const answerWithGaps = (request: string, papers: TaskPaper[], { libraryUi
       generate: writeNotes(signal),
       signal,
     })
-    for await (const event of run) yield event.type === 'answer' ? await withGraph(event, 'gaps', agent) : event
+    for await (const event of run) yield event.type === 'answer' ? asTask(event, 'gaps', agent) : event
   })
 
 /** Compares two to five things that the request names, or the picked papers. The trace gets titles and pages, never what the table says. */
@@ -185,14 +182,14 @@ export const answerWithComparison = (question: string, scope: SearchScope, { pic
       generate: writeNotes(signal),
       signal,
     })
-    for await (const event of run) yield event.type === 'answer' ? await withGraph(event, 'compare', agent) : event
+    for await (const event of run) yield event.type === 'answer' ? asTask(event, 'compare', agent) : event
   })
 
 const writeNotes = (signal?: AbortSignal): Generate => (name, system, user, { think }) => generate(name, system, user, { json: true, think, timeout: think ? undefined : NOTES_TIMEOUT, signal })
 
-async function withGraph(event: Extract<AgentEvent, { type: 'answer' }>, task: PaperTask, agent: LangfuseAgent): Promise<AgentAnswer> {
+function asTask(event: Extract<AgentEvent, { type: 'answer' }>, task: PaperTask, agent: LangfuseAgent): AgentAnswer {
   agent.update({ output: { cited: describeSources(event.sources) } })
-  return { ...event, task, graph: await readEvidenceGraph(event.sources.map((s) => s.id)) }
+  return { ...event, task }
 }
 
 const ROUTE_STEP = 'route'
@@ -260,7 +257,7 @@ async function* explainInstead(question: string, language: string, answer: Agent
     const found = explanation?.sources.length ?? 0
     yield { type: 'results', results: [{ id: WEB_STEP, found, added: found }] }
     const total = { ...answer, cost: answer.cost + cost }
-    yield explanation ? { ...total, ...explanation, kind: 'web', graph: { nodes: [], edges: [] } } : total
+    yield explanation ? { ...total, ...explanation, kind: 'web' } : total
   } catch (error) {
     if (signal?.aborted || !(error instanceof LLMError || (error instanceof Error && error.name === 'TimeoutError'))) throw error
     yield { type: 'results', results: [{ id: WEB_STEP, found: 0, added: 0, error: `Web search failed: ${error.message}` }] }
@@ -285,10 +282,10 @@ async function* chatEvents(message: string, language: string, papers: number, se
 
 export const numberSources = (sources: Source[]) => sources.map(({ uid, ...source }, i) => ({ ...source, id: uid, number: i + 1 }))
 
-async function* streamAgent(question: string, scope: SearchScope, { graph, language, typed, signal }: AgentOptions): AnswerEvents {
+async function* streamAgent(question: string, scope: SearchScope, { language, typed, signal }: AgentOptions): AnswerEvents {
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   if (papers.length === 0) {
-    yield { type: 'answer', content: EMPTY_LIBRARY, sources: [], cost: 0, stopped: null, missing: true, graph: { nodes: [], edges: [] } }
+    yield { type: 'answer', content: EMPTY_LIBRARY, sources: [], cost: 0, stopped: null, missing: true }
     return
   }
   let webCost = 0
@@ -296,7 +293,7 @@ async function* streamAgent(question: string, scope: SearchScope, { graph, langu
   const run = runAgent({
     question,
     paperTitles: papers.slice(0, 50).map((p) => p.title),
-    tools: [...createTools(scope, { graph }), ...web],
+    tools: [...createTools(scope), ...web],
     prompts: { system: [SYSTEM_PROMPT, typed && WEB_RULE, scope.paperUid && FOCUS_RULE].filter(Boolean).join('\n'), finish: FINISH_PROMPT },
     callModel,
     // The model tends to search for its own keywords, which can miss what the question itself finds.
@@ -307,6 +304,6 @@ async function* streamAgent(question: string, scope: SearchScope, { graph, langu
   })
   for await (const event of run) {
     if (event.type !== 'answer') yield event
-    else yield { ...event, cost: event.cost + webCost, graph: await readEvidenceGraph(event.sources.filter((s) => s.paperUid).map((s) => s.id)) }
+    else yield { ...event, cost: event.cost + webCost }
   }
 }

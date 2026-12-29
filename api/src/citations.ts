@@ -10,7 +10,6 @@ export interface Citation {
   page_number?: number
   section?: string | null
   score?: number
-  via?: string[]
   url?: string
   reason?: string
 }
@@ -24,7 +23,6 @@ export const citationJson = (source: NumberedSource & { reason?: string }): Cita
   page_number: source.page,
   section: source.section,
   score: source.score,
-  via: source.via,
   url: source.url,
   reason: source.reason,
 })

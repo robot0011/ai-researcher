@@ -19,6 +19,8 @@ export const TASKS: Record<Tool, TaskInfo> = {
     title: 'Compare methods or papers', intro: 'Name two to five methods, models or ideas, or pick papers below. You get one table, and every cell shows where it comes from.' },
   gaps: { min: 1, max: 20, label: 'Gaps', field: 'Topic (optional)', request: 'Find research gaps in', placeholder: 'Such as "evaluation of long answers"',
     title: 'Find what is still missing', intro: 'Pick the papers to read. You get the gaps their authors admit, what other papers in this project already did about them, and ideas for what to study next.' },
+  proposal: { min: 0, max: 0, label: 'Research plan', field: 'Your own idea', request: '', placeholder: 'Such as "Can a small model decide when to search?"',
+    title: 'Plan your own research', intro: 'Start from a gap or your own idea. The chat asks five short questions with suggestions from your papers, and then writes the plan.' },
   review: { min: 2, max: 20, label: 'Review', field: 'Topic', request: '', placeholder: 'Such as "When does retrieval make answers worse?"',
     title: 'Write a literature review', intro: 'Name a topic. You get a draft that groups what the papers say about it, and every claim leads to a page. Every paper is read twice, so 20 papers take several minutes.' },
 }
@@ -44,10 +46,24 @@ export function answeredBy(steps: AgentStep[]): string | null {
   return planned ? 'Used a plan' : null
 }
 
-export const FILE_KINDS: Record<ProjectFile['kind'], string> = { compare: 'Comparison', gaps: 'Research gaps', review: 'Literature review' }
+export const FILE_KINDS: Record<ProjectFile['kind'], string> = { compare: 'Comparison', gaps: 'Research gaps', review: 'Literature review', proposal: 'Research plan' }
+
+/** The open gaps in a file of Gaps, without those that were edited by hand. The API accepts only words that are in the file. */
+export function openGaps(file: Pick<ProjectFile, 'blocks'>): string[] {
+  let heading = ''
+  return file.blocks.flatMap(({ text, by_hand }) => {
+    if (text.startsWith('#')) heading = text
+    const gap = /^\d+\. (\*\*.+?)(?: · \d+ papers)?$/m.exec(text)?.[1]
+    return heading === '### Still open' && !by_hand && gap ? [gap] : []
+  })
+}
+
+/** A gap as plain words, without bold and source numbers. */
+export const plainGap = (gap: string) => gap.replace(/\*\*|\s*\[[\d, ]+\]/g, '').trim()
 
 /** What keeps the task from starting, or null. */
 export const taskProblem = (task: Tool, count: number, text: string) =>
+  task === 'proposal' ? (text.trim() ? null : 'Pick a gap or write your idea') :
   task === 'review' && !text.trim() ? countProblem(TASKS.review, count) ?? 'Name the topic' :
   // The question itself can name what to compare.
   task === 'compare' && count === 0 ? (text.trim() ? null : 'Name what to compare, or pick 2 to 5 papers') : countProblem(TASKS[task], count)
@@ -71,5 +87,7 @@ export function openTool(form: ToolForm, tool: Tool, allPapers: string[]): ToolF
   const kept = form.paper_uids.length > max ? [] : form.paper_uids
   // A review is about the whole project, if it is small enough.
   const paper_uids = tool === 'review' && kept.length === 0 && allPapers.length <= max ? allPapers : kept
-  return { ...form, tool, paper_uids }
+  // The text of a research plan can be a gap from a file, which says nothing to another tool.
+  const isOther = form.tool !== tool && [form.tool, tool].includes('proposal')
+  return { ...form, tool, paper_uids, ...(isOther && { text: '', file_uids: [] }) }
 }

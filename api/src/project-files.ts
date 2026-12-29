@@ -11,10 +11,10 @@ import { chatTurns, chats, libraries, projectFiles } from './schema'
 import { findPassages } from './search'
 import { observeAgent } from './tracing'
 
-// What the user keeps of a project: comparisons, gaps and reviews, with their sources. The user can change the text.
+// What the user keeps of a project: comparisons, gaps, reviews and research plans, with their sources. The user can change the text.
 // No chat reads a file, because its text can be the user's own.
 
-export type FileKind = PaperTask | 'review'
+export type FileKind = PaperTask | 'review' | 'proposal'
 
 type NewFile = Pick<typeof projectFiles.$inferInsert, 'libraryId' | 'kind' | 'title' | 'content' | 'sources' | 'review' | 'createdAt' | 'updatedAt'>
 

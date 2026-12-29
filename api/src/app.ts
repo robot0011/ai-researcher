@@ -1,5 +1,4 @@
 import { openapi } from '@elysiajs/openapi'
-import { Neo4jError } from 'neo4j-driver'
 import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
 import type { AgentEvent } from './agent'
@@ -14,10 +13,10 @@ import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
 import { RerankError } from './rerank'
 import { type CompleteQuestion, chatStep, readInChat } from './follow-up'
-import { deletePaperGraph, readPaperGraph, replaceMemoryGraph } from './graph'
 import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
-import { changeNote, deleteNote, markRead, readMemory, readMemoryMap, saveNote } from './memory'
+import { changeNote, deleteNote, markRead, readMemory, saveNote } from './memory'
+import { listExperiments, listUnread, readWaitingExperiments, retryExperiments } from './experiments'
 import { FileStoreError, deleteFile as deletePdf, readFile as readPdf } from './files'
 import { indexPaper, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
@@ -26,6 +25,7 @@ import { REVIEW_PAPERS } from './review'
 import { runReview, toReviewFile } from './reviews'
 import { findProblem } from './plan'
 import { acceptSuggestion, changeFile, createFile, deleteFile, findTaskAnswer, keepAnswer, listFiles, readFile, refuseSuggestion, suggestChange } from './project-files'
+import { ProposalRefused, answerPart, finishProposal, startProposal, suggestFor } from './proposals'
 import { listPaperUids, listPapers } from './search'
 import { streamLines } from './stream'
 import { checkSettings, clearSettings, describeSettings, saveSettings } from './settings'
@@ -38,7 +38,7 @@ const findLibrary = async (uid: string) => (await db.select({ id: libraries.id }
 /** Saves the paper and reads it in the background. */
 async function addPaper(libraryId: number, name: string, pdf: Uint8Array) {
   const paper = await savePaper(libraryId, name, pdf)
-  indexPaper(paper, pdf).catch((error) => console.error('Could not record the indexing failure:', error))
+  indexPaper(paper, pdf).then(readWaitingExperiments).catch((error) => console.error('Could not record the indexing failure:', error))
   return { paper_uid: paper.uid, status: paper.status }
 }
 
@@ -79,13 +79,11 @@ const libraryRoutes = new Elysia({ prefix: '/api/libraries', tags: ['Libraries']
   .delete('/:uid', async ({ params }) => {
     if (params.uid === DEFAULT_LIBRARY) return status(400, { detail: 'The default project cannot be deleted' })
     const removed = await listPaperUids({ libraryUid: params.uid })
-    // Neo4j, Qdrant and S3 go first: if one fails, Postgres still lists the papers and the delete can be repeated.
+    // Qdrant and S3 go first: if one fails, Postgres still lists the papers and the delete can be repeated.
     if (removed.length > 0) {
-      await deletePaperGraph(removed)
       await deletePaperVectors(removed)
       await Promise.all(removed.map(deletePdf))
     }
-    await replaceMemoryGraph(params.uid, null)
     const deleted = await db.delete(libraries).where(eq(libraries.uid, params.uid)).returning({ id: libraries.id })
     if (deleted.length === 0) return status(404, { detail: 'Project not found' })
     return { deleted: true, library_uid: params.uid, deleted_papers: removed.length }
@@ -112,7 +110,6 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
         abstract: paper.abstract,
         total_pages: paper.totalPages,
         total_chunks: totalChunks,
-        total_entities: paper.totalEntities,
         status: paper.status,
         error_message: paper.errorMessage,
         read_at: paper.readAt?.toISOString() ?? null,
@@ -165,36 +162,27 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
   .delete('/:uid', async ({ params }) => {
     const [paper] = await db.select({ uid: papers.uid }).from(papers).where(eq(papers.uid, params.uid))
     if (!paper) return status(404, { detail: 'Paper not found' })
-    await deletePaperGraph([paper.uid])
     await deletePaperVectors([paper.uid])
     await deletePdf(paper.uid)
     await db.delete(papers).where(eq(papers.uid, paper.uid))
     return { deleted: true, paper_uid: paper.uid }
   })
 
-const graphRoutes = new Elysia({ prefix: '/api/graph', tags: ['Graph'] }).get(
-  '',
-  async ({ query }) => readPaperGraph(await listPaperUids({ libraryUid: query.library_uid, paperUid: query.paper_uid })),
-  { query: t.Object({ library_uid: t.Optional(t.String()), paper_uid: t.Optional(t.String()) }) },
-)
-
 const memoryRoutes = new Elysia({ prefix: '/api/memory', tags: ['Memory'] })
   .get(
     '',
     async ({ query }) => {
-      const { notes, read, next } = await readMemory(query.library_uid)
+      const { notes, read } = await readMemory(query.library_uid)
       return {
-        notes: notes.map((n) => ({ note_uid: n.uid, text: n.text, question: n.question, paper_uids: n.papers, topics: n.topics, created_at: n.createdAt.toISOString() })),
+        notes: notes.map((n) => ({ note_uid: n.uid, text: n.text, question: n.question, paper_uids: n.papers, created_at: n.createdAt.toISOString() })),
         read,
-        next: next.map((p) => ({ paper_uid: p.uid, title: p.title, via: p.via })),
       }
     },
     {
       query: t.Object({ library_uid: t.String() }),
-      detail: { description: 'What the user noted and read in a library, and which papers of the library connect to it but were not opened yet.' },
+      detail: { description: 'What the user noted and read in a library.' },
     },
   )
-  .get('/graph', ({ query }) => readMemoryMap(query.library_uid), { query: t.Object({ library_uid: t.String() }) })
   .post(
     '/notes',
     async ({ body }) => {
@@ -258,7 +246,7 @@ function addToSteps(steps: { id: string }[], event: StepEvent) {
 
 function describeError(error: unknown): { status: number; detail: string } {
   if (error instanceof LLMError || error instanceof EmbeddingError || error instanceof RerankError || error instanceof ArxivError) return { status: 502, detail: error.message }
-  if (error instanceof Neo4jError) return { status: 503, detail: 'The graph database (Neo4j) is not available' }
+  if (error instanceof ProposalRefused) return { status: 409, detail: error.message }
   if (error instanceof VectorStoreError) return { status: 503, detail: 'The vector database (Qdrant) is not available' }
   if (error instanceof FileStoreError) return { status: 503, detail: 'The PDF storage (S3) is not available' }
   return { status: 500, detail: 'Internal server error' }
@@ -320,8 +308,8 @@ const streamAndSave = (request: Request, answer: (signal: AbortSignal) => AsyncG
         steps = addToSteps(steps, event)
         yield event
       } else {
-        const { type, sources, graph, ...answer } = event
-        const shown = { ...answer, role: 'assistant' as const, citations: sources.map(citationJson), subgraph: graph, steps, created_at: new Date().toISOString() }
+        const { type, sources, ...answer } = event
+        const shown = { ...answer, role: 'assistant' as const, citations: sources.map(citationJson), steps, created_at: new Date().toISOString() }
         yield { type, ...(await save(shown)) }
       }
     }
@@ -342,7 +330,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/message',
     async ({ body }) => {
       const read = await readMessage(body)
-      const { content, sources, graph, missing } = await answerQuestion(read.question, {
+      const { content, sources, missing } = await answerQuestion(read.question, {
         libraryUid: body.library_uid,
         paperUid: body.paper_uid,
       })
@@ -350,7 +338,6 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
         role: 'assistant',
         content,
         citations: numberSources(sources).map(citationJson),
-        subgraph: graph,
         missing,
         ...(read.changed && { steps: [{ ...chatStep(read.question), found: 1, added: 1 }] }),
         created_at: new Date().toISOString(),
@@ -489,6 +476,61 @@ const planRoutes = new Elysia({ prefix: '/api/chat/plan', tags: ['Chat'] })
     { body: t.Object({ plan_uid: t.String({ maxLength: 60 }) }) },
   )
 
+const experimentRoutes = new Elysia({ prefix: '/api/experiments', tags: ['Papers'] })
+  .get(
+    '',
+    async ({ query }) => {
+      const [rows, unread] = await Promise.all([listExperiments(query.library_uid), listUnread(query.library_uid)])
+      return {
+        experiments: rows.map((r) => ({ paper_uid: r.paperUid, title: r.title, chunk_uid: r.chunkUid, page_number: r.page, method: r.method, dataset: r.dataset, baselines: r.baselines, metrics: r.metrics, quote: r.quote })),
+        waiting: unread.filter((p) => p.status === 'waiting').length,
+        failed: unread.filter((p) => p.status === 'failed').map((p) => ({ paper_uid: p.uid, title: p.title, error: p.error })),
+      }
+    },
+    { query: t.Object({ library_uid: t.String() }), detail: { description: 'What the papers of a library tested: method, dataset, baselines and scores, each with its page. A paper is read in the background after it was indexed.' } },
+  )
+  .post(
+    '/retry',
+    async ({ body }) => ((await retryExperiments(body.library_uid)) ? { retrying: true } : status(404, { detail: 'Project not found' })),
+    { body: t.Object({ library_uid: t.String() }), detail: { description: 'Reads the papers again whose experiments could not be read.' } },
+  )
+
+const partName = t.Union([t.Literal('question'), t.Literal('hypothesis'), t.Literal('method'), t.Literal('evaluation'), t.Literal('limits')])
+
+const proposalRoutes = new Elysia({ prefix: '/api/proposals', tags: ['Chat'] })
+  .post(
+    '',
+    async ({ body }) => {
+      const idea = body.idea.trim()
+      if (!idea) return status(400, { detail: 'Pick a gap or write your idea' })
+      return startProposal({ libraryUid: body.library_uid, chatUid: body.chat_uid, idea, fileUid: body.file_uid })
+    },
+    {
+      body: t.Object({ library_uid: t.String(), idea: t.String({ minLength: 1, maxLength: 4000 }), file_uid: t.Optional(t.Nullable(t.String())), chat_uid: t.Optional(t.Nullable(t.String())) }),
+      detail: { description: 'Starts a research plan in the chat, from an idea or from a gap in the file `file_uid`. Returns the answer of the chat, with `proposal`.' },
+    },
+  )
+  .post(
+    '/:uid/suggest',
+    ({ params, body }) => suggestFor(params.uid, body.part),
+    {
+      body: t.Object({ part: t.Union([t.Literal('question'), t.Literal('hypothesis'), t.Literal('method'), t.Literal('evaluation')]) }),
+      detail: { description: 'Lets the AI suggest options for one part. Only the user knows the limits, so there is nothing to suggest for them.' },
+    },
+  )
+  .put(
+    '/:uid/answers/:part',
+    ({ params, body }) => answerPart(params.uid, params.part, body),
+    {
+      params: t.Object({ uid: t.String(), part: partName }),
+      body: t.Object({ text: t.Nullable(t.String({ maxLength: 2000 })), suggestion: t.Optional(t.Nullable(t.Integer({ minimum: 0 }))) }),
+      detail: { description: 'Keeps the answer to one part. `suggestion` is the place of a suggested option. Without text, the part is not decided yet, which only the question may not be.' },
+    },
+  )
+  .post('/:uid/write', ({ params }) => finishProposal(params.uid), {
+    detail: { description: 'Writes the plan when every part has an answer, and saves it as a file. `file_uid` in the answer names it.' },
+  })
+
 const historyRoutes = new Elysia({ prefix: '/api/chats', tags: ['Chat'] })
   .get(
     '',
@@ -566,7 +608,7 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
       const library = await findLibrary(body.library_uid)
       if (!library) return status(404, { detail: 'Project not found' })
       const included = (await Promise.all([...new Set(body.file_uids)].map(readFile))).filter((f) => f !== null)
-      if (included.length < new Set(body.file_uids).size || included.some((f) => f.libraryUid !== body.library_uid || f.kind === 'review')) {
+      if (included.length < new Set(body.file_uids).size || included.some((f) => f.libraryUid !== body.library_uid || f.kind === 'review' || f.kind === 'proposal')) {
         return status(400, { detail: 'Only comparisons and gaps saved in this project can go into a review' })
       }
       return streamLines(request, async function* (signal) {
@@ -681,17 +723,18 @@ export const app = new Elysia()
     }
     if (code === 'NOT_FOUND') return { detail: 'Not found' }
     if (code === 'PARSE') return { detail: 'The request body could not be read' }
-    console.error(error)
+    if (!(error instanceof ProposalRefused)) console.error(error)
     const { status, detail } = describeError(error)
     set.status = status
     return { detail }
   })
   .use(libraryRoutes)
   .use(paperRoutes)
-  .use(graphRoutes)
   .use(memoryRoutes)
   .use(chatRoutes)
   .use(planRoutes)
+  .use(experimentRoutes)
+  .use(proposalRoutes)
   .use(historyRoutes)
   .use(fileRoutes)
   .use(settingsRoutes)

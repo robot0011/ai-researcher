@@ -4,6 +4,7 @@
 import { type Chunk, type Question, factsOf, holds } from './score'
 
 export type Verdict = 'correct' | 'partial' | 'wrong'
+/** `agent without graph` is only in results from before the knowledge graph was removed. There, `agent` had the graph. */
 export type Mode = 'quick' | 'quick that splits' | 'quick with 10 passages' | 'quick with 20 passages' | 'agent' | 'agent without graph'
 
 /** One tool call of the agent. Times are seconds since the question was asked. */

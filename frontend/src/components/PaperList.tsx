@@ -370,7 +370,6 @@ export const PaperList: React.FC<PaperListProps> = ({
                         <span>{p.total_pages}p</span>
                         <span>·</span>
                         <span>{p.total_chunks} chunks</span>
-                        {p.total_entities > 0 && <><span>·</span><span>{p.total_entities} entities</span></>}
                       </>
                     )}
                   </div>
@@ -415,7 +414,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                       color: 'var(--text-dim)',
                       flexShrink: 0,
                     }}
-                    title="Remove from this project and its knowledge graph"
+                    title="Remove from this project"
                   >
                     {isDeleting ? (
                       <Loader2 className="spin" style={{ width: 13, height: 13 }} />

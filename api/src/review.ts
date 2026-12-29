@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { type AgentEvent, type FoundSource, describeSource, escapeMarkup } from './agent'
-import { retryOnce } from './extract'
+import { retryOnce } from './retry'
 import { LLMError, parseReply } from './llm'
-import { toLetters } from './ontology'
+import { toLetters } from './names'
 import { type TaskPaper, inParallel } from './paper-tasks'
 import { usesOnlyNumbersOf } from './numbers'
 

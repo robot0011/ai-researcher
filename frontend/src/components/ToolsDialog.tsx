@@ -1,14 +1,15 @@
 import React, { useEffect, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { BookText, Table2, Telescope, X } from 'lucide-react'
-import { listFiles } from '../api.ts'
-import { FILE_KINDS, TASKS, defaultRequest, taskProblem } from '../tasks.ts'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { BookText, ClipboardList, Table2, Telescope, X } from 'lucide-react'
+import { listFiles, readFile } from '../api.ts'
+import { FILE_KINDS, TASKS, defaultRequest, openGaps, plainGap, taskProblem } from '../tasks.ts'
 import type { Paper, Tool, ToolForm } from '../types.ts'
 
 export const TOOLS = [
   { id: 'compare', icon: Table2, does: 'Pick papers, get one table with sources.' },
   { id: 'gaps', icon: Telescope, does: 'Pick papers, see what nobody has done yet.' },
   { id: 'review', icon: BookText, does: 'Name a topic, get a draft to edit.' },
+  { id: 'proposal', icon: ClipboardList, does: 'Answer five questions, get a research plan.' },
 ] as const
 
 interface ToolsDialogProps {
@@ -36,16 +37,22 @@ export const ToolsDialog: React.FC<ToolsDialogProps> = ({ form, onChange, onPick
     textRef.current?.focus()
   }, [])
   const { data: files = [] } = useQuery({ queryKey: ['files', libraryUid], queryFn: () => listFiles(libraryUid) })
-  const usable = files.filter((f) => f.kind !== 'review')
+  const usable = files.filter((f) => f.kind === 'compare' || f.kind === 'gaps')
 
   const { tool, text, paper_uids: picked, file_uids: included } = form
   const task = TASKS[tool]
+  const isProposal = tool === 'proposal'
+  const gaps = useQueries({
+    queries: files.filter((f) => isProposal && f.kind === 'gaps').map((f) => ({ queryKey: ['file', f.file_uid], queryFn: () => readFile(f.file_uid) })),
+    combine: (results) => results.flatMap(({ data }) => (data ? openGaps(data).map((gap) => ({ gap, file_uid: data.file_uid })) : [])),
+  })
+  const hasGap = isProposal && included.length > 0
   const canPickAll = picked.length === 0 && papers.length <= task.max
   const problem = busy ? 'Wait until the current answer is finished' : papers.length === 0 ? 'Add a paper to this project first' : taskProblem(tool, picked.length, text)
 
   const run = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!problem) onRun({ ...form, text: text.trim() || defaultRequest(tool, papers.filter((p) => picked.includes(p.paper_uid)).map((p) => p.title)), file_uids: tool === 'review' ? included : [] })
+    if (!problem) onRun({ ...form, text: text.trim() || defaultRequest(tool, papers.filter((p) => picked.includes(p.paper_uid)).map((p) => p.title)), file_uids: tool === 'review' || isProposal ? included : [] })
   }
 
   return (
@@ -66,9 +73,20 @@ export const ToolsDialog: React.FC<ToolsDialogProps> = ({ form, onChange, onPick
           <h3>{task.title}</h3>
           <p className="review-quiet">{fromChat ? 'Filled in from your message. Check it, then run it.' : task.intro}</p>
           <label htmlFor="tool-text">{task.field}</label>
-          <input ref={textRef} id="tool-text" className="input-field" autoComplete="off" maxLength={300} placeholder={task.placeholder} value={text} onChange={(e) => onChange({ ...form, text: e.target.value })} />
+          <input ref={textRef} id="tool-text" className="input-field" autoComplete="off" maxLength={300} placeholder={task.placeholder} value={hasGap ? '' : text} onChange={(e) => onChange({ ...form, text: e.target.value, ...(isProposal && { file_uids: [] }) })} />
         </div>
-        <fieldset className="file-choice tool-papers">
+        {isProposal && gaps.length > 0 && (
+          <fieldset className="file-choice tool-papers">
+            <legend>Or start from a gap that is still open</legend>
+            {gaps.map(({ gap, file_uid }) => (
+              <label key={`${file_uid} ${gap}`}>
+                <input type="radio" name="gap" checked={hasGap && included[0] === file_uid && text === gap} onChange={() => onChange({ ...form, text: gap, file_uids: [file_uid] })} />
+                <span>{plainGap(gap)}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {!isProposal && <fieldset className="file-choice tool-papers">
           <legend>
             Papers ({picked.length} of {papers.length} picked){' '}
             {(canPickAll || picked.length > 0) && (
@@ -83,7 +101,7 @@ export const ToolsDialog: React.FC<ToolsDialogProps> = ({ form, onChange, onPick
               <span>{p.title}</span>
             </label>
           ))}
-        </fieldset>
+        </fieldset>}
         {tool === 'review' && usable.length > 0 && (
           <fieldset className="file-choice tool-papers">
             <legend>Add saved comparisons and gaps, as they are (optional)</legend>
@@ -96,7 +114,7 @@ export const ToolsDialog: React.FC<ToolsDialogProps> = ({ form, onChange, onPick
           </fieldset>
         )}
         <div className="plan-actions">
-          <button type="submit" className="btn-primary" disabled={problem !== null}>Run</button>
+          <button type="submit" className="btn-primary" disabled={problem !== null}>{isProposal ? 'Start' : 'Run'}</button>
           <span role="status" className="review-quiet">{problem ?? 'The result is kept in Files.'}</span>
         </div>
       </form>

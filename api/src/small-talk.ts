@@ -1,5 +1,4 @@
 import type { AgentEvent } from './agent'
-import type { GraphData } from './graph'
 
 // Greetings, thanks and questions about the app need no search. Facts always go through the library, so this never gives any.
 // The router sometimes takes a question for small talk. The reply is then only a mark, and the question is searched after all.
@@ -23,11 +22,11 @@ interface Message {
   generate: (system: string, user: string) => Promise<{ text: string; cost: number }>
 }
 
-export type ChatReply = Extract<AgentEvent, { type: 'answer' }> & { kind: 'chat'; graph: GraphData }
+export type ChatReply = Extract<AgentEvent, { type: 'answer' }> & { kind: 'chat' }
 
 /** `answer` is null when the message needs a search. */
 export async function replyToChat({ message, language, papers, generate }: Message): Promise<{ answer: ChatReply | null; cost: number }> {
   const { text, cost } = await generate(systemPrompt(language, papers), message)
   if (text.includes(NEEDS_SEARCH)) return { answer: null, cost }
-  return { answer: { type: 'answer', kind: 'chat', content: text.trim(), sources: [], cost, stopped: null, missing: false, graph: { nodes: [], edges: [] } }, cost }
+  return { answer: { type: 'answer', kind: 'chat', content: text.trim(), sources: [], cost, stopped: null, missing: false }, cost }
 }

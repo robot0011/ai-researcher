@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { type AgentEvent, type AgentTool, type NumberedSource, ToolFailure } from './agent'
-import type { GraphData } from './graph'
 import { LLMError, type WebPage } from './llm'
 
 // The library does not cover a topic --> one web search --> a short explanation with links --> the user may look for papers
@@ -26,7 +25,7 @@ interface Topic {
 const isWebsite = (page: WebPage) => /^https?:\/\//i.test(page.url)
 const toSource = (page: WebPage) => ({ id: `web:${page.url}`, title: page.title, text: page.text, url: page.url })
 
-export type WebAnswer = Extract<AgentEvent, { type: 'answer' }> & { kind: 'web'; graph: GraphData }
+export type WebAnswer = Extract<AgentEvent, { type: 'answer' }> & { kind: 'web' }
 
 /** `explanation` is null when the web is the wrong place for this question. */
 export async function explainFromWeb({ question, language, generate }: Topic) {
