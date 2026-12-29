@@ -1,12 +1,12 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
 import type { StoredAnswer } from './chats'
 import { db } from './db'
 import { env } from './env'
-import { chatTurns, chunks, libraries, papers } from './schema'
-import { MEMORY_TOOL } from './tools'
+import { chatTurns, chunks, libraries, memoryFacts, papers } from './schema'
+import { FACTS_STEP, MEMORY_TOOL } from './tools'
 import { WEB_TOOL } from './web'
 
-// question --> key of the question and the papers as they are now --> the newest answer saved under that key, or none
+// question --> key of the question, the papers and the remembered facts as they are now --> the newest answer saved under that key, or none
 // A paper that is added, removed or indexed again changes the key, so an old answer is not found any more.
 
 const WEB_ANSWER_HOURS = 24
@@ -33,14 +33,16 @@ export async function answerKey({ question, mode, libraryUid, paperUid }: Asked)
     .where(and(eq(libraries.uid, libraryUid), eq(papers.status, 'indexed')))
     .groupBy(papers.uid)
     .orderBy(papers.uid)
-  const parts = [asked, mode, libraryUid, paperUid ?? null, env.chatModel, read.map((p) => [p.uid, p.lastChunk])]
+  const facts = await db.select({ id: memoryFacts.id }).from(memoryFacts).innerJoin(libraries, eq(memoryFacts.libraryId, libraries.id))
+    .where(and(eq(libraries.uid, libraryUid), isNull(memoryFacts.invalidAt))).orderBy(asc(memoryFacts.id))
+  const parts = [asked, mode, libraryUid, paperUid ?? null, env.chatModel, read.map((p) => [p.uid, p.lastChunk]), facts.map((f) => f.id)]
   return new Bun.CryptoHasher('sha256').update(JSON.stringify(parts)).digest('hex')
 }
 
 /** Keeps only finished answers from the papers or the web. One that used the user's notes would be wrong once they change, and one that mixes papers and web grows old like the web. */
 export function mayRemember(answer: StoredAnswer): boolean {
-  const steps = Array.isArray(answer.steps) ? (answer.steps as { tool: string; error?: string }[]) : []
-  const finished = !answer.stopped && !steps.some((s) => s.error || s.tool === MEMORY_TOOL)
+  const steps = Array.isArray(answer.steps) ? (answer.steps as { id: string; tool: string; error?: string }[]) : []
+  const finished = !answer.stopped && !steps.some((s) => s.error || (s.tool === MEMORY_TOOL && s.id !== FACTS_STEP.id))
   return finished && (answer.kind === 'web' || (!answer.kind && !answer.missing && !steps.some((s) => s.tool === WEB_TOOL)))
 }
 

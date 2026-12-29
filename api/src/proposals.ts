@@ -75,7 +75,7 @@ export async function startProposal({ libraryUid, chatUid, idea, fileUid }: { li
   }
   const saved = await saveTurn({ libraryUid, chatUid, question: `Research plan: ${idea.replace(/\*\*|\s*\[[\d, ]+\]/g, '')}`, answer })
   if (!saved) throw new ProposalRefused('Project not found')
-  return { ...answer, chat_uid: saved }
+  return { ...answer, chat_uid: saved.chatUid }
 }
 
 async function withSources(rows: ListedExperiment[]): Promise<KnownExperiment[]> {

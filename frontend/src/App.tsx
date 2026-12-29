@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, Tool, ToolForm } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, changeNote, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, saveAnswer, saveNote, startProposal, runPlan, runTask, writeReview } from './api.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, changeNote, deleteChat, deleteFact, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, saveAnswer, saveNote, startProposal, runPlan, runTask, writeReview } from './api.ts'
 import { arxivId } from './literature.ts'
 import { MODES, openTool, plainGap } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
@@ -122,6 +122,8 @@ export default function App() {
     queryKey: ['memory', activeLibraryUid],
     queryFn: () => readMemory(activeLibraryUid),
     enabled: showsMemory,
+    // A message is read in the background after its answer.
+    refetchInterval: 10_000,
   })
   const changeMemory = async (change: Promise<void>) => {
     await change
@@ -635,6 +637,7 @@ export default function App() {
                   papers={papers}
                   onSaveNote={(text) => changeMemory(saveNote(activeLibraryUid, { text, question: null, paper_uids: [] }))}
                   onChangeNote={(uid, text) => changeMemory(changeNote(uid, text))}
+                  onDeleteFact={(uid) => changeMemory(deleteFact(uid))}
                   onDeleteNote={(uid) => changeMemory(deleteNote(uid))}
                   onMarkRead={(uid, read) => changeMemory(markRead(uid, read))}
                 />

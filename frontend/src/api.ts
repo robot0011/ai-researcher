@@ -92,6 +92,10 @@ export const changeNote = async (noteUid: string, text: string): Promise<void> =
   })
 }
 
+export const deleteFact = async (factUid: string): Promise<void> => {
+  await request(`/api/memory/facts/${encodeURIComponent(factUid)}`, { method: 'DELETE' })
+}
+
 export const deleteNote = async (noteUid: string): Promise<void> => {
   await request(`/api/memory/notes/${encodeURIComponent(noteUid)}`, { method: 'DELETE' })
 }

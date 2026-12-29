@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm'
 import type { StoredPlan } from './answer-plan'
 import { db } from './db'
+import { forgetUnusedEntities } from './graph-memory'
 import { chatTurns, chats, libraries } from './schema'
 
 export interface StoredAnswer {
@@ -19,8 +20,8 @@ interface Turn {
   memoryKey?: string | null
 }
 
-/** Saves a question with its answer and returns the chat it went to. Without a library there is nothing to list it under. */
-export async function saveTurn({ libraryUid, chatUid, question, answer, memoryKey }: Turn): Promise<string | null> {
+/** Saves a question with its answer and returns the chat and the turn it went to. Without a library there is nothing to list it under. */
+export async function saveTurn({ libraryUid, chatUid, question, answer, memoryKey }: Turn): Promise<{ chatUid: string; turnId: number } | null> {
   if (!libraryUid) return null
   return db.transaction(async (tx) => {
     const [library] = await tx.select({ id: libraries.id }).from(libraries).where(eq(libraries.uid, libraryUid))
@@ -33,8 +34,9 @@ export async function saveTurn({ libraryUid, chatUid, question, answer, memoryKe
       .values({ uid: `chat_${crypto.randomUUID().replaceAll('-', '')}`, libraryId: library.id, title: question.replace(/\s+/g, ' ').trim().slice(0, 120) })
       .returning()
     if (!chat) throw new Error('The chat was not saved.')
-    await tx.insert(chatTurns).values({ chatId: chat.id, question, answer, memoryKey })
-    return chat.uid
+    const [turn] = await tx.insert(chatTurns).values({ chatId: chat.id, question, answer, memoryKey }).returning({ id: chatTurns.id })
+    if (!turn) throw new Error('The question was not saved.')
+    return { chatUid: chat.uid, turnId: turn.id }
   })
 }
 
@@ -100,4 +102,9 @@ export async function readChat(uid: string) {
   return { ...chat, turns }
 }
 
-export const deleteChat = async (uid: string) => (await db.delete(chats).where(eq(chats.uid, uid)).returning({ id: chats.id })).length > 0
+/** What the app remembers from this chat goes with it. */
+export async function deleteChat(uid: string): Promise<boolean> {
+  const deleted = await db.delete(chats).where(eq(chats.uid, uid)).returning({ id: chats.id })
+  await forgetUnusedEntities()
+  return deleted.length > 0
+}

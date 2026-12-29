@@ -27,10 +27,26 @@ export interface Paper {
 
 export type str = string
 
-/** What the user saved in a library. Only the user adds to it. */
+/** What the user saved in a library, and the facts that the app read out of their messages and notes. */
 export interface Memory {
   notes: { note_uid: string; text: string; question: string | null; paper_uids: string[]; created_at: string }[]
   read: string[]
+  facts: MemoryFact[]
+  /** Why the last message could not be read for the memory. */
+  problem: string | null
+}
+
+export interface MemoryFact {
+  fact_uid: string
+  text: string
+  subject: string
+  relation: string
+  object: string
+  chat_uid: string | null
+  from_note: boolean
+  valid_at: string
+  /** When a newer fact replaced this one. */
+  invalid_at: string | null
 }
 
 export interface NewNote {

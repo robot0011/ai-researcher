@@ -8,10 +8,11 @@ const { app } = await import('../src/app')
 const { closeDatabase, db, prepareDatabase } = await import('../src/db')
 const { env } = await import('../src/env')
 const { readWaitingExperiments } = await import('../src/experiments')
+const { memoryIsRead } = await import('../src/graph-memory')
 const { copyOldFiles, readFile } = await import('../src/files')
 const { reindexPaper, restoreVectors } = await import('../src/papers')
 const { moveOldReviews } = await import('../src/reviews')
-const { chatTurns, chunks, libraries, papers, reviews } = await import('../src/schema')
+const { chatTurns, chunks, libraries, memoryEntities, papers, reviews } = await import('../src/schema')
 const { loadSettings } = await import('../src/settings')
 const { createTools } = await import('../src/tools')
 const { startTracing } = await import('../src/tracing')
@@ -30,6 +31,10 @@ let quickReply = 'Cats sleep [1].'
 let agentReply = 'Cats sleep [1]. Invented [9].'
 let agentQuestion = ''
 let agentRules = ''
+let agentMessages: { role: string; content: string }[] = []
+/** What the model reads out of a message that holds the quote. */
+let told: { quote: string; [field: string]: unknown }[] = []
+let memoryIsDown = false
 let arxivPdf: Uint8Array<ArrayBuffer> | null = null
 let route: object = { mode: 'agent' }
 /** What the agent calls next to its search. */
@@ -72,7 +77,8 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.001 }
     const last = body.messages.at(-1)
     lastPrompt = last.content
-    agentQuestion = body.messages[1].content
+    agentMessages = body.messages
+    agentQuestion = body.messages.findLast((m: any) => m.role === 'user').content
     agentRules = body.messages[0].content
     const call = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
     const searched = body.messages.filter((m: any) => m.role === 'tool').length
@@ -84,6 +90,11 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
   }
   const system: string = body.messages[0].content
+  if (/^You keep the memory/.test(system)) {
+    if (memoryIsDown) return Response.json({ error: { message: 'no memory' } }, { status: 402 })
+    const message = body.messages[1].content.split('<message>')[1]
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ facts: told.filter((f) => message.includes(f.quote)) }) } }], usage: { cost: 0.0001 } })
+  }
   if (/the keys "missing" and "question"/.test(system)) {
     const question = completed ?? body.messages[1].content.split('Last message: ')[1]
     return Response.json({ choices: [{ message: { content: JSON.stringify({ question }) } }], usage: { cost: 0.0002 } })
@@ -217,6 +228,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await readWaitingExperiments()
+  await memoryIsRead()
   fetchSpy.mockRestore()
   await stopTracing()
   await closeDatabase()
@@ -1172,7 +1184,8 @@ test('an unclear question is answered with options, and not asked twice', async 
 test('keeps notes and read papers across chats', async () => {
   const { library, uids, remove } = await inLibrary('Memory', ['Alpha-RAG scores 5 on Beds against Beta-RAG'], ['Gamma-RAG scores 6 on Beds against Beta-RAG'], ['Rocket uses Fuel'])
   const memory = async () => (await call('GET', `/api/memory?library_uid=${library}`)).body
-  expect(await memory()).toEqual({ notes: [], read: [] })
+  const empty = { notes: [], read: [], facts: [], problem: null }
+  expect(await memory()).toEqual(empty)
 
   const saved = await call('POST', '/api/memory/notes', { library_uid: library, text: ' Beds is too small. ', question: 'What is Beds?', paper_uids: [uids[0]] })
   expect(saved.status).toBe(200)
@@ -1185,7 +1198,7 @@ test('keeps notes and read papers across chats', async () => {
   expect(await memory()).toMatchObject({ read: [] })
 
   const other = await inLibrary('Other memory', ['Alpha-RAG scores 5 on Beds against Beta-RAG'])
-  expect((await call('GET', `/api/memory?library_uid=${other.library}`)).body).toEqual({ notes: [], read: [] })
+  expect((await call('GET', `/api/memory?library_uid=${other.library}`)).body).toEqual(empty)
   expect((await call('POST', '/api/memory/notes', { library_uid: other.library, text: 'Mine', paper_uids: [uids[0]] })).status).toBe(400)
   expect((await call('POST', '/api/memory/notes', { library_uid: library, text: '  ', paper_uids: [] })).status).toBe(400)
   expect((await call('POST', '/api/memory/notes', { library_uid: 'lib_gone', text: 'Mine', paper_uids: [] })).status).toBe(404)
@@ -1199,7 +1212,7 @@ test('keeps notes and read papers across chats', async () => {
   expect((await change('Mine', 'note_gone')).status).toBe(404)
   expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(200)
   expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(404)
-  expect(await memory()).toEqual({ notes: [], read: [] })
+  expect(await memory()).toEqual(empty)
   await remove()
 })
 
@@ -1235,6 +1248,108 @@ test('the agent can recall notes, never as a source, and never sends them to Lan
   expect(sent).toContain('recall_memory')
   expect(sent).not.toContain('Secret thought')
   expect(sent).not.toContain('Cats sleep [1]')
+  await remove()
+})
+
+test('remembers facts across chats, ends the ones that changed, and forgets them with their chat', async () => {
+  const { library, remove } = await inLibrary('Graph memory', ['Cats sleep long'], ['Rockets fly far'])
+  const ask = async (message: string, more: object = {}) => {
+    const response = await app.handle(new Request('http://localhost/api/chat/agent', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, ...more }),
+    }))
+    const answer = JSON.parse((await response.text()).trim().split('\n').at(-1)!)
+    await memoryIsRead()
+    return answer
+  }
+  const memory = async () => (await call('GET', `/api/memory?library_uid=${library}`)).body
+  const link = { subject: 'User', relation: 'USES', since: null }
+  told = [
+    { ...link, object: 'NQ', fact: 'The user tests on NQ', quote: 'I test on NQ', replaces: [] },
+    { ...link, object: 'PopQA', fact: 'The user tests on PopQA', quote: 'I moved to PopQA', replaces: [1] },
+  ]
+  const first = await ask('I test on NQ. What do cats do?')
+  expect(agentRules).not.toContain('told the app')
+  expect(await memory()).toMatchObject({ facts: [{ text: 'The user tests on NQ', subject: 'User', relation: 'USES', object: 'NQ', invalid_at: null, chat_uid: first.chat_uid, from_note: false }], problem: null })
+
+  // Another chat gets the fact, and then changes it.
+  const second = await ask('I moved to PopQA. How do cats sleep?')
+  expect(agentRules).toContain('The user tests on NQ')
+  expect(second.steps[0]).toMatchObject({ tool: 'recall_facts', found: 1 })
+  const { facts } = await memory()
+  expect(facts.map((f: any) => [f.text, f.invalid_at !== null])).toEqual([['The user tests on PopQA', false], ['The user tests on NQ', true]])
+  await ask('Where do cats sleep?')
+  expect(agentRules).toContain('The user tests on PopQA')
+  expect(agentRules).not.toContain('The user tests on NQ')
+  const recalled = await useTool('recall_memory', { topic: 'NQ' }, library)
+  expect(recalled.result).toMatchObject({ found: 1 })
+  expect(lastPrompt).toContain('not true any more')
+
+  // A deleted chat takes its facts and their names with it.
+  await call('DELETE', `/api/chats/${first.chat_uid}`)
+  expect((await memory()).facts.map((f: any) => f.object)).toEqual(['PopQA'])
+  expect((await call('DELETE', `/api/memory/facts/${facts[0].fact_uid}`)).status).toBe(200)
+  expect((await call('DELETE', `/api/memory/facts/${facts[0].fact_uid}`)).status).toBe(404)
+  expect(await db.select().from(memoryEntities)).toEqual([])
+
+  // The answer is not lost when the memory fails, and the page can say why.
+  memoryIsDown = true
+  expect((await ask('What do cats eat?')).type).toBe('answer')
+  expect((await memory()).problem).toContain('no memory')
+  memoryIsDown = false
+  await ask('What do cats drink?')
+  expect((await memory()).problem).toBeNull()
+  told = []
+  await remove()
+})
+
+test('a fact from a note leaves with the note, and never reaches Langfuse', async () => {
+  const { library, remove } = await inLibrary('Note facts', ['Cats sleep long'])
+  told = [{ subject: 'User', relation: 'CONCLUDED', object: 'Cats', fact: 'Secret conclusion', quote: 'Cats are lazy', since: null, replaces: [] }]
+  const saved = await call('POST', '/api/memory/notes', { library_uid: library, text: 'Cats are lazy', paper_uids: [] })
+  await memoryIsRead()
+  const memory = async () => (await call('GET', `/api/memory?library_uid=${library}`)).body
+  expect(await memory()).toMatchObject({ facts: [{ text: 'Secret conclusion', from_note: true, chat_uid: null }] })
+  forgetTraces()
+  await useTool('search_papers', { query: 'cats' }, library)
+  expect(agentRules).toContain('Secret conclusion')
+  const { sent } = await traceOf('run-research-agent')
+  expect(sent).not.toContain('Secret conclusion')
+  expect(sent).not.toContain('Cats sleep [1]')
+
+  await call('PUT', `/api/memory/notes/${saved.body.note_uid}`, { text: 'Never mind' })
+  await memoryIsRead()
+  expect((await memory()).facts).toEqual([])
+  told = []
+  await remove()
+})
+
+test('the agent sees the earlier turns of its chat, and private ones stay out of Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Short memory', ['Cats sleep long'])
+  const ask = async (message: string, chat_uid?: string, fresh = false) => {
+    const response = await app.handle(new Request('http://localhost/api/chat/agent', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, chat_uid, fresh }),
+    }))
+    return JSON.parse((await response.text()).trim().split('\n').at(-1)!)
+  }
+  const first = await ask('What do cats do?')
+  await ask('And how long?', first.chat_uid)
+  expect(agentMessages.slice(1, 4).map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+  expect(agentMessages[1]!.content).toBe('What do cats do?')
+  expect(agentMessages[2]!.content).toBe('Cats sleep.')
+  // An answer that saw a chat can depend on it, so another chat does not get it.
+  expect((await ask('And how long?')).remembered_at).toBeUndefined()
+
+  await call('POST', '/api/memory/notes', { library_uid: library, text: 'Secret note', paper_uids: [uids[0]] })
+  toolCall = ['recall_memory', {}]
+  agentReply = 'Your secret note.'
+  const noted = await ask('What did I note?')
+  toolCall = null
+  forgetTraces()
+  await ask('Say that again', noted.chat_uid)
+  expect(agentMessages[2]!.content).toBe('Your secret note.')
+  const { sent } = await traceOf('run-research-agent')
+  expect(sent).not.toContain('secret note')
+  agentReply = 'Cats sleep [1]. Invented [9].'
   await remove()
 })
 
