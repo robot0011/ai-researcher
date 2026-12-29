@@ -41,8 +41,13 @@ export interface FigureMention {
   number: number
 }
 
+/** `at` is where the answer names the figure first. */
+export interface NamedFigure extends FigureMention {
+  at: number
+}
+
 /** The figures that the answer names, and the others that its cited passages speak of. */
-export function figuresOf(answer: string, sources: Citation[]): { named: FigureMention[]; others: FigureMention[] } {
+export function figuresOf(answer: string, sources: Citation[]): { named: NamedFigure[]; others: FigureMention[] } {
   const cited = splitByUse(answer, sources).cited.filter((s) => s.paper_uid)
   const seen = new Set<string>()
   const isNew = ({ source, number }: FigureMention) => {
@@ -50,11 +55,11 @@ export function figuresOf(answer: string, sources: Citation[]): { named: FigureM
     return !seen.has(key) && Boolean(seen.add(key))
   }
 
-  const named = answer.split('\n').flatMap((line) => [...line.matchAll(MENTION)].flatMap((mention) => {
+  const named = [...answer.matchAll(/.+/g)].flatMap(({ 0: line, index: start }) => [...line.matchAll(MENTION)].flatMap((mention) => {
     // The source of a figure is the citation after it, or else the last one before it.
     const [before, after] = [line.slice(0, mention.index), line.slice(mention.index)].map(citedNumbers)
     const source = cited.find((s) => s.number === (after?.[0] ?? before?.at(-1))) ?? (new Set(cited.map((s) => s.paper_uid)).size === 1 ? cited[0] : undefined)
-    return source ? [{ source, number: Number(mention[1]) }] : []
+    return source ? [{ source, number: Number(mention[1]), at: start + mention.index }] : []
   })).filter(isNew)
   const others = cited.flatMap((source) => mentioned(source.text).map((number) => ({ source, number }))).filter(isNew)
   return { named, others }
@@ -122,7 +127,7 @@ const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(val
 
 /**
  * Finds the caption of a figure on a page, and the area from the text above it to the end of the caption.
- * `area` is null when the caption is there but nothing fits above it. Then the whole page has to be shown.
+ * `area` is null when the caption is there but nothing fits above it. Then the page can only be opened, because a figure that is cut off must not be shown.
  */
 export function findFigure(parts: TextPart[], page: { width: number; height: number }, body: BodyText, number: number): { area: Box | null } | null {
   const lines = toLines(parts)

@@ -37,6 +37,11 @@ test('a message that is already complete stays as it was typed', async () => {
   expect((await complete('Apa itu HyDE?', [ros], { question: 'apa itu HyDE' })).result).toMatchObject({ question: 'Apa itu HyDE?', changed: false })
 })
 
+test('a message that lacks nothing stays as it was typed, whatever the model made of it', async () => {
+  const narrowed = { missing: '', question: 'Which of the Self-RAG papers share code?' }
+  expect((await complete('Which papers share code?', [best], narrowed)).result).toMatchObject({ question: 'Which papers share code?', changed: false, mayUseWeb: true })
+})
+
 test('a word that only an answer from the papers holds is not sent to the web', async () => {
   expect((await complete('why?', [best], { question: 'Why is Self-RAG best on PopQA?' })).result.mayUseWeb).toBe(false)
   expect((await complete('and on FEVER?', [best], { question: 'Which method is best on FEVER?' })).result.mayUseWeb).toBe(true)

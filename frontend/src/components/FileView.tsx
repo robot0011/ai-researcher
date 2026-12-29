@@ -1,7 +1,8 @@
 import React, { Fragment, useEffect, useRef, useState } from 'react'
-import { Pencil, Sparkles } from 'lucide-react'
-import { changeFile } from '../api.ts'
+import { Download, Pencil, Sparkles } from 'lucide-react'
+import { changeFile, readBibtex } from '../api.ts'
 import { FILE_KINDS } from '../tasks.ts'
+import { download, fileName, plainHtml, wordPage } from '../to-word.ts'
 import { Citation, ProjectFile } from '../types.ts'
 import { CitationContext } from './CitationMark.tsx'
 import { AiEdit } from './AiEdit.tsx'
@@ -65,6 +66,21 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
     setDraft({ title: file.title, content: file.content })
   }
 
+  const saveWord = () => download(fileName(file.title, 'doc'), 'application/msword',
+    wordPage(file.title, plainHtml(blocksRef.current?.querySelectorAll<HTMLElement>('.file-block > .md-body') ?? []), file.content, file.citations, paperTitle))
+
+  const saveBibtex = async () => {
+    setProblem(null)
+    setIsBusy(true)
+    try {
+      download(fileName(file.title, 'bib'), 'text/plain', await readBibtex(file.file_uid))
+    } catch (error) {
+      setProblem(messageOf(error))
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
   const cancel = () => {
     if (hasChanges && !window.confirm('Throw away your changes to this file?')) return
     setProblem(null)
@@ -114,8 +130,13 @@ export const FileView: React.FC<FileViewProps> = ({ file, onChanged, onUnsaved, 
               <Pencil style={{ width: 13, height: 13 }} /> Edit
             </button>
             <button type="button" className="btn-ghost" disabled={isAsking} onClick={() => edit(true)} title="For new table rows and formulas">Edit as Markdown</button>
+            <button type="button" className="btn-ghost" onClick={saveWord}><Download style={{ width: 13, height: 13 }} /> Word</button>
+            <button type="button" className="btn-ghost" disabled={isBusy} onClick={saveBibtex} title="Sends the titles of the cited papers to arXiv, to find their authors and year">
+              <Download style={{ width: 13, height: 13 }} /> {isBusy ? 'Asking arXiv…' : 'BibTeX'}
+            </button>
             <span className="review-quiet">To let the AI change a part, point at it and choose "Edit with AI".</span>
           </div>
+          {problem && <p role="alert" className="review-problem">{problem}</p>}
         </header>
 
         {byHand > 0 && <p className="review-quiet">{byHand === 1 ? 'One part was' : `${byHand} parts were`} edited by hand. The app has not checked {byHand === 1 ? 'it' : 'them'} against the papers.</p>}

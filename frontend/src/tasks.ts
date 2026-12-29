@@ -36,10 +36,12 @@ const WITHOUT_BUTTON: Record<string, string> = { chat: 'Chat', quick: 'Quick' }
 
 export const modeLabel = (mode: string) => WITHOUT_BUTTON[mode] ?? TASKS[mode as Tool]?.label ?? MODES.find((m) => m.id === mode)?.label ?? mode
 
-/** The name of the mode that Auto chose last, because Chat can hand over a question. Null when the user chose it. */
-export function autoChoice(steps: AgentStep[]): string | null {
+/** The mode that Auto chose last, because Chat can hand over a question, and whether a plan was used. Null when there is nothing to tell. */
+export function answeredBy(steps: AgentStep[]): string | null {
   const step = steps.filter((s) => s.tool === 'choose_mode').at(-1)
-  return step ? modeLabel(step.input) : null
+  const planned = steps.some((s) => s.tool === 'make_plan')
+  if (step) return `Auto chose ${modeLabel(step.input)}${planned ? ', then Plan' : ''}`
+  return planned ? 'Used a plan' : null
 }
 
 export const FILE_KINDS: Record<ProjectFile['kind'], string> = { compare: 'Comparison', gaps: 'Research gaps', review: 'Literature review' }

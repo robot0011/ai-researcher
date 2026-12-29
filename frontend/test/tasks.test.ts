@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { TASKS as API_TASKS } from '../../api/src/paper-tasks'
 import { REVIEW_PAPERS as API_REVIEW_PAPERS } from '../../api/src/review'
 import { MODES as API_MODES } from '../../api/src/route'
-import { MODES, TASKS, autoChoice, defaultRequest, openTool, taskProblem } from '../src/tasks'
+import { MODES, TASKS, answeredBy, defaultRequest, openTool, taskProblem } from '../src/tasks'
 
 test('has the same tasks and limits as the API', () => {
   const limits = (tasks: Record<string, { min: number; max: number }>) => Object.entries(tasks).map(([name, { min, max }]) => [name, min, max])
@@ -40,12 +40,16 @@ test('opens a tool with the papers that fit it', () => {
 test('has every mode that Auto can choose, and Plan, which only the user can', () => {
   // Only Auto chooses to chat, so there is no button for it.
   expect([...MODES.map((m) => m.id), ...Object.keys(TASKS)].sort()).toEqual([...Object.keys(API_MODES).filter((mode) => mode !== 'chat'), 'auto', 'plan'].sort() as never)
-  expect(autoChoice([{ id: 'route', tool: 'choose_mode', input: 'chat', found: 1, added: 1 }])).toBe('Chat')
+  expect(answeredBy([{ id: 'route', tool: 'choose_mode', input: 'chat', found: 1, added: 1 }])).toBe('Auto chose Chat')
   const corrected = ['chat', 'agent'].map((input) => ({ id: input, tool: 'choose_mode', input, found: 1, added: 1 }))
-  expect(autoChoice(corrected)).toBe('Agent')
+  expect(answeredBy(corrected)).toBe('Auto chose Agent')
   // Saved chats still name the mode that is gone.
-  expect(autoChoice([{ id: 'route', tool: 'choose_mode', input: 'quick', found: 1, added: 1 }])).toBe('Quick')
+  expect(answeredBy([{ id: 'route', tool: 'choose_mode', input: 'quick', found: 1, added: 1 }])).toBe('Auto chose Quick')
   const step = { id: 'route', tool: 'choose_mode', input: 'gaps', found: 1, added: 1 }
-  expect(autoChoice([step, { id: 'a', tool: 'read_paper', input: 'A paper' }])).toBe('Gaps')
-  expect(autoChoice([{ id: 'a', tool: 'read_paper', input: 'A paper' }])).toBeNull()
+  expect(answeredBy([step, { id: 'a', tool: 'read_paper', input: 'A paper' }])).toBe('Auto chose Gaps')
+  expect(answeredBy([{ id: 'a', tool: 'read_paper', input: 'A paper' }])).toBeNull()
+  // A plan can take over from the agent, also when the user chose the agent.
+  const plan = { id: 'plan', tool: 'make_plan', input: 'Q?', found: 1, added: 1 }
+  expect(answeredBy([{ ...step, input: 'agent' }, plan])).toBe('Auto chose Agent, then Plan')
+  expect(answeredBy([{ id: 'first-0', tool: 'search_papers', input: 'Q?' }, plan])).toBe('Used a plan')
 })

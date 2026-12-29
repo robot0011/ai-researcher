@@ -31,7 +31,7 @@ function find(node: HtmlNode, name: string): HtmlNode | null {
   return null
 }
 
-const texOf = (node: HtmlNode) => (find(node, 'ANNOTATION')?.textContent ?? node.textContent ?? '').trim()
+export const texOf = (node: HtmlNode) => (find(node, 'ANNOTATION')?.textContent ?? node.textContent ?? '').trim()
 
 function inline(nodes: HtmlNode[]): string {
   let text = ''

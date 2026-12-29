@@ -1307,9 +1307,20 @@ textarea {
 
 .figure figcaption,
 .figure-note,
+.figure-link,
 .other-figures summary {
   font-size: 0.8125rem;
   color: var(--text-muted);
+}
+
+.figure-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .figure figcaption {

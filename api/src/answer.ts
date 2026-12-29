@@ -1,5 +1,5 @@
 import { type LangfuseAgent, startActiveObservation } from '@langfuse/tracing'
-import { type AgentEvent, FINISH_PROMPT, SYSTEM_PROMPT, runAgent } from './agent'
+import { type AgentEvent, FINISH_PROMPT, FOCUS_RULE, SYSTEM_PROMPT, runAgent } from './agent'
 import { callModel } from './agent-model'
 import { type ClarifyAnswer, type PlanAnswer, answerWithPlan } from './answer-plan'
 import { writeAnswer } from './answer-writer'
@@ -297,7 +297,7 @@ async function* streamAgent(question: string, scope: SearchScope, { graph, langu
     question,
     paperTitles: papers.slice(0, 50).map((p) => p.title),
     tools: [...createTools(scope, { graph }), ...web],
-    ...(typed && { prompts: { system: `${SYSTEM_PROMPT}\n${WEB_RULE}`, finish: FINISH_PROMPT } }),
+    prompts: { system: [SYSTEM_PROMPT, typed && WEB_RULE, scope.paperUid && FOCUS_RULE].filter(Boolean).join('\n'), finish: FINISH_PROMPT },
     callModel,
     // The model tends to search for its own keywords, which can miss what the question itself finds.
     firstCalls: [{ name: 'search_papers', args: { query: question.slice(0, MAX_QUERY) } }],

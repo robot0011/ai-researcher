@@ -28,6 +28,11 @@ export const holdsQuote = (quote: string, text: string) => {
   return parts.join('').length >= 12 && parts.every((part) => toLetters(text).includes(part))
 }
 
+export const cellText = (text: string) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|').trim()
+
+/** The first row holds the headings. */
+export const toTable = ([head = [], ...rows]: string[][]) => [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n')
+
 /** Runs a few at a time and yields each result as soon as it is there. */
 export async function* inParallel<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>) {
   type Outcome = { item: T; value: R } | { item: T; error: unknown }

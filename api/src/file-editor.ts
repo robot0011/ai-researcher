@@ -5,7 +5,7 @@ import { type Citation, citationJson } from './citations'
 import { LLMError, parseReply } from './llm'
 import { toLetters } from './ontology'
 import type { Generate } from './paper-tasks'
-import { usesOnlyNumbersOf } from './review-writer'
+import { usesOnlyNumbersOf } from './numbers'
 
 // part of a file and a wish --> a model writes sentences that name their sources --> code checks each one --> the user accepts or refuses
 //                                 +-- needs more: one search in the papers of the project

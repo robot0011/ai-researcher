@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { type AgentEvent, type FoundSource, type NumberedSource, describeSource, escapeMarkup } from './agent'
 import { LLMError } from './llm'
 import { type Generate, type TaskPaper, askWith, holdsQuote, inParallel, languageName } from './paper-tasks'
-import { usesOnlyNumbersOf } from './review-writer'
+import { usesOnlyNumbersOf } from './numbers'
 
 // request --> its language and topic, decided once
 // papers --> one reader each, a few at a time --> notes with checked quotes --> one model groups them into gaps

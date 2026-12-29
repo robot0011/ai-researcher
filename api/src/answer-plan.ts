@@ -97,7 +97,7 @@ export const runSteps = (question: string, language: string, steps: PlanStep[], 
         const { explanation, cost } = await explainFromWeb({ question: query, language, generate: (system, user) => generate('explain-from-web', system, user, { web: true, signal }) })
         return { sources: explanation?.sources ?? [], cost }
       },
-      generate: (name, system, user) => generate(name, system, user, { ...(name === 'write-plan-answer' ? { hidden: true } : { json: true }), ...(name === 'check-paper' && { maxTokens: 200 }), signal }),
+      generate: (name, system, user) => generate(name, system, user, { ...(name === 'write-plan-answer' ? { hidden: true } : { json: true }), ...(name === 'check-paper' && { maxTokens: 300 }), signal }),
     })
     for await (const event of run) {
       signal?.throwIfAborted()

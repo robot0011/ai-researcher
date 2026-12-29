@@ -16,7 +16,7 @@ export function parseArxiv(feed: string) {
   return [...feed.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, entry = '']) => {
     const read = (tag: string) => clean(entry.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1] ?? '')
     const id = read('id').split('/abs/')[1] ?? ''
-    return { id, url: `https://arxiv.org/abs/${id}`, title: read('title'), summary: read('summary'), year: read('published').slice(0, 4) }
+    return { id, url: `https://arxiv.org/abs/${id}`, title: read('title'), authors: [...entry.matchAll(/<name>([\s\S]*?)<\/name>/g)].map(([, name = '']) => clean(name)), summary: read('summary'), year: read('published').slice(0, 4) }
   }).filter((paper) => paper.id && paper.title)
 }
 
@@ -27,8 +27,26 @@ export function buildArxivQuery(query: string): string {
   return ['ti', 'all'].map((field) => `(${words.map((word) => `${field}:${word}`).join(' AND ')})`).join(' OR ')
 }
 
-export async function searchArxiv(query: string, { signal, max }: { signal?: AbortSignal; max: number }) {
-  const params = new URLSearchParams({ search_query: buildArxivQuery(query), max_results: String(max), sortBy: 'relevance' })
+export const searchArxiv = (query: string, options: { signal?: AbortSignal; max: number }) => askArxiv(buildArxivQuery(query), options)
+
+const plainTitle = (title: string) => (title.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
+
+/** The papers with exactly these titles, in one request, because arXiv wants few of them. */
+export async function findTitles(titles: string[]): Promise<Map<string, ArxivPaper>> {
+  const wanted = titles.filter(plainTitle)
+  if (wanted.length === 0) return new Map()
+  const found = await askArxiv(wanted.map((t) => `ti:"${plainTitle(t)}"`).join(' OR '), { max: wanted.length * 3 }).catch((error: unknown) => {
+    throw new ArxivError(`arXiv could not be asked for the authors: ${error instanceof Error ? error.message : error}`)
+  })
+  const same = (a: string, b: string) => plainTitle(a).toLowerCase() === plainTitle(b).toLowerCase()
+  return new Map(wanted.flatMap((title) => {
+    const paper = found.find((p) => same(p.title, title))
+    return paper ? [[title, paper] as const] : []
+  }))
+}
+
+async function askArxiv(search: string, { signal, max }: { signal?: AbortSignal; max: number }) {
+  const params = new URLSearchParams({ search_query: search, max_results: String(max), sortBy: 'relevance' })
   const timeout = AbortSignal.timeout(15_000)
   const response = await fetch(`https://export.arxiv.org/api/query?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
   if (!response.ok) throw new Error(`arXiv answered with status ${response.status}`)

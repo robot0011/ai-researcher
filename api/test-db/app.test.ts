@@ -30,6 +30,7 @@ let lastNaming = ''
 let quickReply = 'Cats sleep [1].'
 let agentReply = 'Cats sleep [1]. Invented [9].'
 let agentQuestion = ''
+let agentRules = ''
 let arxivPdf: Uint8Array<ArrayBuffer> | null = null
 let route: object = { mode: 'agent' }
 let graphCall: [string, object] = ['explore_graph', { topic: 'animals' }]
@@ -74,6 +75,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     const last = body.messages.at(-1)
     lastPrompt = last.content
     agentQuestion = body.messages[1].content
+    agentRules = body.messages[0].content
     const call = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
     const searched = body.messages.filter((m: any) => m.role === 'tool').length
     const message = body.tools[0].function.name === 'search_arxiv'
@@ -84,7 +86,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
   }
   const system: string = body.messages[0].content
-  if (/the key "question"/.test(system)) {
+  if (/the keys "missing" and "question"/.test(system)) {
     const question = completed ?? body.messages[1].content.split('Last message: ')[1]
     return Response.json({ choices: [{ message: { content: JSON.stringify({ question }) } }], usage: { cost: 0.0002 } })
   }
@@ -141,6 +143,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     const [, text = ''] = user.match(/<source [^>]*>\n(.* for hours)\n/) ?? []
     return json({ answers: [1, 2, 3].map((question) => ({ question, claims: question === 1 ? [{ quote: text, claim: `Claimed: ${text}`, conditions: null }] : [] })) })
   }
+  if (/"tested_on": /.test(system)) return json({ method: { text: 'Private method', quote: user.match(/<source [^>]*>\n(.* for hours)\n/)?.[1] }, tested_on: null, limitations: null })
   if (/"pairs": \[/.test(system)) return json({ themes: [{ title: 'Private theme', claims: [1, 2] }], pairs: [{ from: 1, to: 2 }] })
   if (/"same_change": /.test(system)) {
     const side = { change: 'time', effect: 'more', measured: true }
@@ -709,6 +712,19 @@ test('the agent streams its steps and cites only sources it found in the library
   expect(sent).toContain('Findings in these passages: [not sent]')
 })
 
+test('the agent knows when the chat is focused on one paper', async () => {
+  const [paper] = (await call('GET', '/api/papers')).body
+  const ask = async (paper_uid?: string) => {
+    const response = await app.handle(new Request('http://localhost/api/chat/agent', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: 'What do cats do?', library_uid: 'lib_default', paper_uid, fresh: true }),
+    }))
+    await response.text()
+    return agentRules
+  }
+  expect(await ask(paper.paper_uid)).toContain('"All papers"')
+  expect(await ask()).not.toContain('"All papers"')
+})
+
 test('keeps every chat with its sources, and deletes it with the chat or the library', async () => {
   const library = (await call('POST', '/api/libraries', { name: 'Chats' })).body.library_uid
   await settled((await upload(makePdf(['Cats like boxes']), library)).body.paper_uid)
@@ -920,7 +936,9 @@ test('writes a review as a file, puts saved comparisons in it, and sends none of
   expect(chat.messages).toMatchObject([{ role: 'user', content: 'time' }, { kind: 'review', file_uid: shown.file_uid }])
   const file = (await call('GET', `/api/files/${shown.file_uid}`)).body
   expect(file).toMatchObject({ kind: 'review', title: 'time', library_uid: library, version: 1 })
-  expect(file.content).toStartWith('## In short\n\nPrivate summary. [1]\n\n## Private theme\n\nPrivate text. [1][2]\n\n## Comparison: Compare them\n\n')
+  expect(file.content).toStartWith('## In short\n\nPrivate summary. [1]\n\n## Papers side by side\n\n| Paper | Method | Tested on | Result on this topic | Limitations |\n')
+  expect(file.content).toContain('| Private method [2] | Not stated | Claimed: Cats sleep for hours [2] | Not stated |')
+  expect(file.content).toContain('\n\n## Private theme\n\nPrivate text. [1][2]\n\n## Comparison: Compare them\n\n')
   expect(file.review).toMatchObject({
     themes: [{ title: 'Private theme', claims: [1, 2] }], failed: [], silent: [],
     links: [{ from: 1, to: 2, kind: 'conditions', why: 'Private reason' }],
@@ -1301,7 +1319,7 @@ test('a cheap plan runs at once and keeps what it found out of the trace', async
   const { events } = await stream('/api/chat/plan', { message: 'Which papers are about cats?', library_uid: library })
   expect(events.filter((e) => e.type === 'calls').flatMap((e) => e.calls).map((c: any) => c.tool)).toEqual(['make_plan', 'check_papers', 'search_each', 'review_sources'])
   expect(events.flatMap((e) => e.results ?? []).find((r: any) => r.id === 's1').found).toBe(1)
-  expect(events.at(-1)).toMatchObject({ type: 'answer', content: 'Cats sleep [1].' })
+  expect(events.at(-1)).toMatchObject({ type: 'answer', content: expect.stringMatching(/^Cats sleep \[1\]\.\n\n\| Paper \| is about cats[^]*\| Yes \[1\][^]*\| Not found \|/) })
   expect(events.at(-1).kind).toBeUndefined()
   const { tree, sent } = await traceOf('run-plan')
   expect(tree).toContainEqual(['write-plan-answer', 'generation', 'run-plan'])
@@ -1318,7 +1336,7 @@ test('a plan takes over from the agent, and never sends words from the papers to
   const agent = (await stream('/api/chat/agent', { message: 'Which papers are about cats?', library_uid: library })).events
   // The agent may have searched once before the choice was there.
   expect(toolsOf(agent).filter((tool) => tool !== 'search_papers')).toEqual(['make_plan', 'check_papers', 'review_sources'])
-  expect(agent.at(-1)).toMatchObject({ type: 'answer', content: 'Cats sleep [1].', stopped: null })
+  expect(agent.at(-1)).toMatchObject({ type: 'answer', content: expect.stringContaining('| Not found |'), stopped: null })
 
   // Its words leave the app, so a step on the web still waits for the user, also in Auto.
   plannedReply = { steps: [{ do: 'web', query: 'cats news' }, { do: 'search', query: 'boxes' }] }

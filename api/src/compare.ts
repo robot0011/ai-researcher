@@ -2,8 +2,8 @@ import { z } from 'zod'
 import { type AgentEvent, type FoundSource, type NumberedSource, describeSource, escapeMarkup } from './agent'
 import { LLMError } from './llm'
 import { toLetters } from './ontology'
-import { type Generate, TASKS, type TaskPaper, askWith, holdsQuote, inParallel, languageName } from './paper-tasks'
-import { usesOnlyNumbersOf } from './review-writer'
+import { type Generate, TASKS, type TaskPaper, askWith, holdsQuote, inParallel, languageName, cellText } from './paper-tasks'
+import { usesOnlyNumbersOf } from './numbers'
 import { type Page, findRows, groupRows } from './table-rows'
 
 // request --> which two to five things, and what about them --> where the library names them, first where it names several
@@ -299,8 +299,6 @@ export async function* runComparison({ question, papers, picked, openings, locat
   if (failed.has('scores')) parts.push('The scores could not be read this time, so this comparison is without them.')
   yield { type: 'answer', content: parts.join('\n\n'), sources: written.sources, cost: spent(), stopped: null }
 }
-
-const cellText = (text: string) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|')
 
 function writeTables(things: Thing[], rows: Row[], scores: ScoreRow[]) {
   const sources = new Map<string, NumberedSource>()

@@ -11,9 +11,10 @@ import { SaveFile } from './SaveFile.tsx'
 import { SourceList } from './SourceList.tsx'
 import { TOOLS } from './ToolsDialog.tsx'
 import { splitByUse } from '../citations.ts'
-import { figuresOf } from '../figures.ts'
+import { type FigureMention, figuresOf } from '../figures.ts'
+import { prepareMath } from '../math.ts'
 import { askedBefore, literatureOffer } from '../literature.ts'
-import { MODES, TASKS, autoChoice } from '../tasks.ts'
+import { MODES, TASKS, answeredBy } from '../tasks.ts'
 import { Send, Bot, User, Sparkles, Network, X, Loader2, Search, Square } from 'lucide-react'
 
 const Figures = lazy(() => import('./Figures.tsx'))
@@ -70,21 +71,23 @@ const WAITING: Record<ChatMode, string> = {
 // Errors and "Stopped." have no kind and no sources, so only an answer with sources or from the web gets a note.
 const canNote = (m: ChatMessage) => m.kind !== 'literature' && Boolean(m.citations?.length)
 
-const AnswerFigures: React.FC<Pick<ResearchChatProps, 'paperTitle' | 'onOpenSource'> & { message: ChatMessage }> = ({ message, ...shared }) => {
-  const { named, others } = figuresOf(message.content, message.citations ?? [])
-  if (named.length + others.length === 0) return null
-  return (
+const AnswerText: React.FC<Pick<ResearchChatProps, 'paperTitle' | 'onOpenSource'> & { message: ChatMessage }> = ({ message, ...shared }) => {
+  const { named, others } = figuresOf(prepareMath(message.content), message.kind === 'literature' ? [] : message.citations ?? [])
+  const show = (figures: FigureMention[]) => (
     <PanelErrorBoundary>
-      <Suspense fallback={null}>
-        {named.length > 0 && <Figures figures={named} {...shared} />}
-        {others.length > 0 && (
-          <details className="other-figures">
-            <summary>{named.length > 0 ? 'Other figures' : 'Figures'} in the cited passages ({others.length})</summary>
-            <Figures figures={others} {...shared} />
-          </details>
-        )}
-      </Suspense>
+      <Suspense fallback={null}><Figures figures={figures} {...shared} /></Suspense>
     </PanelErrorBoundary>
+  )
+  return (
+    <>
+      <MarkdownText content={message.content} figures={named} showFigures={show} />
+      {others.length > 0 && (
+        <details className="other-figures">
+          <summary>{named.length > 0 ? 'Other figures' : 'Figures'} in the cited passages ({others.length})</summary>
+          {show(others)}
+        </details>
+      )}
+    </>
   )
 }
 
@@ -308,7 +311,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                   {m.steps && m.steps.length > 0 && (
                     <details style={{ marginBottom: '10px' }}>
                       <summary style={{ cursor: 'pointer', fontSize: '0.75rem', color: 'var(--text-dim)', marginBottom: '6px' }}>
-                        {autoChoice(m.steps) && `Auto chose ${autoChoice(m.steps)} · `}
+                        {answeredBy(m.steps) && `${answeredBy(m.steps)} · `}
                         {m.steps.length} step{m.steps.length > 1 ? 's' : ''}
                         {m.cost !== undefined && ` · $${m.cost.toFixed(4)}`}
                         {m.stopped && ` · stopped at the ${m.stopped === 'cost' ? 'cost' : 'search'} limit`}
@@ -329,7 +332,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     </div>
                   ) : (
                     <CitationContext.Provider value={{ citations: m.citations ?? [], paperTitle, onOpenSource }}>
-                      <MarkdownText content={m.content} />
+                      <AnswerText message={m} paperTitle={paperTitle} onOpenSource={onOpenSource} />
                     </CitationContext.Provider>
                   )}
 
@@ -364,10 +367,6 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                       onAskAgain={askedBefore(messages, idx) ? () => onAskAgain(question) : undefined}
                       disabled={isLoading}
                     />
-                  )}
-
-                  {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (
-                    <AnswerFigures message={m} paperTitle={paperTitle} onOpenSource={onOpenSource} />
                   )}
 
                   {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (

@@ -61,7 +61,7 @@ const NO_ASK_RULE = '- "ask" is always null.'
 const planPrompt = (mayUseWeb: boolean, mayAsk: boolean) => `You plan how a question about a library of research papers is answered. You do not answer it. Today is ${new Date().toISOString().slice(0, 10)}.
 The steps you can use are:
 - "search" finds passages about one fact. "paper" is the number of the paper that states it, or null for the whole library.
-- "check_all" opens every paper and decides whether it fits. Use it when the answer is a list of papers, or a count of them. "query" is one condition that a paper meets or not.
+- "check_all" opens every paper and decides whether it fits. Use it when the answer is a list of papers, or a count of them. "query" is one condition that a paper meets or not. Name what a passage can show, never what is absent: for papers that do not use Alpha, check "uses Alpha", and the papers that do not fit are the answer.
 - "search_each" looks for one fact in every paper that an earlier "check_all" step found. "step" is the position of that step, starting at 1.
 ${mayUseWeb ? WEB_STEP : ''}Rules:
 - Use as few steps as the question needs, at least one and at most ${MOST_STEPS}. Write one "search" for each separate fact and paper.

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { LLMError } from '../src/llm'
 import type { Review } from '../src/review'
-import { usesOnlyNumbersOf, writeReview } from '../src/review-writer'
+import { usesOnlyNumbersOf } from '../src/numbers'
+import { listFindings, writePaperTable, writeReview } from '../src/review-writer'
 
 const paper = (uid: string) => ({ uid, title: `Paper ${uid}` })
 const claim = (id: number, uid: string, text: string) => ({
@@ -12,7 +13,7 @@ const review: Review = {
   claims: [claim(1, 'a', 'Accuracy falls from 56.1 to 41'), claim(2, 'b', 'Accuracy rises by 3 points'), claim(3, 'b', 'F1 is 1,200')],
   themes: [{ title: 'Noise', claims: [1, 2] }, { title: 'Length', claims: [1, 3] }],
   links: [{ from: 1, to: 2, kind: 'conditions', why: 'Other models.' }],
-  dropped: 0, unconfirmed: 0, silent: [], failed: [], cost: 0,
+  dropped: 0, unconfirmed: 0, silent: [], failed: [], cost: 0, facts: new Map(),
 }
 const sentence = (text: string, ...claims: number[]) => ({ text, claims })
 const good = { summary: [sentence('It depends.', 1, 2)], themes: [{ theme: 1, sentences: [sentence('Accuracy falls.', 2)] }, { theme: 2, sentences: [sentence('F1 is high.', 3)] }] }
@@ -68,6 +69,27 @@ test('asks once more when nothing usable was written, and then fails', async () 
   const empty = { summary: [], themes: [] }
   expect((await write(empty, good)).cost).toBe(0.002)
   expect(write(empty, { summary: 'x' })).rejects.toThrow(LLMError)
+})
+
+test('puts every paper in the table, with its sources, also one that could not be read', async () => {
+  const { sources } = await write(good)
+  const fact = (text: string, id: string) => ({ text, source: { id, paperUid: 'a', title: 'Paper a', page: 1, text } })
+  const facts = new Map([['a', { method: fact('Trains | a judge', 'a9'), tested_on: null, limitations: fact('Slow', 'a1') }]])
+  const table = writePaperTable([paper('a'), paper('b'), paper('c')], { ...review, facts, failed: [paper('c')] }, sources)
+  expect(table.split('\n')).toEqual([
+    '| Paper | Method | Tested on | Result on this topic | Limitations |', '| --- | --- | --- | --- | --- |',
+    '| **Paper a** | Trains \\| a judge [4] | Not stated | Accuracy falls from 56.1 to 41 [1] | Slow [1] |',
+    '| **Paper b** | Could not be read | Could not be read | Accuracy rises by 3 points [2] F1 is 1,200 [3] | Could not be read |',
+    '| **Paper c** | Could not be read | Could not be read | Could not be read | Could not be read |',
+  ])
+  expect(sources.at(-1)).toMatchObject({ number: 4, id: 'a9' })
+})
+
+test('lists the findings with their sources when the text could not be written, and says so', () => {
+  const { summary, themes, sources } = listFindings(review, 0)
+  expect(summary).toContain('could not be written')
+  expect(themes[0]).toBe('- **Paper a**: Accuracy falls from 56.1 to 41 [1]\n- **Paper b**: Accuracy rises by 3 points [2]')
+  expect(sources).toHaveLength(3)
 })
 
 test('without claims there is nothing to write, and no model is asked', async () => {

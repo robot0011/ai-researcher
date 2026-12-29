@@ -6,6 +6,7 @@ import type { AgentEvent } from './agent'
 import { type AutoEvent, answerAutomatically, answerQuestion, answerWithAgent, answerWithComparison, answerWithGaps, numberSources } from './answer'
 import { answerKey, findAnswer, mayRemember } from './answer-memory'
 import { type ClarifyAnswer, type PlanAnswer, answerWithPlan, papersOfPlan, runSteps } from './answer-plan'
+import { bibtexOf } from './bibtex'
 import { ArxivError, downloadArxivPdf, isArxivId, isPdf } from './arxiv'
 import { citationJson } from './citations'
 import { type StoredAnswer, deleteChat, finishPlan, listChats, movePlan, readChat, saveTurn } from './chats'
@@ -598,6 +599,10 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
     },
   )
   .get('/:uid', ({ params }) => showFile(params.uid))
+  .get('/:uid/bibtex', async ({ params }) => {
+    const file = await readFile(params.uid)
+    return file ? { bibtex: await bibtexOf(file.sources) } : status(404, { detail: 'File not found' })
+  }, { detail: { description: 'The papers that a file cites, as BibTeX. Their titles are sent to arXiv, which knows the authors and the year. A paper that is not there gets an entry with only its title and a note.' } })
   .put(
     '/:uid',
     async ({ params, body: { version, ...body } }) => {

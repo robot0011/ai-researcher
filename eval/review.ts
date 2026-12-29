@@ -30,7 +30,7 @@ globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init
 const started = Date.now()
 const papers = await listPapers({ libraryUid: DEFAULT_LIBRARY })
 // The credit for the longest possible reply is held back, so 20 readers need a limit.
-const ask: Parameters<typeof planQuestions>[1] = (name, system, user, { think }) => generate(name, system, user, { json: true, openRouter: true, think, maxTokens: think ? 12_000 : 2_500 })
+const ask: Parameters<typeof planQuestions>[1] = (name, system, user, { think }) => generate(name, system, user, { json: true, think, maxTokens: think ? 12_000 : 2_500 })
 const { questions } = await planQuestions(topic, ask)
 const review = await withoutSteps(reviewPapers({ topic, questions, papers, openPaper: openForReview, generate: ask }))
 await Bun.write(new URL('results/review.json', import.meta.url), JSON.stringify({ topic, questions, ...review }, null, 2))

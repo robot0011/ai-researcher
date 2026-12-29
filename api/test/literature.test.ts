@@ -5,7 +5,7 @@ import { ArxivError } from '../src/arxiv'
 import { type LiteratureOptions, findLiterature } from '../src/literature'
 import { LLMError } from '../src/llm'
 
-const paper = (id: string, title = `Title ${id}`) => ({ id, title, url: `https://arxiv.org/abs/${id}`, summary: `Abstract ${id}`, year: '2020' })
+const paper = (id: string, title = `Title ${id}`) => ({ id, title, url: `https://arxiv.org/abs/${id}`, authors: [], summary: `Abstract ${id}`, year: '2020' })
 const look = (query: string) => new AIMessage({ content: '', tool_calls: [{ id: crypto.randomUUID(), name: 'search_arxiv', args: { query } }] })
 
 function script(...replies: AIMessage[]) {

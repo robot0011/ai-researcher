@@ -215,6 +215,8 @@ flowchart TD
 
 **Limits.** 6 steps, 100 papers for `check_all`, 20 papers for `search_each` and 3 extra searches. At $0.05 the review is skipped and the answer is written from what was found.
 
+**The table.** After `check_all`, code adds a table with every paper: yes, not found, or could not be checked, and why. The writer once said "all papers" and named two. "Not found" is no proof, because a check reads only the closest passages. With more than 20 papers, those that do not fit are only named below it.
+
 **Failures.** If some papers could not be checked, or the web search failed, the step and the answer say so. Any other failure ends the run with an error, and the plan waits again.
 
 ## The baseline: Quick
@@ -334,7 +336,7 @@ What to know about its answers:
 ```mermaid
 flowchart TB
     topic([Topic and papers]) --> plan["<b>Question planner</b><br/>3 to 5 questions"]:::model
-    plan --> readers["<b>Readers</b><br/>one for each paper, five at a time, twice"]:::model
+    plan --> readers["<b>Readers</b><br/>one for each paper, five at a time, twice,<br/>and once for its row in the table"]:::model
     readers --> quotes["Is every quote in the paper?"]:::code
     quotes --> linker["<b>Linker</b><br/>themes, and pairs to compare"]:::model
     linker --> checker["<b>Link checker</b><br/>what each passage varied and measured"]:::model
@@ -349,7 +351,8 @@ flowchart TB
 - **A reader sees one paper.** All readers get the same questions, because with only the topic each noted something else at every run.
 - **The model never names the kind of a link.** It says what two passages varied and measured, and `checkLinks` derives the kind.
 - **The writer never sees a passage.** It gets claims, themes and links. A sentence without a claim, or with a number that its claims do not have, is left out.
-- **What failed is shown.** The page counts what the checks removed, and names the papers without results and those that could not be read.
+- **The table of papers is written by code.** Method, tested on and limitations come from one extra call for each paper, and a cell without a real quote is "Not stated". The results are the first claims of the paper.
+- **What failed is shown, and the rest goes on.** A reader gets one minute. Without a second reading, one is used. Without links, the findings are grouped by question. Without a writer, the findings are listed as they were read. Only when no paper can be read, the review fails.
 - **Saved comparisons and gaps can go in.** `toReviewFile` in `reviews.ts` adds them as sections, with new source numbers and otherwise unchanged. No model rewrites them.
 - **Storage.** The review is a file with its text and sources, and keeps its links and counts next to them. It stays the same after a paper is deleted, and does not change when a paper is added.
 
@@ -360,6 +363,8 @@ The checks cannot tell whether a sentence without numbers says more than its cla
 A file is a comparison, a list of gaps or a literature review (`project-files.ts`, table `files`). Each is kept as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
 
 `blocks.ts` cuts the text into headings, paragraphs, list items and tables. The file keeps the blocks that came out of a checked step, and any other block is shown as "Edited by hand". A file has a version, and a change made on an old one is refused.
+
+A file can be saved for Word, which gets the shown text as HTML with a list of sources, and as BibTeX (`bibtex.ts`). For BibTeX the titles of the cited papers go to arXiv, because the app does not know authors or years. Only an exact title counts, and other papers get an entry to fill in by hand.
 
 ```mermaid
 flowchart TB

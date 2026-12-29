@@ -124,6 +124,10 @@ export const listFiles = async (libraryUid: string): Promise<FileSummary[]> =>
 export const readFile = async (fileUid: string): Promise<ProjectFile> =>
   (await request(`/api/files/${encodeURIComponent(fileUid)}`)).json()
 
+/** The API asks arXiv for the authors, so this can take some seconds. */
+export const readBibtex = async (fileUid: string): Promise<string> =>
+  (await (await request(`/api/files/${encodeURIComponent(fileUid)}/bibtex`)).json()).bibtex
+
 /** The API reads the answer from the saved chat, so only its place is sent. */
 export const saveAnswer = async (chatUid: string, createdAt: string): Promise<ProjectFile> =>
   (await post('/api/files', { chat_uid: chatUid, created_at: createdAt })).json()

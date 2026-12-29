@@ -12,7 +12,7 @@ Ask questions about your own research papers and check every answer on the page 
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
 | **Agent** | Ask a question. It searches your papers until it has every fact, and shows each step. |
-| **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. Auto and Agent switch to it by themselves when a few searches could miss something. |
+| **Plan** | Ask something big. It shows the result for every paper it checked. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. Auto and Agent switch to it by themselves when a few searches could miss something. |
 | **Compare** | Put 2 to 5 methods, models or papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, check in the whole library whether another paper already did it, and suggest studies. |
 | **Find papers** | Get up to fifteen papers from arXiv on a topic, each with a reason, and add the ones you want. |
@@ -20,7 +20,8 @@ Ask questions about your own research papers and check every answer on the page 
 Papers, chats and files belong to a **project**. **Files** holds what you want to keep:
 
 - **Compare**, **Gaps** and **Review** have one form, behind the button **Tools** and the cards on an empty chat. Asking in the chat works too. Every result is kept in Files with its sources.
-- **Review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. Saved comparisons and gaps can become sections of it. Asked for in the chat, a review waits until you click **Run**.
+- **Review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. It starts with a table of the papers: method, tests, results and limitations. Saved comparisons and gaps can become sections of it. Asked for in the chat, a review waits until you click **Run**.
+- Every file can be saved for **Word**, and its papers as **BibTeX**.
 - You can edit a file by hand, and that part is then marked as yours. You can also mark a part and tell the AI what to change. It shows the old and the new text, and nothing changes until you accept it. A new sentence without a source, or with a number that its source does not have, is refused.
 
 The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer or in **Notes**, or mark a paper as read, and every new chat in that project can use it. **Notes** works like a notebook: write on the empty page or click an old note to change it, and it saves when you click elsewhere. It also shows which unread papers connect to your notes. Only you add to it, and a note is never used as evidence.

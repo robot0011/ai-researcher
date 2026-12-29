@@ -17,6 +17,7 @@ const review = (read: (uid: string) => unknown, link: unknown = { themes: [], pa
   topic: 'when retrieval hurts', questions: ['more passages?', 'wrong passages?'], papers,
   openPaper: async (uid) => [passage(uid)],
   generate: async (name, _system, user) => {
+    if (name === 'describe-paper') return { text: '{}', cost: 0 }
     const reply = name === 'read-for-review' ? read(/paper="(\w)"/.exec(user)?.[1] ?? '') : name === 'check-links' ? checks : link
     return { text: typeof reply === 'string' ? reply : JSON.stringify(reply), cost: 0.001 }
   },
@@ -62,7 +63,7 @@ test('a reader that skips a question is asked again, and then counts as failed',
 
 test('every reader gets the same numbered questions', async () => {
   const prompts: string[] = []
-  await withoutSteps(reviewPapers({ topic: 't', questions: ['one?', 'two?'], papers, openPaper: async (uid) => [passage(uid)], generate: async (_name, _system, user) => { prompts.push(user); return { text: JSON.stringify(answers([])), cost: 0 } } }))
+  await withoutSteps(reviewPapers({ topic: 't', questions: ['one?', 'two?'], papers, openPaper: async (uid) => [passage(uid)], generate: async (name, _system, user) => { if (name === 'read-for-review') prompts.push(user); return { text: JSON.stringify(answers([])), cost: 0 } } }))
   expect(prompts.map((p) => p.includes('1. one?\n2. two?'))).toEqual(Array(6).fill(true))
 })
 
@@ -110,9 +111,24 @@ test('names a paper that could not be read, and one without claims', async () =>
   expect(claims).toHaveLength(1)
 })
 
-test('fails when no paper could be read, or the links are unreadable', async () => {
-  expect(review(() => 'broken')).rejects.toThrow(LLMError)
-  expect(review((uid) => answers([claim(uid)]), { themes: 'x' })).rejects.toThrow(LLMError)
+test('fails when no paper could be read', async () => {
+  await expect(review(() => 'broken')).rejects.toThrow(LLMError)
+})
+
+test('goes on without links, without a second reading and without the table row of a paper', async () => {
+  let reading = 0
+  const { claims, themes, links, failed, facts } = await review((uid) => (uid === 'a' && ++reading > 1 ? 'broken' : answers([claim(uid)])), { themes: 'x' })
+  expect([claims.length, links, failed, facts.size]).toEqual([3, [], [], 0])
+  expect(themes).toEqual([{ title: 'more passages?', claims: [1, 2, 3] }])
+})
+
+test('describes a paper only with real quotes and their numbers', async () => {
+  const cell = (text: string, quote = 'the accuracy falls by five points') => ({ text, quote })
+  const { facts } = await withoutSteps(reviewPapers({
+    topic: 't', questions: ['q', 'r'], papers: papers.slice(0, 1), openPaper: async (uid) => [passage(uid)],
+    generate: async (name) => ({ text: JSON.stringify(name === 'describe-paper' ? { method: cell('Counts falls'), tested_on: cell('Tested on 99 tasks'), limitations: cell('Slow', 'made up by the model') } : answers([])), cost: 0 }),
+  }))
+  expect(facts.get('a')).toEqual({ method: { text: 'Counts falls', source: passage('a') }, tested_on: null, limitations: null })
 })
 
 test('a paper without passages is not read and counts as failed', async () => {
@@ -124,7 +140,7 @@ test('a paper without passages is not read and counts as failed', async () => {
 
 test('does not ask for links when fewer than two papers have a claim', async () => {
   const names: string[] = []
-  await withoutSteps(reviewPapers({ topic: 't', questions: ['q', 'r'], papers, openPaper: async (uid) => [passage(uid)], generate: async (name) => { names.push(name); return { text: JSON.stringify(answers([])), cost: 0 } } }))
+  await withoutSteps(reviewPapers({ topic: 't', questions: ['q', 'r'], papers, openPaper: async (uid) => [passage(uid)], generate: async (name) => { if (name !== 'describe-paper') names.push(name); return { text: JSON.stringify(answers([])), cost: 0 } } }))
   expect(names).toEqual(Array(6).fill('read-for-review'))
 })
 
@@ -133,7 +149,7 @@ test('shows each paper as it is read, and then the links', async () => {
   const run = reviewPapers({
     topic: 't', questions: ['q', 'r'], papers, language: 'Indonesian', openPaper: async (uid) => (uid === 'c' ? [] : [passage(uid)]),
     generate: async (name, _system, user) => {
-      if (name !== 'read-for-review') expect(user).toContain('in Indonesian.')
+      if (name !== 'read-for-review' && name !== 'describe-paper') expect(user).toContain('in Indonesian.')
       const reply = name === 'read-for-review' ? answers([claim(/paper="(\w)"/.exec(user)![1]!)]) : name === 'link-claims' ? { themes: [], pairs: [{ from: 1, to: 2 }] } : agree
       return { text: JSON.stringify(reply), cost: 0 }
     },
