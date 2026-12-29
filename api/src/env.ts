@@ -43,6 +43,8 @@ export const env = {
   /** Another OpenAI-compatible provider can answer. Embeddings, the reranker and web searches stay with OpenRouter. */
   chatUrl: process.env.CHAT_BASE_URL || openRouterUrl,
   chatModel: (process.env.CHAT_BASE_URL && process.env.CHAT_MODEL) || openRouterModel,
+  /** Searches the web without OpenRouter. Empty: OpenRouter does it. */
+  exaKey: process.env.EXA_API_KEY || '',
   embeddingModel: process.env.EMBEDDING_MODEL || 'qwen/qwen3-embedding-8b',
   embeddingDimension: 768,
   rerankModel: process.env.RERANK_MODEL || 'cohere/rerank-5-fast',

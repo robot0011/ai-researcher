@@ -33,6 +33,7 @@ await graph.executeQuery('MATCH (n) DETACH DELETE n')
 await graph.close()
 process.env.API_NEO4J_URL = graphUrl
 process.env.USE_GRAPH = 'on'
+process.env.EXA_API_KEY = ''
 
 // Bucket names cannot hold capitals or underscores.
 process.env.API_S3_BUCKET = `papers-test${slot.replace('_', '-').toLowerCase()}`

@@ -8,7 +8,7 @@ Elysia on Bun (8001)
       |-- Qdrant (6333)                vector search over the passages
       |-- RustFS (9000)                the PDF files, over S3 (`files.ts`)
       |-- Neo4j (7687)                 findings, concepts, datasets, metrics, a copy of the notes
-      |-- OpenRouter                   embeddings, reranker, language model and web search
+      |-- OpenRouter                   embeddings, reranker, language model and web search (or Exa with `EXA_API_KEY`)
       `-- arXiv API                    papers outside the library, literature agent only
 ```
 

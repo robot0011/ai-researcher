@@ -4,7 +4,7 @@ import { callModel } from '../src/agent-model'
 import { env } from '../src/env'
 import { LLMError, generate } from '../src/llm'
 
-const before = { chatUrl: env.chatUrl, chatModel: env.chatModel }
+const before = { chatUrl: env.chatUrl, chatModel: env.chatModel, exaKey: env.exaKey }
 const keys = { CHAT_API_KEY: process.env.CHAT_API_KEY, OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY }
 const fetchSpy = spyOn(globalThis, 'fetch')
 let sent: { url: string; key: string | null; model: string }[] = []
@@ -19,7 +19,7 @@ const askAgent = () => callModel([new HumanMessage('Hi')], { tools: [], mayUseTo
 
 beforeEach(() => {
   sent = []
-  Object.assign(env, { chatUrl: 'https://chat.test/v1', chatModel: 'Other Model' })
+  Object.assign(env, { chatUrl: 'https://chat.test/v1', chatModel: 'Other Model', exaKey: '' })
   Object.assign(process.env, { CHAT_API_KEY: 'chat-key', OPENROUTER_API_KEY: 'router-key' })
 })
 afterEach(() => {
@@ -37,10 +37,35 @@ test('chat goes to the other provider with its own key and model', async () => {
   expect(sent).toEqual([expected, expected])
 })
 
-test('a web search stays with OpenRouter, the only one that offers it', async () => {
+test('without a key for Exa, a web search stays with OpenRouter', async () => {
   reply(answer)
   await generate('test', 'system', 'user', { web: true })
   expect(sent).toEqual([{ url: `${env.openRouterUrl}/chat/completions`, key: 'Bearer router-key', model: env.openRouterModel }])
+})
+
+test('with a key for Exa, Exa searches and the chat provider writes from the pages', async () => {
+  env.exaKey = 'exa-key'
+  const requests: { url: string; key: string | null; body: any }[] = []
+  fetchSpy.mockImplementation((async (input: string, init: RequestInit) => {
+    const headers = new Headers(init.headers)
+    requests.push({ url: input, key: headers.get('x-api-key') ?? headers.get('authorization'), body: JSON.parse(String(init.body)) })
+    return Response.json(input.includes('exa.ai')
+      ? { results: [{ url: 'https://cats.test/', title: null, publishedDate: '2026-12-01', highlights: ['Cats', 'sleep'] }], costDollars: { total: 0.007 } }
+      : answer)
+  }) as unknown as typeof fetch)
+  const { text, pages, cost } = await generate('test', 'system', 'What do cats do?', { web: true })
+  expect(requests.map((r) => [r.url, r.key])).toEqual([['https://api.exa.ai/search', 'exa-key'], ['https://chat.test/v1/chat/completions', 'Bearer chat-key']])
+  expect(requests[0]!.body.query).toBe('What do cats do?')
+  expect(requests[1]!.body.tools).toBeUndefined()
+  expect(requests[1]!.body.messages[1].content).toContain('Cats ... sleep')
+  expect({ text, pages, cost }).toEqual({ text: 'Hello', pages: [{ url: 'https://cats.test/', title: 'https://cats.test/', text: 'Cats ... sleep' }], cost: 0.007 })
+})
+
+test('shows why Exa refused a search', async () => {
+  env.exaKey = 'exa-key'
+  reply({ error: 'out of credits' }, 402)
+  await expect(generate('test', 'system', 'user', { web: true })).rejects.toThrow('out of credits')
+  expect(sent).toHaveLength(1)
 })
 
 test('a call that asks for OpenRouter stays there, with its key and model', async () => {

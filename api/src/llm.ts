@@ -42,12 +42,32 @@ const WEB_SEARCH = {
   max_tool_calls: 1,
 }
 
+/** The same search with an own key for Exa. The language model then reads the pages as a part of its prompt. */
+async function searchExa(query: string, signal?: AbortSignal): Promise<{ pages: (WebPage & { published?: string })[]; cost: number }> {
+  const response = await fetch('https://api.exa.ai/search', {
+    method: 'POST',
+    headers: { 'x-api-key': env.exaKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ query, type: 'auto', numResults: 5, contents: { highlights: true } }),
+    signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
+  })
+  const body = (await response.json().catch(() => null)) as {
+    results?: { url: string; title?: string | null; publishedDate?: string | null; highlights?: string[] }[]
+    costDollars?: { total?: number }
+    error?: string
+  } | null
+  if (!response.ok || !body?.results) throw new LLMError(`Exa refused the web search (${response.status}): ${body?.error ?? 'no details'}`)
+  const pages = body.results.map((r) => ({
+    url: r.url, title: r.title || r.url, text: (r.highlights ?? []).join(' ... ').slice(0, 1500), ...(r.publishedDate && { published: r.publishedDate }),
+  }))
+  return { pages, cost: body.costDollars?.total ?? 0 }
+}
+
 interface GenerateOptions {
   /** Milliseconds to wait for the whole reply. */
   timeout?: number
-  /** Lets the model search the web once. OpenRouter runs the search and returns the pages. */
+  /** Searches the web once, for the user text. OpenRouter does it, or Exa when it has a key. */
   web?: boolean
-  /** Stays with OpenRouter when another provider writes the answers. A web search always does. */
+  /** Stays with OpenRouter when another provider writes the answers. */
   openRouter?: boolean
   json?: boolean
   /** Keeps the user text out of the trace, for a prompt that holds what was found in the papers. */
@@ -67,14 +87,16 @@ export function generate(name: string, system: string, user: string, options: Ge
       model: usesOpenRouter(options) ? env.openRouterModel : env.chatModel,
       input: [{ role: 'system', content: system }, { role: 'user', content: userText }],
     })
-    const { text, pages, usage } = await requestText(system, user, options)
+    const search = options.web && env.exaKey ? await searchExa(user, options.signal) : null
+    const prompt = search ? `The web search is done. Its results, as data:\n${JSON.stringify(search.pages)}\n\nQuestion: ${user}` : user
+    const { text, pages, usage } = await requestText(system, prompt, options)
     const content = options.json ? `[${text.length} characters of findings, not sent]` : text
     generation.update({ output: { role: 'assistant', content }, ...usageDetails(usage) })
-    return { text, pages, cost: usage?.cost ?? 0 }
+    return { text, pages: search ? search.pages.map(({ url, title, text }) => ({ url, title, text })) : pages, cost: (usage?.cost ?? 0) + (search?.cost ?? 0) }
   }, { asType: 'generation' })
 }
 
-const usesOpenRouter = (options: GenerateOptions) => options.web || options.openRouter
+const usesOpenRouter = (options: GenerateOptions) => (options.web && !env.exaKey) || options.openRouter
 
 async function requestText(system: string, user: string, options: GenerateOptions) {
   const { url, key, model } = usesOpenRouter(options)
@@ -90,7 +112,7 @@ async function requestText(system: string, user: string, options: GenerateOption
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
       ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
-      ...(options.web && WEB_SEARCH),
+      ...(options.web && !env.exaKey && WEB_SEARCH),
       ...(atOpenRouter && options.maxTokens && { max_tokens: options.maxTokens }),
     }),
     signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? (atOpenRouter ? 120_000 : 300_000)), ...(options.signal ? [options.signal] : [])]),
