@@ -97,6 +97,12 @@ export const saveNote = ({ libraryUid, text, question, paperUids }: NewNote): Pr
 
 const libraryOf = async (tx: Transaction, id: number) => (await tx.select({ uid: libraries.uid }).from(libraries).where(eq(libraries.id, id))).map((l) => l.uid)
 
+/** Only the words change. The note keeps its papers, its question and its date. */
+export const changeNote = (uid: string, text: string): Promise<boolean> => change(async (tx) => {
+  const [note] = await tx.update(notes).set({ text }).where(eq(notes.uid, uid)).returning()
+  return { result: Boolean(note), libraries: note ? await libraryOf(tx, note.libraryId) : [] }
+})
+
 export const deleteNote = (uid: string): Promise<boolean> => change(async (tx) => {
   const [note] = await tx.delete(notes).where(eq(notes.uid, uid)).returning()
   return { result: Boolean(note), libraries: note ? await libraryOf(tx, note.libraryId) : [] }

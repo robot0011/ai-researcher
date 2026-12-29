@@ -5,7 +5,7 @@ import { type ArxivPaper, ArxivError, searchArxiv } from './arxiv'
 import { env } from './env'
 import { retryOnce } from './extract'
 import type { GraphData } from './graph'
-import { LLMError, generate, parseReply } from './llm'
+import { LLMError, SHORT_REPLY, generate, parseReply } from './llm'
 import { languageName } from './paper-tasks'
 import { type SearchScope, listPapers } from './search'
 import { traceTool } from './tools'
@@ -15,7 +15,7 @@ import { describeSources, observeAgent } from './tracing'
 // It reads abstracts only, so it never answers the question. That stays with the modes that cite pages.
 
 const SEARCHES = 3
-const MAX_PAPERS = 5
+const MAX_PAPERS = 15
 const RESULTS_PER_SEARCH = 15
 
 const FOUND = 'These papers on arXiv may help. I read only their abstracts, so add a paper to the project to get an answer with page numbers.'
@@ -91,7 +91,7 @@ const searchTool = (search: LiteratureOptions['search'], owned: string[]): Agent
 
 // About 1 in 20 replies could not be used, so it asks once more.
 export const nameLanguage = (question: string, signal?: AbortSignal) => retryOnce(async () => {
-  const { text, cost } = await generate('name-language', LANGUAGE_PROMPT, `Question: ${question}`, { json: true, signal })
+  const { text, cost } = await generate('name-language', LANGUAGE_PROMPT, `Question: ${question}`, { json: true, timeout: SHORT_REPLY, signal })
   const language = languageName.safeParse(parseReply(text).language)
   if (!language.success) throw new LLMError('The language model did not name the language of the question.')
   return { language: language.data, cost }

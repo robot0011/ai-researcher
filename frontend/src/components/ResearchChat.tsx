@@ -154,7 +154,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
               width: 28,
               height: 28,
               borderRadius: '8px',
-              background: 'rgba(34, 211, 238, 0.12)',
+              background: 'rgba(31, 100, 120, 0.12)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -225,15 +225,15 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                 width: 44,
                 height: 44,
                 borderRadius: '12px',
-                background: 'rgba(99, 102, 241, 0.12)',
-                border: '1px solid rgba(99, 102, 241, 0.25)',
+                background: 'rgba(47, 107, 79, 0.12)',
+                border: '1px solid rgba(47, 107, 79, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginBottom: '14px',
               }}
             >
-              <Sparkles style={{ width: 20, height: 20, color: '#a5b4fc' }} />
+              <Sparkles style={{ width: 20, height: 20, color: 'var(--accent-primary)' }} />
             </div>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
               {findsPapers ? 'Find papers on arXiv' : indexedCount > 0 ? 'Ask anything about your papers' : 'Start by adding a paper'}
@@ -280,8 +280,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     width: 28,
                     height: 28,
                     borderRadius: '8px',
-                    background: isUser ? 'var(--accent-primary)' : 'rgba(34, 211, 238, 0.12)',
-                    border: isUser ? 'none' : '1px solid rgba(34, 211, 238, 0.25)',
+                    background: isUser ? 'var(--accent-primary)' : 'rgba(31, 100, 120, 0.12)',
+                    border: isUser ? 'none' : '1px solid rgba(31, 100, 120, 0.25)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -299,8 +299,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                 <div
                   style={{
                     maxWidth: isUser ? '78%' : '88%',
-                    background: isUser ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-surface)',
-                    border: isUser ? '1px solid rgba(99, 102, 241, 0.35)' : '1px solid var(--border-subtle)',
+                    background: isUser ? 'rgba(47, 107, 79, 0.16)' : 'var(--bg-surface)',
+                    border: isUser ? '1px solid rgba(47, 107, 79, 0.35)' : '1px solid var(--border-subtle)',
                     borderRadius: '12px',
                     padding: isUser ? '10px 14px' : '14px 16px',
                   }}
@@ -419,8 +419,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                 height: 28,
                 flexShrink: 0,
                 borderRadius: '8px',
-                background: 'rgba(34, 211, 238, 0.12)',
-                border: '1px solid rgba(34, 211, 238, 0.25)',
+                background: 'rgba(31, 100, 120, 0.12)',
+                border: '1px solid rgba(31, 100, 120, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -465,7 +465,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
           borderTop: '1px solid var(--border-subtle)',
           display: 'flex',
           gap: '8px',
-          background: 'rgba(0, 0, 0, 0.15)',
+          background: 'var(--bg-secondary)',
         }}
       >
         <input

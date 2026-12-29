@@ -16,7 +16,7 @@ import { type CompleteQuestion, chatStep, readInChat } from './follow-up'
 import { deletePaperGraph, readPaperGraph, replaceMemoryGraph } from './graph'
 import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
-import { deleteNote, markRead, readMemory, readMemoryMap, saveNote } from './memory'
+import { changeNote, deleteNote, markRead, readMemory, readMemoryMap, saveNote } from './memory'
 import { FileStoreError, deleteFile as deletePdf, readFile as readPdf } from './files'
 import { indexPaper, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
@@ -214,6 +214,16 @@ const memoryRoutes = new Elysia({ prefix: '/api/memory', tags: ['Memory'] })
       }),
     },
   )
+  .put(
+    '/notes/:uid',
+    async ({ params, body }) => {
+      const text = body.text.trim()
+      if (!text) return status(400, { detail: 'A note cannot be empty' })
+      if (!(await changeNote(params.uid, text))) return status(404, { detail: 'Note not found' })
+      return { note_uid: params.uid }
+    },
+    { body: t.Object({ text: t.String({ maxLength: 2000 }) }) },
+  )
   .delete('/notes/:uid', async ({ params }) => {
     if (!(await deleteNote(params.uid))) return status(404, { detail: 'Note not found' })
     return { deleted: true, note_uid: params.uid }
@@ -262,6 +272,9 @@ interface RememberedAnswer {
 type ChatEvent = AutoEvent | PlanAnswer | ClarifyAnswer | RememberedAnswer
 
 const readMessage = (body: ChatTurn, signal?: AbortSignal) => readInChat(body.message, { chatUid: body.chat_uid, libraryUid: body.library_uid }, signal)
+
+/** A completed question can hold words from the papers. What the user typed never does. */
+const wordsForWeb = (body: ChatTurn, read: CompleteQuestion) => (read.mayUseWeb ? `${body.message} ${read.question}` : body.message)
 
 /** Completes a follow-up such as "and the newest version?" from the chat, shows how it was understood, and then answers it. */
 async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read: CompleteQuestion) => AsyncGenerator<ChatEvent>): AsyncGenerator<ChatEvent> {
@@ -348,7 +361,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/auto',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamRemembered(body, request, 'auto', (read, signal) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb }))
+      return streamRemembered(body, request, 'auto', (read, signal) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb, typed: wordsForWeb(body, read) }))
     },
     {
       body: questionBody,
@@ -361,7 +374,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/agent',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamRemembered(body, request, 'agent', (read, signal) => answerWithAgent(read.question, scope, { signal }))
+      return streamRemembered(body, request, 'agent', (read, signal) => answerWithAgent(read.question, scope, { signal, typed: wordsForWeb(body, read), mayUseWeb: read.mayUseWeb }))
     },
     {
       body: questionBody,

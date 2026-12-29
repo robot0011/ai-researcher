@@ -29,7 +29,7 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({ chats, error, openChat
     <div className="panel" style={{ height: '100%' }}>
       <div className="panel-header" style={{ padding: '10px 14px' }}>
         <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem', fontWeight: 700 }}>
-          <MessageSquare style={{ width: 15, height: 15, color: '#a5b4fc' }} /> Chats
+          <MessageSquare style={{ width: 15, height: 15, color: 'var(--accent-primary)' }} /> Chats
         </h2>
         <button type="button" onClick={onNew} className="btn-ghost" style={{ padding: '4px 6px' }} aria-label="New chat" title="New chat">
           <Plus style={{ width: 15, height: 15 }} />

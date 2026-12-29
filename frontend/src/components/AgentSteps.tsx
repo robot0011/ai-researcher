@@ -57,7 +57,7 @@ export const AgentSteps: React.FC<{ steps: AgentStep[] }> = ({ steps }) => (
         <li key={step.id} style={{ display: 'flex', gap: '8px', color: 'var(--text-muted)' }}>
           <Icon
             className={running ? 'spin' : undefined}
-            style={{ width: 13, height: 13, flexShrink: 0, marginTop: 2, color: step.error ? '#fbbf24' : 'var(--accent-cyan)' }}
+            style={{ width: 13, height: 13, flexShrink: 0, marginTop: 2, color: step.error ? 'var(--accent-amber)' : 'var(--accent-cyan)' }}
           />
           <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
             {tool.label}: <span style={{ color: 'var(--text-secondary)' }}>{CHOICES[step.tool]?.(step.input) ?? step.input}</span>

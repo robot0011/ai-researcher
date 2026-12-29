@@ -40,6 +40,7 @@ let placedWith = ''
 let completed: string | null = null
 let searches: object[] = []
 let plannedReply: object = {}
+let lookUp = 'search'
 let lastGapCheck = ''
 let editReply: object = {}
 let lastSplit = ''
@@ -90,6 +91,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (/"mode": /.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
   }
+  if (/^You decide how a question/.test(system)) return Response.json({ choices: [{ message: { content: JSON.stringify({ how: lookUp }) } }], usage: { cost: 0 } })
   if (/^You plan how a question/.test(system)) return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'English', ...plannedReply }) } }], usage: { cost: 0.0005 } })
   if (/^You decide whether one research paper/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ fits: /Cats like/.test(body.messages[1].content), sources: [1] }) } }], usage: { cost: 0.0001 } })
@@ -1098,6 +1100,20 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   expect((await ask(uids[0])).at(-1)).toMatchObject({ content: 'Not here.' })
   expect(webSearches).toHaveLength(searches)
   expect(webSearches.join()).not.toContain('sleep long')
+
+  // The agent looks up the part of a question that the papers lack, and sends only words that the user typed.
+  graphCall = ['search_web', { words: 'cats sleep long', about: 'limits' }]
+  agentReply = 'Cats sleep [1]. On the web they are animals [3].'
+  const mixed = (await ask()).at(-1)
+  expect(mixed).toMatchObject({ missing: false, citations: [{ number: 1, page_number: 1 }, { number: 3, url: 'https://cats.example/' }] })
+  expect(mixed.kind).toBeUndefined()
+  expect(mixed.cost).toBeGreaterThan(0.007)
+  expect(webSearches.slice(searches)).toEqual(['cats strengths and limitations'])
+  // Only from the web: the page says so, and no second search follows.
+  agentReply = 'They are animals [3].\nNOT_IN_LIBRARY'
+  expect((await ask()).at(-1)).toMatchObject({ kind: 'web', missing: true, content: 'They are animals [3].' })
+  expect(webSearches).toHaveLength(searches + 2)
+  graphCall = ['explore_graph', { topic: 'animals' }]
   agentReply = 'Cats sleep [1].'
 
   comparedThings = [{ name: 'Rockets' }, { name: 'Cats' }]
@@ -1293,6 +1309,39 @@ test('a cheap plan runs at once and keeps what it found out of the trace', async
   await remove()
 })
 
+test('a plan takes over from the agent, and never sends words from the papers to the web', async () => {
+  const { library, uids, remove } = await inLibrary('Hand over', ['First title', 'Cats like boxes'], ['Second title', 'Rockets fly'])
+  const toolsOf = (events: any[]) => events.filter((e) => e.type === 'calls').flatMap((e) => e.calls).map((c: any) => c.tool)
+  lookUp = 'plan'
+  route = { mode: 'agent' }
+  plannedReply = { steps: [{ do: 'check_all', query: 'is about cats' }] }
+  const agent = (await stream('/api/chat/agent', { message: 'Which papers are about cats?', library_uid: library })).events
+  // The agent may have searched once before the choice was there.
+  expect(toolsOf(agent).filter((tool) => tool !== 'search_papers')).toEqual(['make_plan', 'check_papers', 'review_sources'])
+  expect(agent.at(-1)).toMatchObject({ type: 'answer', content: 'Cats sleep [1].', stopped: null })
+
+  // Its words leave the app, so a step on the web still waits for the user, also in Auto.
+  plannedReply = { steps: [{ do: 'web', query: 'cats news' }, { do: 'search', query: 'boxes' }] }
+  const searched = webSearches.length
+  const auto = (await stream('/api/chat/auto', { message: 'What is new about cats?', library_uid: library })).events.at(-1)
+  expect(auto).toMatchObject({ kind: 'plan', plan: { status: 'waiting', question: 'What is new about cats?' } })
+  expect(webSearches).toHaveLength(searched)
+
+  // The completed question holds a word that only an answer about the papers had.
+  completed = 'What is new about cats that sleep?'
+  const followUp = (await stream('/api/chat/agent', { message: 'And what is new?', library_uid: library, chat_uid: agent.at(-1).chat_uid })).events
+  completed = null
+  expect(toolsOf(followUp)).toContain('make_plan')
+  expect(followUp.at(-1).kind).toBeUndefined()
+
+  // One paper needs no plan, and an answer that is useless is no reason to fail.
+  expect(toolsOf((await stream('/api/chat/agent', { message: 'What do cats like?', library_uid: library, paper_uid: uids[0] })).events)).not.toContain('make_plan')
+  lookUp = 'nonsense'
+  expect(toolsOf((await stream('/api/chat/agent', { message: 'What do cats like?', library_uid: library })).events)).not.toContain('make_plan')
+  lookUp = 'search'
+  await remove()
+})
+
 test('a plan that uses the web waits, can be edited, and runs only once', async () => {
   const { library, remove } = await inLibrary('Web plan', ['Cats like boxes'])
   plannedReply = { steps: [{ do: 'web', query: 'cats news' }, { do: 'search', query: 'boxes' }] }
@@ -1378,6 +1427,12 @@ test('keeps notes and read papers across chats, and connects them to papers and 
   expect((await call('POST', '/api/memory/notes', { library_uid: 'lib_gone', text: 'Mine', paper_uids: [] })).status).toBe(404)
   await other.remove()
 
+  const change = (text: string, uid = saved.body.note_uid) => call('PUT', `/api/memory/notes/${uid}`, { text })
+  expect((await change(' Beds is\nfine. ')).status).toBe(200)
+  const changed = (await call('GET', `/api/memory?library_uid=${library}`)).body.notes.find((n: any) => n.note_uid === saved.body.note_uid)
+  expect(changed).toMatchObject({ text: 'Beds is\nfine.', question: 'What is Beds?', paper_uids: [uids[0]] })
+  expect((await change('  ')).status).toBe(400)
+  expect((await change('Mine', 'note_gone')).status).toBe(404)
   expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(200)
   expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(404)
   expect(await memory()).toEqual({ notes: [], read: [], next: [] })

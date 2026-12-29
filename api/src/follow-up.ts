@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { escapeMarkup } from './agent'
 import { readChat } from './chats'
 import { retryOnce } from './extract'
-import { LLMError, generate, parseReply } from './llm'
+import { LLMError, SHORT_REPLY, generate, parseReply } from './llm'
 
 // The short memory of a chat: "and the newest version?" --> "What is the newest version of ROS 2?" --> answered like any question.
 // Earlier turns only explain what the user means. They are never a source, so every claim still gets a page or a link.
@@ -84,6 +84,6 @@ export async function readInChat(question: string, chat: { chatUid?: string | nu
   return completeQuestion({
     question,
     earlier: turns.map((t) => ({ question: t.question, meaning: readMeaning(t.answer.steps), answer: t.answer.content, fromLibrary: !t.answer.kind || t.answer.kind === 'review' })),
-    generate: (system, user) => generate('complete-question', system, user, { json: true, signal }),
+    generate: (system, user) => generate('complete-question', system, user, { json: true, timeout: SHORT_REPLY, signal }),
   })
 }

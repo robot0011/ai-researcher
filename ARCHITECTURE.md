@@ -27,7 +27,7 @@ The knowledge graph is off unless `USE_GRAPH=on`. Without it, everything below a
 
 ## The agents
 
-In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A sixth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Compare and Gaps are workflows: code fixes their steps. In Plan, a model writes the steps once and code runs them. Only the research agent and the literature agent choose each step as they go.
+In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A sixth path, [Plan](#answering-a-question-plan), is chosen by hand or takes over from the research agent. The router, Compare and Gaps are workflows: code fixes their steps. In Plan, a model writes the steps once and code runs them. Only the research agent and the literature agent choose each step as they go.
 
 ```mermaid
 flowchart TD
@@ -35,6 +35,7 @@ flowchart TD
     memory --> router["<b>Router</b><br/>picks the mode<br/>and the papers"]:::model
 
     memory -.->|"Plan, chosen by hand"| plan
+    agent -.->|"a few searches<br/>could miss something"| plan
     router -->|"any question about<br/>the papers"| research
     router -->|"compare two to<br/>five things"| compare
     router -->|"find gaps"| team
@@ -51,7 +52,7 @@ flowchart TD
 
     subgraph research [Agent]
         direction TB
-        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph<br/>follow_links"]:::data
+        agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph<br/>follow_links<br/>search_web"]:::data
     end
 
     subgraph compare [Compare]
@@ -88,7 +89,7 @@ flowchart TD
     plan --> answer
     answer -->|"in Auto: not<br/>in the library"| explain["<b>Web explainer</b><br/>one web search,<br/>a short explanation"]:::model
     explain --> explained([Explanation with links,<br/>and a button to Find papers]):::person
-    literature --> suggestions([Up to 5 papers<br/>with reasons]):::person
+    literature --> suggestions([Up to 15 papers<br/>with reasons]):::person
     suggestions -->|"user adds one"| library["Paper joins the library,<br/>ready to ask again"]:::code
 
     style research fill:none,stroke:#94a3b8
@@ -109,7 +110,7 @@ Purple is a language model, green is search, grey is code and orange is what the
 |---|---|---|---|
 | Short memory | The full question behind a follow-up | Which turns it sees. The user sees the completed question, and words from the papers never go to the web | `follow-up.ts` |
 | Router | The mode, which papers the question names, and the language of the answer from the agent, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
-| Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
+| Research agent | Which tool to use next, and when to stop | The first search, every limit, and which words may go to the web | `agent.ts` |
 | Compare: request reader | Which two to five things to compare, and on what | Whether the library names them. Nothing is added or replaced | `compare.ts` |
 | Compare: aspect chooser | Three to five aspects | It has seen passages first | `compare.ts` |
 | Compare: row and score readers | The text of a cell, which rows are fair to compare, and the names of the columns | Quotes, numbers in a cell, and every score, which code copies itself | `compare.ts`, `table-rows.ts` |
@@ -119,7 +120,7 @@ Purple is a language model, green is search, grey is code and orange is what the
 | Gaps: combiner | Which notes belong together | The lists and the source numbers | `gaps.ts` |
 | Gaps: checker | Which paper works on a gap, and what it leaves missing | Quotes and numbers, and whether the gap is open, partly done or done | `gaps.ts` |
 | Gaps: study suggester | The ideas | It sees only gaps that are still open | `gaps.ts` |
-| Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 5 papers. Only the user adds one | `literature.ts` |
+| Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 15 papers. Only the user adds one | `literature.ts` |
 | Web explainer | The words of the explanation | One search. A link that the search did not return is removed | `web.ts` |
 | Planner | The steps, or one question back when the message is unclear | Which steps exist, that every paper is real, and whether the user must approve | `plan.ts` |
 | Paper checker | Whether one paper meets a condition | A yes without a real passage does not count. Eight checks run at a time | `plan-run.ts` |
@@ -170,13 +171,15 @@ flowchart LR
 **Prompt injection.** The prompt tells the model that sources are data, but the code does not rely on that:
 
 - The request fixes the library. No tool lets the model choose another one.
-- No tool writes, deletes or opens a web address.
+- No tool writes, deletes or opens a web address. `search_web` sends only words that the user typed, at most twice for one question, and gets back short parts of pages.
 - Source text is escaped, so it cannot close its own tag.
 - Citations of sources that do not exist are removed, and answers never show images.
 
 ## Answering a question: Plan
 
 The agent decides its next step after each result. Plan writes all steps first, so the user can read, change or refuse them before anything runs (plan and execute, with a human in the loop).
+
+Plan starts when the user chooses it, or takes over from the agent. While the agent does its first search, one small model call reads the question and the paper titles and decides whether a few searches could miss a part of the answer (`needsPlan` in `plan.ts`). So an ordinary answer does not wait for it. If the call fails, the agent answers. Questions about the user's notes always stay with the agent, because a plan cannot read them.
 
 ```mermaid
 flowchart TD
@@ -403,7 +406,7 @@ A question that was answered before comes back with the same answer and sources,
 An answer is saved under a key made of the question, the mode, the focused paper, the model, and the papers as they are at that moment. A paper that is added, removed or indexed again changes the key, so an old answer is not found any more.
 
 - **Only the same question counts.** Case, spaces and marks at the end may differ. Questions that only look alike do not count: "the batch size of REALM" and "of DPR" need different answers. A message of one or two words is never remembered, because it takes its language from the chat.
-- **Not every answer is kept.** Left out are answers that stopped at a limit, had a failed step, found nothing, or used the user's notes. An explanation from the web counts for 24 hours.
+- **Not every answer is kept.** Left out are answers that stopped at a limit, had a failed step, found nothing, or used the user's notes. An explanation from the web counts for 24 hours. An answer that mixes papers and web is not kept.
 - **It is not a source.** The old answer is shown again. No model reads it.
 - **Deleting a chat forgets its answers.**
 

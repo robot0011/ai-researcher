@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AgentStep, ChatMessage, ChatMode, ChatSummary, Citation, Library, Memory, NewNote, Paper, Plan, PlanStep, SubgraphData, Tool, ToolForm } from './types.ts'
-import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, readMemoryGraph, saveAnswer, saveNote, runPlan, runTask, writeReview } from './api.ts'
+import { addFromArxiv, askAgent, askAuto, askPlan, cancelPlan, changeNote, deleteChat, deleteNote, findPapers, listChats, markRead, readChat, readFile, readMemory, readMemoryGraph, saveAnswer, saveNote, runPlan, runTask, writeReview } from './api.ts'
 import { arxivId } from './literature.ts'
 import { MODES, openTool } from './tasks.ts'
 import { ChatHistory } from './components/ChatHistory.tsx'
@@ -119,19 +119,20 @@ export default function App() {
     setTab('files')
     setPanelOpen(true)
   }
-  const { data: memory, error: memoryError, refetch: refetchMemory } = useQuery<Memory>({
+  const { data: memory, error: memoryError } = useQuery<Memory>({
     queryKey: ['memory', activeLibraryUid],
     queryFn: () => readMemory(activeLibraryUid),
     enabled: showsMemory,
   })
-  const { data: memoryGraph, error: memoryGraphError, refetch: refetchMemoryGraph } = useQuery<SubgraphData>({
+  const { data: memoryGraph, error: memoryGraphError } = useQuery<SubgraphData>({
     queryKey: ['memory-graph', activeLibraryUid],
     queryFn: () => readMemoryGraph(activeLibraryUid),
     enabled: showsMemory,
   })
   const changeMemory = async (change: Promise<void>) => {
     await change
-    await Promise.all([refetchPapers(), ...(showsMemory ? [refetchMemory(), refetchMemoryGraph()] : [])])
+    // The panel may be closed now, or closing. It must not show the old notes when it opens again.
+    await Promise.all([refetchPapers(), ...['memory', 'memory-graph'].map((name) => queries.invalidateQueries({ queryKey: [name, activeLibraryUid] }))])
   }
 
   const chatMutation = useMutation({
@@ -386,7 +387,7 @@ export default function App() {
               width: 32,
               height: 32,
               borderRadius: '9px',
-              background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+              background: 'var(--accent-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -425,7 +426,7 @@ export default function App() {
               padding: '6px 11px',
               fontSize: '0.78rem',
               borderColor: showsFiles ? 'var(--border-active)' : undefined,
-              color: showsFiles ? '#c7d2fe' : undefined,
+              color: showsFiles ? 'var(--accent-primary)' : undefined,
             }}
             title={showsFiles ? 'Hide the files' : 'Your comparisons, gaps and literature reviews'}
           >
@@ -445,7 +446,7 @@ export default function App() {
               padding: '6px 11px',
               fontSize: '0.78rem',
               borderColor: showsMemory ? 'var(--border-active)' : undefined,
-              color: showsMemory ? '#c7d2fe' : undefined,
+              color: showsMemory ? 'var(--accent-primary)' : undefined,
             }}
             title="Your notes and the papers you have read"
           >
@@ -464,7 +465,7 @@ export default function App() {
               padding: '6px 11px',
               fontSize: '0.78rem',
               borderColor: showsPaper ? 'var(--border-active)' : undefined,
-              color: showsPaper ? '#c7d2fe' : undefined,
+              color: showsPaper ? 'var(--accent-primary)' : undefined,
             }}
             title={showsPaper ? 'Hide the paper' : 'Show the paper'}
           >
@@ -635,6 +636,7 @@ export default function App() {
                   error={memoryError?.message ?? memoryGraphError?.message ?? null}
                   papers={papers}
                   onSaveNote={(text) => changeMemory(saveNote(activeLibraryUid, { text, question: null, paper_uids: [] }))}
+                  onChangeNote={(uid, text) => changeMemory(changeNote(uid, text))}
                   onDeleteNote={(uid) => changeMemory(deleteNote(uid))}
                   onMarkRead={(uid, read) => changeMemory(markRead(uid, read))}
                 />

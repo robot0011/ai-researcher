@@ -70,6 +70,12 @@ export const saveNote = async (libraryUid: string, note: NewNote): Promise<void>
   await post('/api/memory/notes', { library_uid: libraryUid, ...note })
 }
 
+export const changeNote = async (noteUid: string, text: string): Promise<void> => {
+  await request(`/api/memory/notes/${encodeURIComponent(noteUid)}`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }),
+  })
+}
+
 export const deleteNote = async (noteUid: string): Promise<void> => {
   await request(`/api/memory/notes/${encodeURIComponent(noteUid)}`, { method: 'DELETE' })
 }

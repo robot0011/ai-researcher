@@ -27,6 +27,20 @@ export async function chatFetch(input: string | URL | Request, init?: RequestIni
   return details ? Response.json({ error: { message: details } }, { status: response.status }) : response
 }
 
+/** Asks OpenRouter once more after a failure on its side (5xx), which is often gone a second later. */
+export async function postToOpenRouter(path: string, body: object, timeout: number): Promise<Response> {
+  const send = () => fetch(`${env.openRouterUrl}${path}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.openRouterKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  })
+  const response = await send()
+  if (response.status < 500) return response
+  await Bun.sleep(1000)
+  return send()
+}
+
 export const generateText = async (name: string, system: string, user: string, options: GenerateOptions = {}): Promise<string> =>
   (await generate(name, system, user, options)).text
 
@@ -96,13 +110,18 @@ export function generate(name: string, system: string, user: string, options: Ge
   }, { asType: 'generation' })
 }
 
+// In 400 calls to Coding Portal, every reply that came was there after 107 seconds. Its server gives up after 125.
+const LONGEST_REPLY = 120_000
+/** For the small steps before an answer. The slowest of 38 took 15 seconds. */
+export const SHORT_REPLY = 30_000
+
 const usesOpenRouter = (options: GenerateOptions) => (options.web && !env.exaKey) || options.openRouter
 
 async function requestText(system: string, user: string, options: GenerateOptions) {
   const { url, key, model } = usesOpenRouter(options)
     ? { url: env.openRouterUrl, key: env.openRouterKey, model: env.openRouterModel }
     : { url: env.chatUrl, key: env.chatKey, model: env.chatModel }
-  // Another provider may reason although it is told not to. That takes longer, and counts towards max_tokens.
+  // Another provider may reason although it is told not to, and that counts towards max_tokens.
   const atOpenRouter = url === env.openRouterUrl
   const response = await chatFetch(`${url}/chat/completions`, {
     method: 'POST',
@@ -115,7 +134,7 @@ async function requestText(system: string, user: string, options: GenerateOption
       ...(options.web && !env.exaKey && WEB_SEARCH),
       ...(atOpenRouter && options.maxTokens && { max_tokens: options.maxTokens }),
     }),
-    signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? (atOpenRouter ? 120_000 : 300_000)), ...(options.signal ? [options.signal] : [])]),
+    signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? LONGEST_REPLY), ...(options.signal ? [options.signal] : [])]),
   }).catch((error: unknown) => {
     if (error instanceof Error && error.name === 'TimeoutError') throw new LLMError('The language model did not answer in time.', { cause: error })
     throw error
@@ -133,6 +152,13 @@ async function requestText(system: string, user: string, options: GenerateOption
   if (!text) throw new LLMError('The language model returned an empty response.')
   const found = (message?.annotations ?? []).flatMap(({ url_citation: page }) => page?.url ? [[page.url, { url: page.url, title: page.title || page.url, text: page.content ?? '' }] as const] : [])
   return { text, pages: [...new Map(found).values()], usage: body?.usage }
+}
+
+/** The pages of one web search, without an answer. OpenRouter has no search without a model, so there a model is told to say nothing. */
+export async function searchWeb(query: string, signal?: AbortSignal): Promise<{ pages: WebPage[]; cost: number }> {
+  if (env.exaKey) return searchExa(query, signal)
+  const { pages, cost } = await generate('search-web', 'Search the web once for the words of the user. Then reply only DONE.', query, { web: true, signal })
+  return { pages, cost }
 }
 
 export function parseReply(text: string): Record<string, unknown> {

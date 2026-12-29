@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { HumanMessage } from '@langchain/core/messages'
 import { callModel } from '../src/agent-model'
 import { env } from '../src/env'
-import { LLMError, generate } from '../src/llm'
+import { LLMError, SHORT_REPLY, generate } from '../src/llm'
 
 const before = { chatUrl: env.chatUrl, chatModel: env.chatModel, exaKey: env.exaKey }
 const keys = { CHAT_API_KEY: process.env.CHAT_API_KEY, OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY }
@@ -110,6 +110,16 @@ test('a reply that takes too long is a failure of the model, so one slow paper d
   const failed = generate('test', 'system', 'user')
   await expect(failed).rejects.toBeInstanceOf(LLMError)
   await expect(failed).rejects.toThrow('did not answer in time')
+})
+
+test('no provider gets longer than two minutes, and a short reply gets less', async () => {
+  const timeoutSpy = spyOn(AbortSignal, 'timeout')
+  reply(answer)
+  await generate('test', 'system', 'user')
+  await generate('test', 'system', 'user', { timeout: SHORT_REPLY })
+  const waits = timeoutSpy.mock.calls.map(([wait]) => wait)
+  timeoutSpy.mockRestore()
+  expect(waits).toEqual([120_000, 30_000])
 })
 
 test('a request that the user stops is not a failure of the model', async () => {

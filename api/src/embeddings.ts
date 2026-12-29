@@ -1,6 +1,6 @@
 import { startActiveObservation } from '@langfuse/tracing'
 import { env } from './env'
-import { type Usage, usageDetails } from './llm'
+import { type Usage, postToOpenRouter, usageDetails } from './llm'
 
 const BATCH_SIZE = 64
 
@@ -9,17 +9,12 @@ export class EmbeddingError extends Error {
 }
 
 async function embedBatch(input: string[]): Promise<{ vectors: number[][]; usage?: Usage }> {
-  const response = await fetch(`${env.openRouterUrl}/embeddings`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.openRouterKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: env.embeddingModel,
-      input,
-      dimensions: env.embeddingDimension,
-      encoding_format: 'float',
-    }),
-    signal: AbortSignal.timeout(60_000),
-  })
+  const response = await postToOpenRouter('/embeddings', {
+    model: env.embeddingModel,
+    input,
+    dimensions: env.embeddingDimension,
+    encoding_format: 'float',
+  }, 60_000)
   const body = (await response.json().catch(() => null)) as {
     data?: { index: number; embedding: number[] }[]
     error?: { message?: string }

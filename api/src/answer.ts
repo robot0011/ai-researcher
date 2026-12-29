@@ -1,6 +1,7 @@
 import { type LangfuseAgent, startActiveObservation } from '@langfuse/tracing'
-import { type AgentEvent, runAgent } from './agent'
+import { type AgentEvent, FINISH_PROMPT, SYSTEM_PROMPT, runAgent } from './agent'
 import { callModel } from './agent-model'
+import { type ClarifyAnswer, type PlanAnswer, answerWithPlan } from './answer-plan'
 import { writeAnswer } from './answer-writer'
 import { recentQuestions } from './chats'
 import { type NeedsPapers, runComparison } from './compare'
@@ -10,16 +11,17 @@ import { GAP_QUERIES, LIMITATIONS_QUERY, findGaps } from './gaps'
 import { type GraphData, readEvidenceGraph } from './graph'
 import { openLibrary } from './library-names'
 import { type LiteratureAnswer, nameLanguage, suggestPapers } from './literature'
-import { LLMError, generate } from './llm'
+import { LLMError, SHORT_REPLY, generate, searchWeb } from './llm'
 import type { Generate, PaperTask, TaskPaper } from './paper-tasks'
+import { needsPlan } from './plan'
 import { rerank } from './rerank'
 import { type Mode, chooseRoute, papersForGaps } from './route'
 import { type SearchScope, type Source, findPart, findPassages, listChunkUids, listPapers, searchChunks } from './search'
 import { type ChatReply, replyToChat } from './small-talk'
 import { mergeParts, splitQuestion } from './split-question'
-import { MAX_QUERY, MEMORY_TOOL, NOT_SENT, createTools } from './tools'
+import { MAX_QUERY, MEMORY_TOOL, NOT_SENT, createTools, traceTool } from './tools'
 import { describeSources, observeAgent } from './tracing'
-import { type WebAnswer, explainFromWeb } from './web'
+import { WEB_RULE, WEB_TOOL, type WebAnswer, createWebTool, explainFromWeb } from './web'
 
 export const EMPTY_LIBRARY = 'There are no indexed papers here yet. Upload a PDF first.'
 
@@ -78,25 +80,62 @@ async function searchParts(question: string, scope: SearchScope, signal?: AbortS
   return { found, cost }
 }
 
-/** `task` marks an answer that the user can keep as a file. */
-type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData; task?: PaperTask }
+/** `task` marks an answer that the user can keep as a file. `kind` marks one that has only websites as sources. */
+type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData; task?: PaperTask; kind?: 'web' }
 
 type AnswerEvent = Exclude<AgentEvent, { type: 'answer' }> | AgentAnswer
 export type AnswerEvents = AsyncGenerator<AnswerEvent>
-export type AutoEvent = AnswerEvent | LiteratureAnswer | ChatReply | WebAnswer | NeedsPapers
+export type AutoEvent = AnswerEvent | PlanAnswer | ClarifyAnswer | LiteratureAnswer | ChatReply | WebAnswer | NeedsPapers
 
-export const answerWithAgent = (
+interface AgentOptions {
+  signal?: AbortSignal
+  language?: string
+  graph?: boolean
+  /** What the user typed. With it, the agent may look up on the web what the papers lack, and a plan may take over. The evaluation leaves it out. */
+  typed?: string
+  /** False if the question holds words from the papers. A plan sends its own words to the web, not only typed ones. */
+  mayUseWeb?: boolean
+}
+
+/** Answers with the agent, or with a plan if a few searches could miss a part of the answer. That is decided while the agent already searches, so no answer waits for it. */
+export async function* answerWithAgent(question: string, scope: SearchScope, options: AgentOptions = {}): AsyncGenerator<AnswerEvent | PlanAnswer | ClarifyAnswer> {
+  const stop = new AbortController()
+  const signal = AbortSignal.any([stop.signal, ...(options.signal ? [options.signal] : [])])
+  // A plan waits in a project, and has nothing to add for one paper.
+  const papers = options.typed && scope.libraryUid && !scope.paperUid ? (await listPapers(scope)).filter((p) => p.status === 'indexed') : []
+  let planned = false
+  if (papers.length > 1) {
+    const choosing = needsPlan({ question, papers, generate: (system, user) => generate('choose-plan', system, user, { json: true, timeout: SHORT_REPLY, signal }) })
+    // If this fails, the trace shows it, and the agent answers as it would without the choice.
+    choosing.then((needed) => { planned = needed }, () => {})
+  }
+  try {
+    for await (const event of searchWithAgent(question, scope, { ...options, signal })) {
+      if (planned && event.type === 'calls') break
+      yield event
+      if (event.type === 'answer') return
+    }
+  } finally {
+    stop.abort()
+  }
+  // Only the question goes on. The planner must not see passages, because its words can go to the web.
+  // shortcut: the cost of the agent until here is not added, count it when the cost shown must be exact.
+  yield* answerWithPlan(question, scope, { signal: options.signal, mayAsk: false, mayUseWeb: options.mayUseWeb })
+}
+
+const searchWithAgent = (
   question: string,
   scope: SearchScope,
-  { signal, language, graph = env.useGraph }: { signal?: AbortSignal; language?: string; graph?: boolean } = {},
+  { signal, language, graph = env.useGraph, typed }: AgentOptions,
 ): AnswerEvents =>
   observeAgent('run-research-agent', { input: question, metadata: { ...scope, graph } }, signal, async function* (agent) {
     let recalled = false
-    for await (const event of streamAgent(question, scope, graph, language, signal)) {
+    for await (const event of streamAgent(question, scope, { graph, language, typed, signal })) {
       if (event.type === 'calls') recalled ||= event.calls.some((c) => c.tool === MEMORY_TOOL)
       if (event.type === 'answer') {
         // Without a source an answer from the notes looks like a gap in the library, and Auto would search the web for it.
         if (recalled) event.missing = false
+        else if (event.sources.length > 0 && event.sources.every((s) => s.url && !s.paperUid)) Object.assign(event, { kind: 'web', missing: true })
         agent.update({ output: recalled ? NOT_SENT : event.content, metadata: { stopped: event.stopped ?? 'finished', cited: describeSources(event.sources) } })
       }
       yield event
@@ -160,12 +199,12 @@ const ROUTE_STEP = 'route'
 const REROUTE_STEP = 'reroute'
 
 /** Lets a model choose the mode, then answers exactly as that mode does. The choice and the answer are separate traces. */
-export async function* answerAutomatically(question: string, scope: SearchScope, { signal, chatUid, mayUseWeb = true }: { signal?: AbortSignal; chatUid?: string | null; mayUseWeb?: boolean } = {}): AsyncGenerator<AutoEvent> {
+export async function* answerAutomatically(question: string, scope: SearchScope, { signal, chatUid, mayUseWeb = true, typed }: { signal?: AbortSignal; chatUid?: string | null; mayUseWeb?: boolean; typed?: string } = {}): AsyncGenerator<AutoEvent> {
   const earlier = await recentQuestions(chatUid, scope.libraryUid)
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   const { mode, named, language, cost, topic } = await startActiveObservation('choose-mode', async (chain) => {
     chain.update({ input: question, metadata: { ...scope } })
-    const route = await chooseRoute({ question, papers, earlier, nameLanguage: (text) => nameLanguage(text, signal), generate: (system, user) => generate('pick-mode', system, user, { json: true, signal }) })
+    const route = await chooseRoute({ question, papers, earlier, nameLanguage: (text) => nameLanguage(text, signal), generate: (system, user) => generate('pick-mode', system, user, { json: true, timeout: SHORT_REPLY, signal }) })
     chain.update({ output: { mode: route.mode, papers: route.named.map((p) => p.title) } })
     return route
   }, { asType: 'chain' })
@@ -182,8 +221,8 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
   }
   yield* showChoice(ROUTE_STEP, mode)
 
-  const search = () => answerWithAgent(question, scope, { signal, language })
-  const run = (): AsyncGenerator<AnswerEvent | LiteratureAnswer | ChatReply | NeedsPapers> => {
+  const search = () => answerWithAgent(question, scope, { signal, language, typed, mayUseWeb })
+  const run = (): AsyncGenerator<AutoEvent> => {
     if (forGaps) return answerWithGaps(question, forGaps.papers, { libraryUid: scope.libraryUid, signal })
     if (mode === 'compare') return answerWithComparison(question, scope, { signal })
     if (mode === 'literature') return suggestPapers(question, scope, { signal, language })
@@ -192,11 +231,13 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
   }
   // A question about a certain paper has no answer on the web. A comparison that lacks one side is not explained by one page either.
   const mayExplain = mayUseWeb && mode !== 'compare' && named.length === 0 && !scope.paperUid
+  let searchedWeb = false
   for await (const event of run()) {
+    if (event.type === 'calls') searchedWeb ||= event.calls.some((c) => c.tool === WEB_TOOL)
     if (event.type !== 'answer') yield event
     else {
       const answer = { ...event, cost: event.cost + cost }
-      if (mayExplain && answer.missing && !('kind' in answer)) yield* explainInstead(question, language, answer, signal)
+      if (mayExplain && !searchedWeb && answer.missing && !('kind' in answer)) yield* explainInstead(question, language, answer, signal)
       else yield answer
     }
   }
@@ -211,7 +252,7 @@ const WEB_STEP = 'web'
 
 /** Explains a topic from the web instead of only saying that the library lacks it. If that fails, the step shows why and the first answer stays. */
 async function* explainInstead(question: string, language: string, answer: AgentAnswer, signal?: AbortSignal): AsyncGenerator<AnswerEvent | WebAnswer> {
-  yield { type: 'calls', calls: [{ id: WEB_STEP, tool: 'search_web', input: question }] }
+  yield { type: 'calls', calls: [{ id: WEB_STEP, tool: WEB_TOOL, input: question }] }
   try {
     const { explanation, cost } = await explainFromWeb({
       question, language, generate: (system, user) => generate('explain-from-web', system, user, { web: true, signal }),
@@ -227,7 +268,7 @@ async function* explainInstead(question: string, language: string, answer: Agent
   }
 }
 
-async function* chatEvents(message: string, language: string, papers: number, search: () => AnswerEvents, signal?: AbortSignal): AsyncGenerator<AnswerEvent | ChatReply> {
+async function* chatEvents(message: string, language: string, papers: number, search: () => ReturnType<typeof answerWithAgent>, signal?: AbortSignal): AsyncGenerator<AutoEvent> {
   const { answer, cost } = await startActiveObservation('reply-to-chat', async (chain) => {
     chain.update({ input: message })
     const reply = await replyToChat({ message, language, papers, generate: (system, user) => generate('write-chat-reply', system, user, { signal }) })
@@ -244,16 +285,19 @@ async function* chatEvents(message: string, language: string, papers: number, se
 
 export const numberSources = (sources: Source[]) => sources.map(({ uid, ...source }, i) => ({ ...source, id: uid, number: i + 1 }))
 
-async function* streamAgent(question: string, scope: SearchScope, graph: boolean, language?: string, signal?: AbortSignal): AnswerEvents {
+async function* streamAgent(question: string, scope: SearchScope, { graph, language, typed, signal }: AgentOptions): AnswerEvents {
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   if (papers.length === 0) {
     yield { type: 'answer', content: EMPTY_LIBRARY, sources: [], cost: 0, stopped: null, missing: true, graph: { nodes: [], edges: [] } }
     return
   }
+  let webCost = 0
+  const web = typed ? [traceTool(createWebTool({ typed, search: searchWeb, addCost: (cost) => { webCost += cost } }))] : []
   const run = runAgent({
     question,
     paperTitles: papers.slice(0, 50).map((p) => p.title),
-    tools: createTools(scope, { graph }),
+    tools: [...createTools(scope, { graph }), ...web],
+    ...(typed && { prompts: { system: `${SYSTEM_PROMPT}\n${WEB_RULE}`, finish: FINISH_PROMPT } }),
     callModel,
     // The model tends to search for its own keywords, which can miss what the question itself finds.
     firstCalls: [{ name: 'search_papers', args: { query: question.slice(0, MAX_QUERY) } }],
@@ -263,6 +307,6 @@ async function* streamAgent(question: string, scope: SearchScope, graph: boolean
   })
   for await (const event of run) {
     if (event.type !== 'answer') yield event
-    else yield { ...event, graph: await readEvidenceGraph(event.sources.filter((s) => s.paperUid).map((s) => s.id)) }
+    else yield { ...event, cost: event.cost + webCost, graph: await readEvidenceGraph(event.sources.filter((s) => s.paperUid).map((s) => s.id)) }
   }
 }

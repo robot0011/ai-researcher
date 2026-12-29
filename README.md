@@ -12,10 +12,10 @@ Ask questions about your own research papers and check every answer on the page 
 |---|---|
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
 | **Agent** | Ask a question. It searches your papers until it has every fact, and shows each step. |
-| **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. |
+| **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. Auto and Agent switch to it by themselves when a few searches could miss something. |
 | **Compare** | Put 2 to 5 methods, models or papers side by side in one table. Every filled cell has a source. |
 | **Gaps** | List what up to 20 papers leave open, check in the whole library whether another paper already did it, and suggest studies. |
-| **Find papers** | Get up to five papers from arXiv on a topic, each with a reason, and add the ones you want. |
+| **Find papers** | Get up to fifteen papers from arXiv on a topic, each with a reason, and add the ones you want. |
 
 Papers, chats and files belong to a **project**. **Files** holds what you want to keep:
 
@@ -23,9 +23,9 @@ Papers, chats and files belong to a **project**. **Files** holds what you want t
 - **Review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. Saved comparisons and gaps can become sections of it. Asked for in the chat, a review waits until you click **Run**.
 - You can edit a file by hand, and that part is then marked as yours. You can also mark a part and tell the AI what to change. It shows the old and the new text, and nothing changes until you accept it. A new sentence without a source, or with a number that its source does not have, is refused.
 
-The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer or in **Notes**, or mark a paper as read, and every new chat in that project can use it. **Notes** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.
+The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer or in **Notes**, or mark a paper as read, and every new chat in that project can use it. **Notes** works like a notebook: write on the empty page or click an old note to change it, and it saves when you click elsewhere. It also shows which unread papers connect to your notes. Only you add to it, and a note is never used as evidence.
 
-Click a source number and the PDF opens with the passage marked. The open book next to a paper opens its PDF to read. When an answer names a figure, the figure is shown below it, cut out of the PDF. If the papers do not contain the answer, the assistant is told to say so. In Auto mode it then explains the topic briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the project, and then you can ask the question again.
+Click a source number and the PDF opens with the passage marked. The open book next to a paper opens its PDF to read. When an answer names a figure, the figure is shown below it, cut out of the PDF. If the papers do not contain the answer, the assistant is told to say so. If only a part of the question is missing, such as a tool that no paper names, it looks that part up on the web and says so. In Auto mode it explains a topic that is missing altogether briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the project, and then you can ask the question again.
 
 ![A table that compares three papers](docs/images/compare.jpg)
 

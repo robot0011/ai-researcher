@@ -30,3 +30,21 @@ test('rejects missing vectors, wrong dimensions and a missing key', async () => 
   process.env.OPENROUTER_API_KEY = ''
   expect(embed(['a'])).rejects.toThrow('OPENROUTER_API_KEY')
 })
+
+test('asks once more after a failure on the server, but not after a refusal', async () => {
+  const answers = (...replies: Response[]) => {
+    fetchSpy.mockReset()
+    for (const r of replies) fetchSpy.mockResolvedValueOnce(r)
+  }
+  const down = () => Response.json({ error: { message: 'Catalog snapshot read timed out' } }, { status: 503 })
+  answers(down(), Response.json({ data: [{ index: 0, embedding: vector(1) }] }))
+  expect(await embed(['a'])).toHaveLength(1)
+
+  answers(down(), down())
+  await expect(embed(['a'])).rejects.toThrow('503')
+  expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+  answers(Response.json({ error: { message: 'no credits' } }, { status: 402 }))
+  await expect(embed(['a'])).rejects.toThrow('no credits')
+  expect(fetchSpy).toHaveBeenCalledTimes(1)
+})

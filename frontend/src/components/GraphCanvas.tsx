@@ -21,26 +21,26 @@ const LAYERS = [
 ]
 
 const COLORS: Record<string, string> = {
-  Reader: '#fbbf24',
-  Note: '#fbbf24',
-  Paper: '#818cf8',
-  Finding: '#34d399',
-  Entity: '#22d3ee',
-  method: '#22d3ee',
-  model: '#60a5fa',
-  task: '#a78bfa',
-  dataset: '#fbbf24',
-  concept: '#94a3b8',
-  Concept: '#22d3ee',
-  Dataset: '#fbbf24',
-  Metric: '#f59e0b',
-  Evidence: '#fb7185',
+  Reader: '#9a6200',
+  Note: '#9a6200',
+  Paper: '#4d5bb0',
+  Finding: '#23704a',
+  Entity: '#1f7d94',
+  method: '#1f7d94',
+  model: '#2b68b5',
+  task: '#7a4fb5',
+  dataset: '#9a6200',
+  concept: '#76695c',
+  Concept: '#1f7d94',
+  Dataset: '#9a6200',
+  Metric: '#b4540a',
+  Evidence: '#a8323e',
 }
 
 // These join a paper to something that a finding already joins it to.
 const SHORTCUTS = ['MENTIONS', 'PROPOSES', 'EVALUATES_ON']
 
-const colorOf = (node: GraphNode | undefined) => COLORS[node?.properties?.kind ?? ''] ?? COLORS[node?.label ?? ''] ?? '#94a3b8'
+const colorOf = (node: GraphNode | undefined) => COLORS[node?.properties?.kind ?? ''] ?? COLORS[node?.label ?? ''] ?? '#76695c'
 
 function getNodeTitle(node: GraphNode): string {
   if (node.label === 'Reader') return 'You'

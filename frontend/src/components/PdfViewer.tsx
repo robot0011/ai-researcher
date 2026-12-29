@@ -32,7 +32,7 @@ export default function PdfViewer({ source, title }: PdfViewerProps) {
         </div>
         {source.section && <p style={{ marginTop: '4px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>{source.section}</p>}
         {isMissing && (
-          <p role="status" style={{ marginTop: '6px', fontSize: '0.8125rem', color: '#fbbf24' }}>
+          <p role="status" style={{ marginTop: '6px', fontSize: '0.8125rem', color: 'var(--accent-amber)' }}>
             The passage could not be marked on this page. This is the text the AI read:
           </p>
         )}
