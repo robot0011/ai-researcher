@@ -767,6 +767,11 @@ textarea {
   margin-left: -10px;
 }
 
+:is(.memory-list, .panel-empty) > .note-offer .btn-ghost {
+  margin-left: 0;
+  border: 1px solid var(--border-color);
+}
+
 .note-form {
   display: flex;
   flex-direction: column;

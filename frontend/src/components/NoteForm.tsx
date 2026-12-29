@@ -3,7 +3,7 @@ import { NotebookPen } from 'lucide-react'
 import { Paper } from '../types.ts'
 
 interface NoteFormProps {
-  /** The papers this answer cites. The note is linked to them. */
+  /** The papers that the answer above the form cites. The note is linked to them. */
   papers: Paper[]
   onSave: (text: string) => Promise<void>
 }
@@ -19,7 +19,7 @@ export const NoteForm: React.FC<NoteFormProps> = ({ papers, onSave }) => {
         <button type="button" className="btn-ghost" onClick={() => { setText(''); setStatus('idle') }}>
           <NotebookPen style={{ width: 13, height: 13 }} /> {status === 'saved' ? 'Write another note' : 'Write a note'}
         </button>
-        {status === 'saved' && <span role="status">Saved to memory</span>}
+        {status === 'saved' && <span role="status">Saved to Notes</span>}
       </div>
     )
   }
@@ -43,7 +43,7 @@ export const NoteForm: React.FC<NoteFormProps> = ({ papers, onSave }) => {
         autoFocus
         className="input-field"
         aria-label="Your note"
-        placeholder="What do you conclude from this, in your own words?"
+        placeholder="What do you want to remember, in your own words?"
         rows={3}
         maxLength={2000}
         value={text}

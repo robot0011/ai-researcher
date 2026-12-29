@@ -450,7 +450,7 @@ export default function App() {
             title="Your notes and the papers you have read"
           >
             <NotebookPen style={{ width: 14, height: 14 }} />
-            <span>Memory</span>
+            <span>Notes</span>
           </button>
 
           <button
@@ -634,6 +634,7 @@ export default function App() {
                   graph={memoryGraph}
                   error={memoryError?.message ?? memoryGraphError?.message ?? null}
                   papers={papers}
+                  onSaveNote={(text) => changeMemory(saveNote(activeLibraryUid, { text, question: null, paper_uids: [] }))}
                   onDeleteNote={(uid) => changeMemory(deleteNote(uid))}
                   onMarkRead={(uid, read) => changeMemory(markRead(uid, read))}
                 />

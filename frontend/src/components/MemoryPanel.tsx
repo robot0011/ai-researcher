@@ -2,17 +2,19 @@ import React, { useState } from 'react'
 import { BookCheck, NotebookPen, Trash2 } from 'lucide-react'
 import { Memory, Paper, SubgraphData } from '../types.ts'
 import { GraphCanvas } from './GraphCanvas.tsx'
+import { NoteForm } from './NoteForm.tsx'
 
 interface MemoryPanelProps {
   memory: Memory | undefined
   graph: SubgraphData | undefined
   error: string | null
   papers: Paper[]
+  onSaveNote: (text: string) => Promise<void>
   onDeleteNote: (noteUid: string) => Promise<void>
   onMarkRead: (paperUid: string, read: boolean) => Promise<void>
 }
 
-export const MemoryPanel: React.FC<MemoryPanelProps> = ({ memory, graph, error, papers, onDeleteNote, onMarkRead }) => {
+export const MemoryPanel: React.FC<MemoryPanelProps> = ({ memory, graph, error, papers, onSaveNote, onDeleteNote, onMarkRead }) => {
   const [showsMap, setShowsMap] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const attempt = async (action: Promise<void>) => {
@@ -24,19 +26,20 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ memory, graph, error, 
   const isEmpty = memory?.notes.length === 0 && memory.read.length === 0
 
   if (problem && !memory) return <div className="panel-empty" role="alert">{problem}</div>
-  if (!memory) return <div className="panel-empty">Loading your memory...</div>
+  if (!memory) return <div className="panel-empty">Loading your notes...</div>
   if (isEmpty) {
     return (
       <div className="panel-empty">
         <NotebookPen style={{ width: 28, height: 28, opacity: 0.4 }} />
-        <p>Nothing saved in this project yet. Write a note under an answer, or mark a paper as read in the list on the left. New chats can use both.</p>
+        <p>Nothing saved in this project yet. Write a note here or under an answer, or mark a paper as read in the list on the left. New chats can use both.</p>
+        <NoteForm papers={[]} onSave={onSaveNote} />
       </div>
     )
   }
 
   return (
     <>
-      <div role="group" aria-label="Memory view" className="memory-views">
+      <div role="group" aria-label="Notes view" className="memory-views">
         <button type="button" aria-pressed={!showsMap} className={`pill ${showsMap ? '' : 'pill-cyan'}`} onClick={() => setShowsMap(false)}>List</button>
         <button type="button" aria-pressed={showsMap} className={`pill ${showsMap ? 'pill-cyan' : ''}`} onClick={() => setShowsMap(true)}>Map</button>
         <span>Your own words, never a source for an answer.</span>
@@ -46,6 +49,7 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ memory, graph, error, 
         <GraphCanvas data={graph} question={null} showMentions />
       ) : (
         <div className="memory-list">
+          <NoteForm papers={[]} onSave={onSaveNote} />
           <section>
             <h3>Read next</h3>
             {memory.next.length === 0 && <p>No unread paper shares a name with your notes or the papers you read.</p>}

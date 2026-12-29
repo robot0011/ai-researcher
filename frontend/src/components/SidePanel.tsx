@@ -7,7 +7,7 @@ const TABS: { id: SideTab; label: string }[] = [
   { id: 'files', label: 'Files' },
   { id: 'pdf', label: 'Paper' },
   { id: 'graph', label: 'Graph' },
-  { id: 'memory', label: 'Memory' },
+  { id: 'memory', label: 'Notes' },
 ]
 
 interface SidePanelProps {
