@@ -4,7 +4,7 @@ import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
 import type { CallModel } from './agent'
 import { env } from './env'
-import { LLMError, chatFetch, usageDetails } from './llm'
+import { LLMError, chatFetch, preferCheapest, usageDetails } from './llm'
 import { MEMORY_NOTE, NOT_SENT, hideNotes } from './tools'
 
 const ROLES: Record<string, string> = { human: 'user', ai: 'assistant' }
@@ -45,7 +45,7 @@ const requestMessage: CallModel = async (messages, { tools, mayUseTools, signal 
     timeout: 60_000,
     maxRetries: 1,
     __includeRawResponse: true,
-    modelKwargs: { reasoning: { enabled: false } },
+    modelKwargs: { reasoning: { enabled: false }, ...preferCheapest(env.chatUrl, env.chatModel) },
   }).bindTools(
     tools.map((tool) => ({
       type: 'function' as const,

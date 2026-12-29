@@ -99,6 +99,25 @@ test('limits the reply only at OpenRouter, because the other provider counts its
   expect(limits).toEqual([undefined, 50])
 })
 
+test('OpenRouter tries Baidu first for the model that is cheap there, and only for that one', async () => {
+  const asked: unknown[] = []
+  fetchSpy.mockImplementation((async (input: string | URL | Request, init?: RequestInit) => {
+    asked.push(((await new Request(input, init).json()) as { provider?: unknown }).provider)
+    return Response.json({ ...answer, usage: { ...answer.usage, cost: 0.01 } })
+  }) as unknown as typeof fetch)
+  const cheap = 'deepseek/deepseek-v4.1-flash-1214'
+  const askBoth = async (chatUrl: string, chatModel: string) => {
+    Object.assign(env, { chatUrl, chatModel })
+    await generate('test', 'system', 'user')
+    await askAgent()
+  }
+  await askBoth(env.openRouterUrl, cheap)
+  await askBoth(env.openRouterUrl, 'deepseek/deepseek-v4.1-flash')
+  await askBoth('https://chat.test/v1', cheap)
+  const baidu = { order: ['baidu'] }
+  expect(asked).toEqual([baidu, baidu, undefined, undefined, undefined, undefined])
+})
+
 test('an unknown price is still an error with OpenRouter', async () => {
   env.chatUrl = env.openRouterUrl
   reply(answer)

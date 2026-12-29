@@ -27,6 +27,10 @@ export async function chatFetch(input: string | URL | Request, init?: RequestIni
   return details ? Response.json({ error: { message: details } }, { status: response.status }) : response
 }
 
+/** Baidu sells this model at a discount, and OpenRouter did not choose it by itself. When Baidu fails, OpenRouter still takes another provider. */
+export const preferCheapest = (url: string, model: string) =>
+  url === env.openRouterUrl && model === 'deepseek/deepseek-v4.1-flash-1214' ? { provider: { order: ['baidu'] } } : {}
+
 /** Asks OpenRouter once more after a failure on its side (5xx), which is often gone a second later. */
 export async function postToOpenRouter(path: string, body: object, timeout: number): Promise<Response> {
   const send = () => fetch(`${env.openRouterUrl}${path}`, {
@@ -131,6 +135,7 @@ async function requestText(system: string, user: string, options: GenerateOption
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       // Filling in JSON needs no reasoning. Leaving it on took four times as long for the same number of findings.
       ...(options.json && { response_format: { type: 'json_object' }, reasoning: options.think ? { effort: 'low' } : { enabled: false } }),
+      ...preferCheapest(url, model),
       ...(options.web && !env.exaKey && WEB_SEARCH),
       ...(atOpenRouter && options.maxTokens && { max_tokens: options.maxTokens }),
     }),
