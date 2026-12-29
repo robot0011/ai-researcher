@@ -43,6 +43,8 @@ const WEB_SEARCH = {
 }
 
 interface GenerateOptions {
+  /** Milliseconds to wait for the whole reply. */
+  timeout?: number
   /** Lets the model search the web once. OpenRouter runs the search and returns the pages. */
   web?: boolean
   /** Stays with OpenRouter when another provider writes the answers. A web search always does. */
@@ -91,7 +93,10 @@ async function requestText(system: string, user: string, options: GenerateOption
       ...(options.web && WEB_SEARCH),
       ...(atOpenRouter && options.maxTokens && { max_tokens: options.maxTokens }),
     }),
-    signal: AbortSignal.any([AbortSignal.timeout(atOpenRouter ? 120_000 : 300_000), ...(options.signal ? [options.signal] : [])]),
+    signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? (atOpenRouter ? 120_000 : 300_000)), ...(options.signal ? [options.signal] : [])]),
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.name === 'TimeoutError') throw new LLMError('The language model did not answer in time.', { cause: error })
+    throw error
   })
   const body = (await response.json().catch(() => null)) as {
     choices?: { message?: { content?: string | null; annotations?: { url_citation?: { url?: string; title?: string; content?: string } }[] } }[]

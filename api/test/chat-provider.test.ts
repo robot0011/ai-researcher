@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { HumanMessage } from '@langchain/core/messages'
 import { callModel } from '../src/agent-model'
 import { env } from '../src/env'
-import { generate } from '../src/llm'
+import { LLMError, generate } from '../src/llm'
 
 const before = { chatUrl: env.chatUrl, chatModel: env.chatModel }
 const keys = { CHAT_API_KEY: process.env.CHAT_API_KEY, OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY }
@@ -78,4 +78,16 @@ test('an unknown price is still an error with OpenRouter', async () => {
   env.chatUrl = env.openRouterUrl
   reply(answer)
   await expect(askAgent()).rejects.toThrow('price')
+})
+
+test('a reply that takes too long is a failure of the model, so one slow paper does not end a whole task', async () => {
+  fetchSpy.mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'))
+  const failed = generate('test', 'system', 'user')
+  await expect(failed).rejects.toBeInstanceOf(LLMError)
+  await expect(failed).rejects.toThrow('did not answer in time')
+})
+
+test('a request that the user stops is not a failure of the model', async () => {
+  fetchSpy.mockRejectedValue(new DOMException('Stopped.', 'AbortError'))
+  await expect(generate('test', 'system', 'user')).rejects.toMatchObject({ name: 'AbortError' })
 })

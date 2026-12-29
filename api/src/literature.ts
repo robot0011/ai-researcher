@@ -18,7 +18,7 @@ const SEARCHES = 3
 const MAX_PAPERS = 5
 const RESULTS_PER_SEARCH = 15
 
-const FOUND = 'These papers on arXiv may help. I read only their abstracts, so add a paper to the library to get an answer with page numbers.'
+const FOUND = 'These papers on arXiv may help. I read only their abstracts, so add a paper to the project to get an answer with page numbers.'
 const NOTHING = 'No paper on arXiv seemed to fit this question. Its search only matches words, so other words may still find one.'
 
 const replyPrompt = (language: string) => `Reply with one line for each paper you suggest, at most ${MAX_PAPERS}, the best to start with first, like:

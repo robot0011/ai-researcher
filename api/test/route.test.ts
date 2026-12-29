@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { LLMError } from '../src/llm'
-import { chooseRoute, papersForTask } from '../src/route'
+import { chooseRoute, papersForGaps } from '../src/route'
 
 const papers = ['a', 'b', 'c'].map((uid) => ({ uid, title: `Paper ${uid}` }))
 const choose = async (reply: unknown, options: Partial<Parameters<typeof chooseRoute>[0]> = {}) => {
@@ -53,10 +53,9 @@ test('asks once more after an unusable reply, and counts both costs', async () =
   expect(route).toEqual({ mode: 'agent', named: [], language: 'Indonesian', cost: 0.002 })
 })
 
-test('offers and accepts Compare only when there are enough papers', async () => {
-  expect((await choose({ mode: 'gaps' }, { papers: papers.slice(0, 1) })).system).not.toContain('"compare"')
-  expect((await choose({ mode: 'gaps' })).system).toContain('"compare"')
-  await expect(choose({ mode: 'compare' }, { papers: papers.slice(0, 1) })).rejects.toBeInstanceOf(LLMError)
+test('offers Compare also for one paper, because it can hold both things', async () => {
+  expect((await choose({ mode: 'compare' }, { papers: papers.slice(0, 1) })).route.mode).toBe('compare')
+  await expect(choose({ mode: 'compare' }, { papers: [] })).rejects.toBeInstanceOf(LLMError)
 })
 
 test('can send a request for new papers to the literature agent, also with one paper', async () => {
@@ -76,12 +75,10 @@ test('a title cannot close the list it is in', async () => {
   expect(user.match(/<\/library>/g)).toHaveLength(1)
 })
 
-test('a task reads the named papers, or all of them, or asks when the number does not fit', () => {
-  const many = Array.from({ length: 6 }, (_, i) => ({ uid: `p${i}`, title: `P${i}` }))
-  expect(papersForTask('compare', many.slice(0, 2), many)).toEqual({ ready: true, papers: many.slice(0, 2) })
-  expect(papersForTask('compare', [], papers)).toEqual({ ready: true, papers })
-  expect(papersForTask('gaps', [], many)).toEqual({ ready: true, papers: many })
-  expect(papersForTask('compare', [], many)).toEqual({ ready: false, papers: [] })
-  expect(papersForTask('compare', many.slice(0, 1), many)).toEqual({ ready: false, papers: many.slice(0, 1) })
-  expect(papersForTask('compare', many, many)).toEqual({ ready: false, papers: many })
+test('Gaps reads the named papers, or all of them, or asks when there are too many', () => {
+  const many = Array.from({ length: 21 }, (_, i) => ({ uid: `p${i}`, title: `P${i}` }))
+  expect(papersForGaps(many.slice(0, 2), many)).toEqual({ ready: true, papers: many.slice(0, 2) })
+  expect(papersForGaps([], papers)).toEqual({ ready: true, papers })
+  expect(papersForGaps([], many)).toEqual({ ready: false, papers: [] })
+  expect(papersForGaps(many, many)).toEqual({ ready: false, papers: many })
 })

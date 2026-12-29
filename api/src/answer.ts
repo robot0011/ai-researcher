@@ -1,17 +1,20 @@
-import { startActiveObservation } from '@langfuse/tracing'
+import { type LangfuseAgent, startActiveObservation } from '@langfuse/tracing'
 import { type AgentEvent, runAgent } from './agent'
 import { callModel } from './agent-model'
 import { writeAnswer } from './answer-writer'
 import { recentQuestions } from './chats'
+import { type NeedsPapers, runComparison } from './compare'
 import { embed } from './embeddings'
 import { env } from './env'
+import { GAP_QUERIES, LIMITATIONS_QUERY, findGaps } from './gaps'
 import { type GraphData, readEvidenceGraph } from './graph'
+import { openLibrary } from './library-names'
 import { type LiteratureAnswer, nameLanguage, suggestPapers } from './literature'
 import { LLMError, generate } from './llm'
-import { type PaperTask, TASKS, type TaskPaper, runPaperTask } from './paper-tasks'
-import { chunkUid } from './papers'
-import { type Mode, chooseRoute, isPaperTask, papersForTask } from './route'
-import { type SearchScope, type Source, findPassages, listPapers, searchChunks } from './search'
+import type { Generate, PaperTask, TaskPaper } from './paper-tasks'
+import { rerank } from './rerank'
+import { type Mode, chooseRoute, papersForGaps } from './route'
+import { type SearchScope, type Source, findPart, findPassages, listChunkUids, listPapers, searchChunks } from './search'
 import { type ChatReply, replyToChat } from './small-talk'
 import { mergeParts, splitQuestion } from './split-question'
 import { MAX_QUERY, MEMORY_TOOL, NOT_SENT, createTools } from './tools'
@@ -28,6 +31,12 @@ interface QuickOptions {
 }
 
 const PASSAGES_OF_PARTS = 10
+const LIMITATION_PASSAGES = 4
+const PASSAGES_PER_GAP_QUERY = 4
+const WORK_CANDIDATES = 50
+const WORK_PASSAGES = 8
+// Taking notes takes 20 to 40 seconds. A paper that takes much longer is left out and named, instead of waiting five minutes for it.
+const NOTES_TIMEOUT = 90_000
 
 /** Plain RAG, with one search for each fact the question needs. The app does not use it: the agent took over, and this is what the evaluation compares it with. The passages go to the answer writer. The graph only shows what the cited passages say. */
 export const answerQuestion = (question: string, scope: SearchScope, options: QuickOptions = {}) =>
@@ -69,7 +78,8 @@ async function searchParts(question: string, scope: SearchScope, signal?: AbortS
   return { found, cost }
 }
 
-type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData }
+/** `task` marks an answer that the user can keep as a file. */
+type AgentAnswer = Extract<AgentEvent, { type: 'answer' }> & { graph: GraphData; task?: PaperTask }
 
 type AnswerEvent = Exclude<AgentEvent, { type: 'answer' }> | AgentAnswer
 export type AnswerEvents = AsyncGenerator<AnswerEvent>
@@ -93,43 +103,57 @@ export const answerWithAgent = (
     }
   })
 
-/** Compares papers or looks for research gaps. The trace gets titles, pages and counts, because the notes repeat the papers. */
-export const answerWithPaperTask = (task: PaperTask, request: string, papers: TaskPaper[], { signal }: { signal?: AbortSignal } = {}): AnswerEvents =>
-  observeAgent(`run-${task}-task`, { input: request, metadata: { papers: papers.map((p) => p.title) } }, signal, async function* (agent) {
-    const { queries, passagesPerQuery, openingPassages } = TASKS[task]
+/** Looks for research gaps in the papers, and checks them against the whole library. The trace gets titles, pages and counts, because the notes repeat the papers. */
+export const answerWithGaps = (request: string, papers: TaskPaper[], { libraryUid, signal }: { libraryUid?: string | null; signal?: AbortSignal } = {}): AnswerEvents =>
+  observeAgent('run-gaps-task', { input: request, metadata: { papers: papers.map((p) => p.title) } }, signal, async function* (agent) {
     let vectors: Promise<number[][]> | undefined
-    const run = runPaperTask({
-      task,
+    const run = findGaps({
       request,
       papers,
       findPassages: async (paper, topic) => {
-        vectors ??= embed(topic ? [...queries, topic] : queries) // The same for every paper.
+        vectors ??= embed(topic ? [...GAP_QUERIES, topic] : GAP_QUERIES) // The same for every paper.
         const all = await vectors
-        const opening = Array.from({ length: openingPassages }, (_, i) => chunkUid(paper.uid, i))
         const found = await Promise.all([
-          searchChunks(all[0] as number[], { chunkUids: opening }, openingPassages),
-          ...all.map((vector) => searchChunks(vector, { paperUid: paper.uid }, passagesPerQuery)),
+          // A search for limitations often finds the experiments instead of the conclusion that states them.
+          searchChunks(all[GAP_QUERIES.indexOf(LIMITATIONS_QUERY)] as number[], { chunkUids: await findPart(paper.uid, 'limitations') }, LIMITATION_PASSAGES),
+          ...all.map((vector) => searchChunks(vector, { paperUid: paper.uid }, PASSAGES_PER_GAP_QUERY)),
         ])
         const unique = new Map(found.flat().map(({ uid, score, ...passage }) => [uid, { id: uid, ...passage }]))
         return [...unique.values()].sort((a, b) => a.page - b.page)
       },
-      generate: (name, system, user, { think }) => generate(name, system, user, { json: true, think, signal }),
+      findWork: async (query, except) => {
+        const chunkUids = await listChunkUids({ libraryUid }, except)
+        if (chunkUids.length === 0) return []
+        const [vector] = (await embed([query])) as [number[]]
+        const found = await rerank(query, await searchChunks(vector, { chunkUids }, WORK_CANDIDATES), WORK_PASSAGES)
+        return found.map(({ uid, score, ...passage }) => ({ id: uid, ...passage }))
+      },
+      generate: writeNotes(signal),
       signal,
     })
-    for await (const event of run) {
-      if (event.type !== 'answer') yield event
-      else {
-        agent.update({ output: { cited: describeSources(event.sources) } })
-        yield { ...event, graph: await readEvidenceGraph(event.sources.map((s) => s.id)) }
-      }
-    }
+    for await (const event of run) yield event.type === 'answer' ? await withGraph(event, 'gaps', agent) : event
   })
 
-/** Auto could not tell which papers the user means, so nothing was answered. */
-export interface NeedsPapers {
-  type: 'needs_papers'
-  task: PaperTask
-  papers: TaskPaper[]
+/** Compares two to five things that the request names, or the picked papers. The trace gets titles and pages, never what the table says. */
+export const answerWithComparison = (question: string, scope: SearchScope, { picked, signal }: { picked?: TaskPaper[]; signal?: AbortSignal } = {}): AsyncGenerator<AnswerEvent | NeedsPapers> =>
+  observeAgent('run-compare-task', { input: question, metadata: { ...scope, ...(picked && { papers: picked.map((p) => p.title) }) } }, signal, async function* (agent) {
+    const [library, all] = await Promise.all([openLibrary(scope), listPapers(scope)])
+    const papers = picked ?? all.filter((p) => p.status === 'indexed')
+    const run = runComparison({
+      question, papers, picked: Boolean(picked),
+      openings: async () => papers.map((p) => library.opening(p.uid)),
+      locate: library.locate, pages: library.pages, search: library.search,
+      generate: writeNotes(signal),
+      signal,
+    })
+    for await (const event of run) yield event.type === 'answer' ? await withGraph(event, 'compare', agent) : event
+  })
+
+const writeNotes = (signal?: AbortSignal): Generate => (name, system, user, { think }) => generate(name, system, user, { json: true, think, timeout: think ? undefined : NOTES_TIMEOUT, signal })
+
+async function withGraph(event: Extract<AgentEvent, { type: 'answer' }>, task: PaperTask, agent: LangfuseAgent): Promise<AgentAnswer> {
+  agent.update({ output: { cited: describeSources(event.sources) } })
+  return { ...event, task, graph: await readEvidenceGraph(event.sources.map((s) => s.id)) }
 }
 
 const ROUTE_STEP = 'route'
@@ -146,22 +170,23 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
     return route
   }, { asType: 'chain' })
 
-  const forTask = isPaperTask(mode) ? { task: mode, ...papersForTask(mode, named, papers) } : null
-  if (forTask && !forTask.ready) {
-    yield { type: 'needs_papers', task: forTask.task, papers: forTask.papers }
+  const forGaps = mode === 'gaps' ? papersForGaps(named, papers) : null
+  if (forGaps && !forGaps.ready) {
+    yield { type: 'needs_papers', task: 'gaps', papers: forGaps.papers }
     return
   }
   yield* showChoice(ROUTE_STEP, mode)
 
   const search = () => answerWithAgent(question, scope, { signal, language })
-  const run = (): AsyncGenerator<AnswerEvent | LiteratureAnswer | ChatReply> => {
-    if (forTask) return answerWithPaperTask(forTask.task, question, forTask.papers, { signal })
+  const run = (): AsyncGenerator<AnswerEvent | LiteratureAnswer | ChatReply | NeedsPapers> => {
+    if (forGaps) return answerWithGaps(question, forGaps.papers, { libraryUid: scope.libraryUid, signal })
+    if (mode === 'compare') return answerWithComparison(question, scope, { signal })
     if (mode === 'literature') return suggestPapers(question, scope, { signal, language })
     if (mode === 'chat') return chatEvents(question, language, papers.length, search, signal)
     return search()
   }
-  // A question about a certain paper has no answer on the web. Compare, Gaps and the others never set `missing`.
-  const mayExplain = mayUseWeb && named.length === 0 && !scope.paperUid
+  // A question about a certain paper has no answer on the web. A comparison that lacks one side is not explained by one page either.
+  const mayExplain = mayUseWeb && mode !== 'compare' && named.length === 0 && !scope.paperUid
   for await (const event of run()) {
     if (event.type !== 'answer') yield event
     else {

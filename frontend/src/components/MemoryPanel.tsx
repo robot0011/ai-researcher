@@ -29,7 +29,7 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ memory, graph, error, 
     return (
       <div className="panel-empty">
         <NotebookPen style={{ width: 28, height: 28, opacity: 0.4 }} />
-        <p>Nothing saved in this library yet. Write a note under an answer, or mark a paper as read in the list on the left. New chats can use both.</p>
+        <p>Nothing saved in this project yet. Write a note under an answer, or mark a paper as read in the list on the left. New chats can use both.</p>
       </div>
     )
   }

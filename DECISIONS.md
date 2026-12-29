@@ -315,10 +315,10 @@ This document records the key architectural decisions made during the design and
 - **Context**: Auto had two paths for facts: Quick, with a fixed number of searches, and the agent. Its first search is the question itself, as in Quick, so it already did the same work. Two paths made the app harder to explain, and Quick could not recover when its first search missed.
 - **Decision**: Remove the mode Quick. Auto sends every question about the papers to the agent and names the language of the answer for it. The agent is told to search again for each fact that no source states yet. Quick stays as the baseline of the evaluation.
 - **Consequences**:
-  * *Measured*: On 20 new questions asked twice (`EVAL_SET=fresh`), written before either answered and graded blind, the agent was right 38 of 40 times and Quick 36. Neither was wrong. The median was 12.9 and 11.3 seconds, and for one fact both took about 8. Auto still chose right for all 49 trial questions.
+  * *Measured*: On 19 new questions asked twice (`EVAL_SET=fresh`), written before either answered and graded blind, the agent was right 38 of 38 times and Quick 36. The other two answers of Quick were partly right. The median was 12.6 and 11.1 seconds, and for one fact both took about 8. Auto still chose right for all 49 trial questions.
   * *Pros*: One path less. The agent recovers from a search that missed, as with the beam width of Self-RAG.
   * *Cons*: When the library has no answer, the agent needs about 36 seconds instead of 9. In a trial of Auto, an explanation from the web came after 28 to 59 seconds. A rule in the prompt to stop sooner did not help and was removed.
-  * *Limits*: The difference is one question, so this shows that they are equal, not that the agent is better. One question was ambiguous and cost both modes two answers. It was corrected afterwards. The answers came from another provider (`CHAT_BASE_URL`), so they cannot be compared with older ones. The questions have been read, so a new claim needs new ones.
+  * *Limits*: The difference is one question, so this shows that they are equal, not that the agent is better. A twentieth question was removed after the answers were read, because it was faulty: it asked which Wikipedia dump REALM used for SQuAD, and REALM does not use SQuAD. Both modes had two partly right answers on it, so with it the scores were 38 and 36 of 40. The answers came from another provider (`CHAT_BASE_URL`), so they cannot be compared with older ones. The questions have been read, so a new claim needs new ones.
 - **Alternatives**: Quick as a tool of the agent repeats `search_papers`. Letting Quick hand over to the agent when it finds too little keeps both paths, and needs a reliable sign that a fact is missing.
 
 ---
@@ -332,3 +332,68 @@ This document records the key architectural decisions made during the design and
   * *Pros*: In a trial, the second time took 0.02 seconds instead of 23.5 and 12.2, and cost nothing. A changed library can never bring back an old answer, because no code has to remember to delete it.
   * *Cons*: The first time is as slow as before. The same question in other words is searched again. A wrong answer also comes back until the user searches again. After a change of a prompt, old answers stay until a paper changes.
 - **Alternatives**: Matching questions by meaning would hit more often, but questions that differ in one name have almost the same vector and need different answers. Keeping answers in Neo4j adds nothing, because they are found by a key and not by their links. Skipping the agent when the first search scores low would also help the first time, but could send a question to the web that the papers answer. It has not been measured.
+
+---
+
+## ADR-028: Compare Things, Not Papers
+
+- **Status**: Accepted, tried by hand (December 2026)
+- **Context**: Compare gave every paper one reader and one column. It could not compare two methods of one paper: asked for CRAG and Self-CRAG, it compared CRAG with Self-RAG. Each reader worked alone, so cells of a row did not match. Scores were copied by a model from separate papers, and for CRAG and Self-RAG two of four winners were wrong, because variants and model sizes were mixed.
+- **Decision**: Replace it. The question names two to five things, which can be papers. Aspects are chosen after reading and asked of all things at once. Code checks quotes and copies scores, only from one table that holds several of the things.
+- **Consequences**:
+  * *Pros*: One Compare for methods, variants and papers. For CRAG and Self-RAG all four scores and winners were right. A thing that the library lacks is named, not replaced.
+  * *Cons*: Scores from separate papers are no longer lined up, so many comparisons have none. An answer takes one to two minutes.
+  * *Limits*: Only tried on questions that were seen while it was built. A claim about accuracy needs new ones.
+- **Alternatives**: The agent answered the same question in 40 seconds, but half right. Keeping the old Compare for whole papers would mean two pipelines for one word.
+
+---
+
+## ADR-029: Check Every Gap Against the Library
+
+- **Status**: Accepted, tried by hand (December 2026)
+- **Context**: Gaps listed what the authors of the chosen papers admit is missing. It never looked whether another paper had done it since, so for papers from 2020 to 2023 it presented problems that newer papers in the same library work on.
+- **Decision**: Search each gap in all other papers of the library. A model names the work that was done and what it leaves missing, with a quote. Code checks the quote and decides whether the gap is open, partly done or done. Ideas are written last, only for what is left.
+- **Consequences**:
+  * *Pros*: For five older papers, the answer names CRAG and Self-RAG as work on unhelpful search results, and says what they leave missing. The answer before did not mention them. An idea no longer starts from a gap that is closed.
+  * *Cons*: One more call for each gap and one for the ideas. One run each took 94 seconds before and 217 seconds after.
+  * *Limits*: Tried twice on the same five papers, and the prompts were changed in between. No score says how often a gap is right. The library is the only place that is searched.
+- **Alternatives**: Asking the model whether a gap is open invites an answer from its memory, without a source. Searching arXiv for every gap would find newer work, but it is slower and its abstracts rarely show what is left.
+
+---
+
+## ADR-030: Keep the PDF Files in S3
+
+- **Status**: Accepted (December 2026)
+- **Context**: The PDF files were in a folder next to the API. An API on another server, or a second one, would not have them.
+- **Decision**: Keep them in S3, with the client that Bun has built in. RustFS runs in Docker for local use. A deployed app can use Cloudflare R2 or AWS S3 by changing the settings.
+- **Consequences**:
+  * *Pros*: The API no longer needs its own disk. No new dependency in the code. In a trial, 20 papers were copied and one was opened unchanged.
+  * *Cons*: One more service has to run. Without it the API does not start, and a PDF cannot be opened, added or deleted.
+  * *Limits*: Tried only with RustFS, not with R2 or AWS S3. The files in the old folder are copied and not removed.
+- **Alternatives**: Files in Postgres would need no new service, but make the database and its backups large.
+
+---
+
+## ADR-031: Keep Results as Files That the User Edits and the AI Only Suggests
+
+- **Status**: Accepted (December 2026)
+- **Context**: A comparison or a list of gaps was lost in a chat, and a review could not be changed. Someone who writes a literature review needs to keep, change and combine these.
+- **Decision**: A library is shown as a project with papers, chats and files. A file is Markdown with its sources, in Postgres. The user can edit it by hand, and such a part is marked. The AI can rewrite a marked part, but the result is a suggestion that the user accepts or refuses. Code refuses a new sentence without a source, or with a number that its source does not have.
+- **Consequences**:
+  * *Pros*: Every checked sentence keeps its link to a page, also after an edit or inside a review. The user sees which parts nobody checked.
+  * *Cons*: The AI cannot rewrite a sentence that has no source, such as a summary line of a comparison, unless it finds a source for it.
+  * *Limits*: Tried on a handful of edits with the real model, not measured. The checks do not show that a sentence says what its source says.
+- **Alternatives**: Files in S3 would need a second place for sources and versions. Letting the AI change the text directly is faster, but a wrong change is easy to miss.
+
+---
+
+## ADR-032: Set the Providers in the App
+
+- **Status**: Accepted (December 2026)
+- **Context**: Changing the endpoint, key or model meant editing `.env` and restarting. That is hard for someone who only wants to use the app.
+- **Decision**: A Settings window keeps two providers in Postgres: one that writes the answers, and one for everything else. They go before `.env` and are used from the next call on. Saving makes a small test call and shows what went wrong.
+- **Consequences**:
+  * *Pros*: The app can start without a key in `.env`. Mistakes show at once, not at the first question.
+  * *Cons*: The keys are not encrypted in the database, as they are not in `.env`. The app has no login, so it must stay on the own computer.
+  * *Limits*: The embedding model is not in Settings, because its vectors do not fit those of another model until every paper is read again.
+- **Alternatives**: Writing to `.env` from the app would fail in Docker, where the file is not mounted. Encrypting the keys would need another key next to them.

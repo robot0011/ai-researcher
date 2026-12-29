@@ -165,30 +165,6 @@
   ]
  },
  {
-  "id": "multi-75",
-  "paper": null,
-  "language": "id",
-  "question": "Dump Wikipedia tanggal berapa yang dipakai DPR dan REALM, dan tanggal berapa yang dipakai Fusion-in-Decoder khusus untuk SQuAD?",
-  "answer": "DPR 20 Desember 2018, REALM 20 Desember 2018, Fusion-in-Decoder untuk SQuAD 21 Desember 2016.",
-  "evidence": [
-   {
-    "paper": "2004.04906",
-    "page": 4,
-    "quote": "dump from Dec. 20, 2018"
-   },
-   {
-    "paper": "2002.08909",
-    "page": 6,
-    "quote": "December 20, 2018 snapshot"
-   },
-   {
-    "paper": "2007.01282",
-    "page": 4,
-    "quote": "Dec. 21, 2016 for SQuAD"
-   }
-  ]
- },
- {
   "id": "multi-76",
   "paper": null,
   "language": "en",

@@ -3,11 +3,13 @@ import type { Citation } from './types.ts'
 /** Finds [2] and [1, 3]. */
 export const CITATION = /(\[\d+(?:\s*,\s*\d+)*\])/g
 
+export const citedNumbers = (content: string) => (content.match(CITATION) ?? []).flatMap((mark) => (mark.match(/\d+/g) ?? []).map(Number))
+
 export function splitByUse(content: string, sources: Citation[]) {
-  const numbers = new Set((content.match(CITATION) ?? []).flatMap((mark) => (mark.match(/\d+/g) ?? []).map(Number)))
+  const numbers = citedNumbers(content)
   return {
-    cited: sources.filter((s) => numbers.has(s.number)),
-    unused: sources.filter((s) => !numbers.has(s.number)),
+    cited: sources.filter((s) => numbers.includes(s.number)),
+    unused: sources.filter((s) => !numbers.includes(s.number)),
   }
 }
 

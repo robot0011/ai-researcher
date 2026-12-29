@@ -1,7 +1,6 @@
 import './setup'
 import { makePdf } from './make-pdf'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
-import { readdir, rm } from 'node:fs/promises'
 import { and, eq, sql } from 'drizzle-orm'
 import neo4j from 'neo4j-driver'
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-base'
@@ -10,8 +9,11 @@ const { app } = await import('../src/app')
 const { closeDatabase, db, prepareDatabase } = await import('../src/db')
 const { closeGraph, countOutdatedPapers, prepareGraph } = await import('../src/graph')
 const { env } = await import('../src/env')
+const { copyOldFiles, readFile } = await import('../src/files')
 const { reindexPaper, restoreVectors } = await import('../src/papers')
-const { chatTurns, chunks, papers } = await import('../src/schema')
+const { moveOldReviews } = await import('../src/reviews')
+const { chatTurns, chunks, libraries, papers, reviews } = await import('../src/schema')
+const { loadSettings } = await import('../src/settings')
 const { createTools } = await import('../src/tools')
 const { startTracing } = await import('../src/tracing')
 const { countVectors, deletePaperVectors, prepareVectors } = await import('../src/vectors')
@@ -20,6 +22,7 @@ process.env.OPENROUTER_API_KEY = 'test'
 
 // Stand-in for OpenRouter: text about cats and text about rockets point in different directions.
 let failWith: string | null = null
+let comparedThings: { name: string; paper?: number }[] | null = null
 let qdrantIsDown = false
 const realFetch = globalThis.fetch
 let lastPrompt = ''
@@ -37,6 +40,8 @@ let placedWith = ''
 let completed: string | null = null
 let searches: object[] = []
 let plannedReply: object = {}
+let lastGapCheck = ''
+let editReply: object = {}
 let lastSplit = ''
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
@@ -98,15 +103,30 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     lastNaming = body.messages.at(-1).content
     return Response.json({ choices: [{ message: { content: '{"language": "English"}' } }], usage: { cost: 0.0001 } })
   }
+  if (/^You read a request to compare/.test(system)) {
+    const things = comparedThings ?? [...body.messages[1].content.matchAll(/^(\d+)\. /gm)].map(([, n]) => ({ name: Number(n) === 1 ? 'Cats' : 'Rockets', paper: Number(n) }))
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ things, aspect: null, language: 'English' }) } }], usage: { cost: 0.001 } })
+  }
+  if (/"aspects": \[/.test(system)) return Response.json({ choices: [{ message: { content: '{"aspects": [{"label": "Private aspect", "query": "what it does"}], "scores": false}' } }], usage: { cost: 0.001 } })
+  if (/"cells": \[/.test(system)) {
+    const texts = [...body.messages[1].content.matchAll(/<source [^>]*>\n(.*)\n/g)].map((m) => m[1] as string)
+    const cells = ['Cats sleep long', 'Rockets fly far'].map((quote, i) => ({ thing: i + 1, text: 'Private note', quote, source: texts.findIndex((text) => text.includes(quote)) + 1 }))
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ cells }) } }], usage: { cost: 0.001 } })
+  }
   if (/"topic": "token cost"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'English', topic: null }) } }], usage: { cost: 0.001 } })
   }
   if (/"notes": \[\{"kind"/.test(system)) {
-    const kind = 1
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ notes: [{ kind, text: 'Private note', sources: [1] }] }) } }], usage: { cost: 0.001 } })
+    const quote = body.messages[1].content.match(/<source [^>]*>\n(.*)\n/)[1]
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ notes: [{ kind: 1, text: 'Private note', quote, source: 1 }] }) } }], usage: { cost: 0.001 } })
   }
-  if (/"points"|"ideas"/.test(system)) {
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ points: [{ text: 'Both differ', notes: [1, 2] }], gaps: [{ title: 'Gap', text: 'Missing', notes: [1] }] }) } }], usage: { cost: 0.001 } })
+  if (/^You edit a part of a research text/.test(system)) return Response.json({ choices: [{ message: { content: JSON.stringify(editReply) } }], usage: { cost: 0.001 } })
+  if (/"does_it"/.test(system)) {
+    lastGapCheck = body.messages[1].content
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ work: [{ source: 1, does_it: true, what: 'Private work', quote: 'Rockets fly far', left: null }] }) } }], usage: { cost: 0.001 } })
+  }
+  if (/"points"|"gaps": \[/.test(system)) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ points: [{ text: 'Both differ', rows: [1] }], gaps: [{ title: 'Gap', text: 'Missing', query: 'fills it', notes: [1] }], ideas: [] }) } }], usage: { cost: 0.001 } })
   }
   if (/"parts": \[/.test(system)) {
     const [quote, method, name] = body.messages[1].content.match(/(\S+) is tried on (\S+)/) ?? []
@@ -272,10 +292,20 @@ test('sends the original PDF of a paper that exists, and nothing else', async ()
   expect(await response.bytes()).toEqual(pdf)
 
   expect((await open('paper_missing')).status).toBe(404)
-  expect((await open(encodeURIComponent(`../${env.uploadDir.split(/[\\/]/).at(-1)}/${body.paper_uid}`))).status).toBe(404)
-  await rm(`${env.uploadDir}/${body.paper_uid}.pdf`)
+  expect((await open(encodeURIComponent(`../${env.s3.bucket}/${body.paper_uid}`))).status).toBe(404)
+
+  // From before S3: the file is only in the old folder. Deleting the paper removes both.
+  const files = new Bun.S3Client(env.s3)
+  await files.delete(`${body.paper_uid}.pdf`)
   expect((await open(body.paper_uid)).status).toBe(404)
+  // A BunFile remembers whether the file was there, so each look needs a new one.
+  const old = () => Bun.file(`${env.uploadDir}/${body.paper_uid}.pdf`)
+  await old().write(pdf)
+  expect([await copyOldFiles([body.paper_uid, 'paper_missing']), await copyOldFiles([body.paper_uid])]).toEqual([1, 0])
+  expect(await (await open(body.paper_uid)).bytes()).toEqual(pdf)
+  expect(await old().exists()).toBe(true)
   await call('DELETE', `/api/papers/${body.paper_uid}`)
+  expect([await readFile(body.paper_uid), await old().exists()]).toEqual([null, false])
 })
 
 test('indexing again replaces the passages and graph, and a failure keeps the old ones', async () => {
@@ -610,9 +640,9 @@ test('searches only the chosen library, and deleting it removes its papers and f
   const answer = await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library.library_uid })
   expect(answer.body.citations.map((c: any) => c.text)).toEqual(['Other cats run'])
 
-  expect(await readdir(env.uploadDir)).toContain(`${body.paper_uid}.pdf`)
+  expect(await readFile(body.paper_uid)).not.toBeNull()
   expect((await call('DELETE', `/api/libraries/${library.library_uid}`)).body.deleted_papers).toBe(1)
-  expect(await readdir(env.uploadDir)).not.toContain(`${body.paper_uid}.pdf`)
+  expect(await readFile(body.paper_uid)).toBeNull()
   expect((await call('GET', '/api/papers')).body).toHaveLength(1)
 })
 
@@ -759,23 +789,39 @@ test('compares papers of one library, keeps the answer in the chat, and sends no
   const events = await read(await send('compare', uids))
   const answer = events.at(-1)
   expect(answer).toMatchObject({ type: 'answer', cost: 0.004 })
-  expect(answer.content).toContain('| **Problem** | Private note [1] | Private note [2] |')
+  expect(answer.content).toContain('| **Private aspect** | Private note [1] | Private note [2] |')
+  expect(answer.content).toStartWith('- Both differ')
   expect(answer.citations.map((c: any) => [c.number, c.paper_uid, c.text])).toEqual([[1, uids[0], 'Cats sleep long'], [2, uids[1], 'Rockets fly far']])
   expect(answer.subgraph.nodes.length).toBeGreaterThan(0)
   const { body: chat } = await call('GET', `/api/chats/${answer.chat_uid}`)
   expect(chat.messages[1].content).toBe(answer.content)
-  expect(chat.messages[1].steps.map((s: any) => [s.tool, s.found])).toEqual([['read_paper', 1], ['read_paper', 1], ['combine_notes', 1]])
+  expect(chat.messages[1].steps.map((s: any) => [s.tool, s.found])).toEqual([['locate_names', 2], ['choose_aspects', 1], ['fill_row', 2], ['combine_notes', 1]])
 
   const { tree, sent } = await traceOf('run-compare-task')
-  expect(tree.filter(([name]) => name === 'read-paper')).toHaveLength(2)
-  expect(tree).toContainEqual(['combine-notes', 'generation', 'run-compare-task'])
-  for (const text of ['Private note', 'Both differ', 'Hidden body text']) expect(sent).not.toContain(text)
+  for (const name of ['read-request', 'choose-aspects', 'fill-row', 'conclude']) expect(tree).toContainEqual([name, 'generation', 'run-compare-task'])
+  for (const text of ['Private note', 'Private aspect', 'Both differ', 'Hidden body text']) expect(sent).not.toContain(text)
 
-  expect((await read(await send('gaps', [uids[0]!]))).at(-1).content).toContain('1. **Gap.** Missing [1]')
+  // The paper that fills the gap was not picked, but it is in the library.
+  forgetTraces()
+  const gaps = (await read(await send('gaps', [uids[0]!]))).at(-1)
+  expect(gaps.content).toMatch(/Already done[^]*\*\*Gap\.\*\* Missing \[1\]\n {2}- .*: Private work\. \[2\]/)
+  expect(gaps.citations.map((c: any) => c.paper_uid)).toEqual(uids)
+  expect(lastGapCheck).not.toContain('Cats sleep long')
+  const gapsTrace = await traceOf('run-gaps-task')
+  for (const name of ['read-paper', 'combine-notes', 'check-gap']) expect(gapsTrace.tree).toContainEqual([name, 'generation', 'run-gaps-task'])
+  for (const text of ['Private note', 'Private work', 'Hidden body text']) expect(gapsTrace.sent).not.toContain(text)
   expect((await send('compare', [uids[0]!])).status).toBe(400)
   expect((await send('compare', [uids[0]!, uids[0]!])).status).toBe(400)
   const [other] = (await call('GET', '/api/papers?library_uid=lib_default')).body
   expect((await send('compare', [uids[0]!, other.paper_uid])).status).toBe(400)
+
+  // Without picked papers the message names what to compare, and one paper can hold both.
+  comparedThings = [{ name: 'Cats' }, { name: 'Rockets' }]
+  expect((await read(await send('compare', []))).at(-1).content).toContain('| **Private aspect** | Private note [1] | Private note [2] |')
+  comparedThings = [{ name: 'Cats' }, { name: 'Mamba' }]
+  expect((await read(await send('compare', []))).at(-1)).toMatchObject({ content: 'Not compared: no paper in this project names Mamba.', missing: true, citations: [] })
+  comparedThings = null
+  expect((await send('gaps', [])).status).toBe(400)
 
   failWith = 'no credits'
   expect((await read(await send('compare', uids))).at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
@@ -783,53 +829,158 @@ test('compares papers of one library, keeps the answer in the chat, and sends no
   await call('DELETE', `/api/libraries/${library}`)
 })
 
-test('writes a review of chosen papers, keeps it until it or its library is deleted, and sends none of it to Langfuse', async () => {
-  const { library, uids, remove } = await inLibrary('Reviews', ['Cats sleep for hours', 'Hidden body text'], ['Rockets fly for hours'])
-  const send = (body: object) => app.handle(new Request('http://localhost/api/reviews', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ library_uid: library, topic: 'time', paper_uids: uids, ...body }),
-  }))
-  const read = async (response: Response) => (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
+test('keeps a comparison as a file that the user can change, and shows what was written by hand', async () => {
+  const { library, uids, remove } = await inLibrary('Files', ['Cats sleep long'], ['Rockets fly far'])
+  const task = async (name: string) => {
+    const response = await app.handle(new Request('http://localhost/api/chat/task', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: name, message: 'Compare them', library_uid: library, paper_uids: name === 'gaps' ? [uids[0]] : uids }),
+    }))
+    return JSON.parse((await response.text()).trim().split('\n').at(-1)!)
+  }
+  const answer = await task('compare')
+  expect(answer.task).toBe('compare')
+  const save = (a: any) => call('POST', '/api/files', { chat_uid: a.chat_uid, created_at: a.created_at })
+  const { status, body: file } = await save(answer)
+  expect(status).toBe(200)
+  expect(file).toMatchObject({ kind: 'compare', title: 'Compare them', library_uid: library, content: answer.content, version: 1, review: null, suggestion: null })
+  expect(file.citations).toEqual(answer.citations)
+  expect(file.blocks.map((b: any) => b.by_hand)).toEqual([false, false])
+  expect((await save(await task('gaps'))).body).toMatchObject({ kind: 'gaps' })
+
+  // Only a saved answer of Compare or Gaps becomes a file, never text from the request.
+  const plain = (await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library })).body
+  expect((await save(plain)).status).toBe(400)
+  expect((await save({ ...answer, created_at: new Date(0).toISOString() })).status).toBe(404)
+
+  const edit = (body: object) => call('PUT', `/api/files/${file.file_uid}`, body)
+  const edited = (await edit({ version: 1, title: ' My table ', content: `${file.content}\n\nI trust the cats [1].` })).body
+  expect(edited).toMatchObject({ title: 'My table', version: 2 })
+  expect(edited.blocks.map((b: any) => b.by_hand)).toEqual([false, false, true])
+  expect((await edit({ version: 1, content: 'An older window' })).status).toBe(409)
+  expect((await edit({ version: 2, title: ' ' })).status).toBe(400)
+  expect((await edit({ version: 2, content: ' ' })).status).toBe(400)
+
+  // The file keeps its sources when the chat and a paper are gone.
+  await call('DELETE', `/api/chats/${answer.chat_uid}`)
+  await call('DELETE', `/api/papers/${uids[1]}`)
+  expect((await call('GET', `/api/files/${file.file_uid}`)).body).toEqual(edited)
+  const list = (await call('GET', `/api/files?library_uid=${library}`)).body
+  expect(list.map((f: any) => [f.kind, f.title])).toEqual([['compare', 'My table'], ['gaps', 'Compare them']])
+
+  expect((await call('DELETE', `/api/files/${file.file_uid}`)).status).toBe(200)
+  expect((await call('GET', `/api/files/${file.file_uid}`)).status).toBe(404)
+  expect((await edit({ version: 2, title: 'Gone' })).status).toBe(404)
+  await remove()
+  expect((await call('GET', `/api/files/${list[1].file_uid}`)).status).toBe(404)
+})
+
+test('writes a review as a file, puts saved comparisons in it, and sends none of it to Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Reviews', ['Cats sleep for hours', 'Cats sleep long'], ['Rockets fly for hours', 'Rockets fly far'])
+  const post = async (path: string, body: object) => {
+    const response = await app.handle(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ library_uid: library, paper_uids: uids, ...body }) }))
+    return { status: response.status, events: (await response.text()).trim().split('\n').map((line) => JSON.parse(line)) }
+  }
+  const write = (body: object = {}) => post('/api/files/review', { topic: 'time', ...body })
+
+  const compared = (await post('/api/chat/task', { task: 'compare', message: 'Compare them' })).events.at(-1)
+  const saved = (await call('POST', '/api/files', { chat_uid: compared.chat_uid, created_at: compared.created_at })).body
+  await call('PUT', `/api/files/${saved.file_uid}`, { version: 1, content: `${saved.content}\n\nMy own view [2].` })
 
   forgetTraces()
-  const events = await read(await send({ topic: ' time ' }))
+  const { events } = await write({ topic: ' time ', file_uids: [saved.file_uid] })
   expect(events.filter((e) => e.type === 'calls').flatMap((e) => e.calls.map((c: any) => c.tool))).toEqual(['plan_questions', 'read_for_review', 'read_for_review', 'link_claims', 'write_review'])
-  const { type, review } = events.at(-1)
-  expect(type).toBe('review')
-  expect(review).toMatchObject({
-    library_uid: library, topic: 'time', summary: 'Private summary. [1]', failed: [], silent: [],
-    themes: [{ title: 'Private theme', text: 'Private text. [1][2]', claims: [1, 2] }],
+  const { type, file } = events.at(-1)
+  expect(type).toBe('file')
+  expect(file).toMatchObject({ kind: 'review', title: 'time', library_uid: library, version: 1 })
+  expect(file.content).toStartWith('## In short\n\nPrivate summary. [1]\n\n## Private theme\n\nPrivate text. [1][2]\n\n## Comparison: Compare them\n\n')
+  expect(file.review).toMatchObject({
+    themes: [{ title: 'Private theme', claims: [1, 2] }], failed: [], silent: [],
     links: [{ from: 1, to: 2, kind: 'conditions', why: 'Private reason' }],
     dropped: { claims: 0, links: 0, sentences: 1 },
   })
-  expect(review.claims.map((c: any) => [c.paper_uid, c.source, c.quote])).toEqual([[uids[0], 2, 'Cats sleep for hours'], [uids[1], 1, 'Rockets fly for hours']])
-  expect(review.citations.map((c: any) => [c.number, c.paper_uid, c.page_number])).toEqual([[1, uids[1], 1], [2, uids[0], 1]])
+  expect(file.review.claims.map((c: any) => [c.paper_uid, c.source, c.quote])).toEqual([[uids[0], 2, 'Cats sleep for hours'], [uids[1], 1, 'Rockets fly for hours']])
+
+  // The comparison counts its sources from 1 too, so its numbers change, and each still leads to its own passage.
+  expect(file.citations.map((c: any) => [c.number, c.text])).toEqual([[1, 'Rockets fly for hours'], [2, 'Cats sleep for hours'], [3, 'Cats sleep long'], [4, 'Rockets fly far']])
+  expect(file.content).toContain('| **Private aspect** | Private note [3] | Private note [4] |')
+  expect(file.blocks.filter((b: any) => b.by_hand).map((b: any) => b.text)).toEqual(['My own view [4].'])
 
   const { tree, sent } = await traceOf('write-literature-review')
   expect(tree.filter(([name]) => name === 'read-for-review')).toHaveLength(4)
   expect(tree).toContainEqual(['write-review', 'generation', 'write-literature-review'])
-  for (const text of ['Private', 'Claimed', 'Hidden body text']) expect(sent).not.toContain(text)
+  for (const text of ['Private', 'Claimed', 'My own view']) expect(sent).not.toContain(text)
 
-  // Deleting a paper does not change what was written about it.
-  await call('DELETE', `/api/papers/${uids[1]}`)
-  expect((await call('GET', `/api/reviews/${review.review_uid}`)).body).toEqual(review)
-  const list = () => call('GET', `/api/reviews?library_uid=${library}`).then((r) => r.body)
-  expect(await list()).toEqual([{ review_uid: review.review_uid, topic: 'time', created_at: review.created_at }])
-
-  expect((await send({})).status).toBe(400)
-  expect((await send({ paper_uids: [uids[0]] })).status).toBe(400)
-  expect((await send({ topic: '  ' })).status).toBe(400)
-  expect((await call('DELETE', `/api/reviews/${review.review_uid}`)).status).toBe(200)
-  expect((await call('GET', `/api/reviews/${review.review_uid}`)).status).toBe(404)
-  await remove()
-
-  const again = await inLibrary('Failing review', ['Cats sleep for hours'], ['Rockets fly for hours'])
+  expect((await write({ topic: '  ' })).status).toBe(400)
+  expect((await write({ paper_uids: [uids[0]] })).status).toBe(400)
+  expect((await write({ file_uids: [file.file_uid] })).status).toBe(400)
+  const other = (await call('POST', '/api/libraries', { name: 'Other files' })).body.library_uid
+  expect((await write({ library_uid: other, file_uids: [saved.file_uid] })).status).toBe(400)
+  await call('DELETE', `/api/libraries/${other}`)
   failWith = 'no credits'
-  expect((await read(await send({ library_uid: again.library, paper_uids: again.uids }))).at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
+  expect((await write()).events.at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
   failWith = null
-  expect((await call('GET', `/api/reviews?library_uid=${again.library}`)).body).toEqual([])
-  const { review: last } = (await read(await send({ library_uid: again.library, paper_uids: again.uids }))).at(-1)
-  await again.remove()
-  expect((await call('GET', `/api/reviews/${last.review_uid}`)).status).toBe(404)
+  expect((await call('GET', `/api/files?library_uid=${library}`)).body).toHaveLength(2)
+  await remove()
+})
+
+test('an edit by the AI waits for the user, and the text of the file never goes to Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Edits', ['Cats sleep long'], ['Rockets fly far'])
+  const post = async (path: string, body: object) => {
+    const response = await app.handle(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+    return { status: response.status, last: JSON.parse((await response.text()).trim().split('\n').at(-1)!) }
+  }
+  const { last: answer } = await post('/api/chat/task', { task: 'compare', message: 'Compare them', library_uid: library, paper_uids: uids })
+  const { body: file } = await call('POST', '/api/files', { chat_uid: answer.chat_uid, created_at: answer.created_at })
+  const path = `/api/files/${file.file_uid}`
+  const suggest = (body: object = {}) => post(`${path}/suggest`, { version: 1, from: 0, to: 0, instruction: 'Secret wish', ...body })
+  expect(file.blocks[0].text).toBe('- Both differ')
+
+  forgetTraces()
+  editReply = { blocks: [{ type: 'paragraph', sentences: [{ text: 'Private edit.', sources: [1] }] }] }
+  const { last } = await suggest()
+  expect(last).toMatchObject({ type: 'file', file: { version: 1, content: file.content, suggestion: { from: 0, to: 0, instruction: 'Secret wish', before: '- Both differ', after: 'Private edit. [1]' } } })
+  const { tree, sent } = await traceOf('edit-file')
+  expect(tree).toContainEqual(['write-edit', 'generation', 'edit-file'])
+  for (const text of ['Private edit', 'Secret wish', 'Both differ', 'Cats sleep long']) expect(sent).not.toContain(text)
+
+  // Refused: nothing changed. A suggestion that is gone cannot be accepted.
+  const first = last.file.suggestion.uid
+  expect((await call('DELETE', `${path}/suggestion/${first}`)).body).toMatchObject({ content: file.content, version: 1, suggestion: null })
+  expect((await call('POST', `${path}/suggestion/${first}/accept`)).status).toBe(409)
+
+  const second = (await suggest()).last.file.suggestion.uid
+  const { body: accepted } = await call('POST', `${path}/suggestion/${second}/accept`)
+  expect(accepted).toMatchObject({ version: 2, suggestion: null, content: file.content.replace('- Both differ', 'Private edit. [1]') })
+  expect(accepted.blocks.map((b: any) => b.by_hand)).toEqual([false, false])
+
+  // The text it was made for is gone after a change by hand.
+  const third = (await suggest({ version: 2 })).last.file.suggestion.uid
+  await call('PUT', path, { version: 2, content: `${accepted.content}\n\nMine.` })
+  expect((await call('POST', `${path}/suggestion/${third}/accept`)).status).toBe(409)
+  expect((await suggest({ version: 2 })).status).toBe(409)
+  expect((await suggest({ version: 3, to: 9 })).status).toBe(400)
+  editReply = { blocks: [{ type: 'paragraph', sentences: [{ text: 'No source.', sources: [] }] }] }
+  forgetTraces()
+  expect((await suggest({ version: 3 })).last).toMatchObject({ type: 'error', detail: expect.stringContaining('No source.') })
+  expect((await traceOf('edit-file')).sent).not.toContain('No source.')
+  expect((await call('GET', path)).body).toMatchObject({ version: 3, suggestion: null })
+  await remove()
+})
+
+test('moves a review from before there were files', async () => {
+  const library = (await call('POST', '/api/libraries', { name: 'Old reviews' })).body.library_uid
+  const [row] = await db.select({ id: libraries.id }).from(libraries).where(eq(libraries.uid, library))
+  await db.insert(reviews).values({ uid: 'review_old', libraryId: row!.id, topic: 'Old topic', content: {
+    language: 'English', questions: ['How?'], summary: 'Short [1].', themes: [{ title: 'Theme', text: 'Long [1].', claims: [1] }, { title: 'No text', text: '', claims: [1] }],
+    claims: [{ id: 1, paper: 'paper_x', question: 1, text: 'c', conditions: null, quote: 'q', source: 1 }], links: [],
+    sources: [{ id: 'paper_x_c0', number: 1, title: 'X', text: 't', page: 3, paperUid: 'paper_x' }], papers: [{ uid: 'paper_x', title: 'X' }], silent: [], failed: [], dropped: { claims: 0, links: 0, sentences: 0 }, cost: 0.1,
+  } })
+  expect([await moveOldReviews(), await moveOldReviews()]).toEqual([1, 0])
+  const [moved] = (await call('GET', `/api/files?library_uid=${library}`)).body
+  const { body } = await call('GET', `/api/files/${moved.file_uid}`)
+  expect(body).toMatchObject({ kind: 'review', title: 'Old topic', content: '## In short\n\nShort [1].\n\n## Theme\n\nLong [1].', review: { claims: [{ paper_uid: 'paper_x', source: 1 }] } })
+  expect(body.citations).toMatchObject([{ number: 1, paper_uid: 'paper_x', page_number: 3 }])
+  await call('DELETE', `/api/libraries/${library}`)
 })
 
 test('auto chooses a mode, shows and saves the choice, and asks for papers when they are unclear', async () => {
@@ -923,10 +1074,14 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   expect(webSearches.join()).not.toContain('sleep long')
   agentReply = 'Cats sleep [1].'
 
+  comparedThings = [{ name: 'Rockets' }, { name: 'Cats' }]
   route = { mode: 'compare', papers: [2, 1] }
   const compare = await ask()
   expect(compare.slice(0, 2)).toEqual(chosen('compare'))
-  expect(compare[2].calls.map((c: any) => c.id)).toEqual([uids[1], uids[0]])
+  expect(compare[2].calls).toEqual([{ id: 'locate', tool: 'locate_names', input: 'Rockets, Cats' }])
+  // A comparison that lacks one side is not replaced by a web page.
+  comparedThings = [{ name: 'Cats' }, { name: 'Mamba' }]
+  expect((await ask()).at(-1)).not.toHaveProperty('kind')
 
   route = { mode: 'literature' }
   const literature = await ask(uids[0])
@@ -935,8 +1090,10 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   expect(literature.at(-1).cost).toBeCloseTo(0.0025) // Choosing the mode already named the language, so it is not asked again.
 
   const before = (await call('GET', `/api/chats?library_uid=${library}`)).body.length
+  comparedThings = [{ name: 'Cats', paper: 1 }]
   route = { mode: 'compare', papers: [1] }
-  expect(await ask()).toEqual([{ type: 'needs_papers', task: 'compare', paper_uids: [uids[0]] }])
+  expect(await ask()).toEqual([...chosen('compare'), { type: 'needs_papers', task: 'compare', paper_uids: [uids[0]] }])
+  comparedThings = null
   expect((await call('GET', `/api/chats?library_uid=${library}`)).body).toHaveLength(before)
 
   route = { mode: 'gaps' }
@@ -1287,4 +1444,38 @@ test('read_section reads one part of one paper in order, and says when it cannot
   expect((await readIn(elsewhere.library, { part: 'method' })).texts).toEqual([])
   await elsewhere.remove()
   await remove()
+})
+
+test('the provider can be set in the app, and its key never comes back', async () => {
+  const read = async () => (await call('GET', '/api/settings')).body
+  const before = await read()
+  const secret = 'sk-chat-1234567890'
+  const other = { url: 'https://chat.test/v1/', model: 'Chat Model' }
+
+  expect((await call('PUT', '/api/settings/chat', { ...other, url: 'chat.test' })).status).toBe(400)
+  // The key in use must not go to a new address.
+  expect((await call('PUT', '/api/settings/chat', other)).body.detail).toContain('for this address')
+  expect(await read()).toEqual(before)
+
+  const saved = await call('PUT', '/api/settings/chat', { ...other, key: secret })
+  expect(saved.body.chat).toEqual({ url: 'https://chat.test/v1', model: 'Chat Model', has_key: true, key_end: '7890', from: 'app' })
+  expect(JSON.stringify([saved.body, await read()])).not.toContain(secret)
+  expect(saved.body.general).toEqual(before.general)
+
+  // Another model at the same address keeps the key.
+  await call('PUT', '/api/settings/chat', { ...other, model: 'Second Model' })
+  await loadSettings()
+  expect([env.chatUrl, env.chatModel, env.chatKey]).toEqual(['https://chat.test/v1', 'Second Model', secret])
+
+  expect((await call('POST', '/api/settings/general/check')).body).toEqual({ works: true })
+  failWith = 'invalid key'
+  const failed = await call('POST', '/api/settings/chat/check')
+  failWith = null
+  expect(failed.status).toBe(502)
+  expect(failed.body.detail).toContain('invalid key')
+  fetchSpy.mockRejectedValueOnce(new TypeError('Unable to connect'))
+  const unreachable = await call('POST', '/api/settings/chat/check')
+  expect(unreachable).toMatchObject({ status: 502, body: { detail: 'No answer from https://chat.test/v1: Unable to connect' } })
+
+  expect((await call('DELETE', '/api/settings/chat')).body).toEqual(before)
 })

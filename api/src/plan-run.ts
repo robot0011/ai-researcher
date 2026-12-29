@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { type AgentEvent, type FoundSource, MISSING_RULE, type NumberedSource, describeSource, escapeMarkup, keepRealCitations, readMissing } from './agent'
+import { type AgentEvent, FIGURE_RULE, FORMULA_RULE, type FoundSource, MISSING_RULE, type NumberedSource, describeSource, escapeMarkup, keepRealCitations, readMissing } from './agent'
 import { retryOnce } from './extract'
 import { LLMError, parseReply } from './llm'
 import type { TaskPaper } from './paper-tasks'
@@ -30,6 +30,8 @@ Reply with only JSON, such as {"missing": [{"query": "learning rate of Alpha", "
 const answerPrompt = (language: string) => `You answer a question about the user's library of research papers, using only the numbered sources that a plan has collected.
 - Write in ${language}, briefly. Put source numbers after each claim, like [2]. They are links and not words: name the paper, and never write "[2] shows".
 - A source with a page is from the user's papers. A source from a website is not: when you use one, say that it is from the web.
+${FORMULA_RULE}
+${FIGURE_RULE}
 - When the plan checked all papers for a condition, name every paper that fits, and none that does not.
 - Say plainly which part of the question the sources do not answer, or which step failed. Do not guess and add nothing from memory.
 ${MISSING_RULE}

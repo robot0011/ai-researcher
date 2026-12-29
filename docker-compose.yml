@@ -51,6 +51,27 @@ services:
       timeout: 5s
       retries: 20
 
+  # Holds the PDF files. The page on port 9001 shows them (user researcher, password researcher-secret).
+  files:
+    image: rustfs/rustfs:1.1.0
+    container_name: ai_researcher_files
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: researcher
+      RUSTFS_SECRET_KEY: researcher-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - file_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health/ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
   # Neo4j Community has one database per server, so the tests get their own server.
   graph-test:
     image: neo4j:5-community
@@ -80,11 +101,12 @@ services:
       API_NEO4J_URL: bolt://graph:7687
       API_NEO4J_USER: neo4j
       API_NEO4J_PASSWORD: researcher
+      API_S3_ENDPOINT: http://files:9000
       API_UPLOAD_DIR: /app/api/data/uploads
     ports:
       - "127.0.0.1:8080:8001"
     volumes:
-      # The same folder as `bun run dev` uses, so both show the same papers.
+      # PDF files from before RustFS. The API copies them when it starts.
       - ./api/data/uploads:/app/api/data/uploads
     depends_on:
       db:
@@ -93,8 +115,11 @@ services:
         condition: service_healthy
       graph:
         condition: service_healthy
+      files:
+        condition: service_healthy
 
 volumes:
   db_data:
   vector_data:
   graph_data:
+  file_data:

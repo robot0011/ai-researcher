@@ -9,7 +9,7 @@ export function positiveNumber(name: string, fallback: number): number {
 
 function requiredKey(name: string): string {
   const key = process.env[name]
-  if (!key) throw new Error(`${name} is empty. Set it in .env.`)
+  if (!key) throw new Error(`${name} is empty. Fill in the API key in Settings, or set it in .env.`)
   return key
 }
 
@@ -27,6 +27,14 @@ export const env = {
   neo4jUrl: process.env.API_NEO4J_URL || 'bolt://127.0.0.1:7687',
   neo4jUser: process.env.API_NEO4J_USER || 'neo4j',
   neo4jPassword: process.env.API_NEO4J_PASSWORD || 'researcher',
+  s3: {
+    endpoint: process.env.API_S3_ENDPOINT || 'http://127.0.0.1:9000',
+    region: process.env.API_S3_REGION || 'us-east-1',
+    bucket: process.env.API_S3_BUCKET || 'papers',
+    accessKeyId: process.env.API_S3_ACCESS_KEY_ID || 'researcher',
+    secretAccessKey: process.env.API_S3_SECRET_ACCESS_KEY || 'researcher-secret',
+  },
+  /** Where the PDF files were before S3. */
   uploadDir: process.env.API_UPLOAD_DIR || fileURLToPath(new URL('../data/uploads', import.meta.url)),
   openRouterUrl,
   openRouterModel,
@@ -39,10 +47,12 @@ export const env = {
   agentMaxRounds: positiveNumber('AGENT_MAX_ROUNDS', 5),
   agentMaxCostUsd: positiveNumber('AGENT_MAX_COST_USD', 0.01),
   planMaxCostUsd: positiveNumber('PLAN_MAX_COST_USD', 0.05),
-  get openRouterKey() {
-    return requiredKey('OPENROUTER_API_KEY')
+  /** Set in the app, see `settings.ts`. */
+  savedKeys: {} as { general?: string | undefined; chat?: string | undefined },
+  get openRouterKey(): string {
+    return this.savedKeys.general ?? requiredKey('OPENROUTER_API_KEY')
   },
-  get chatKey() {
-    return requiredKey(this.chatUrl === this.openRouterUrl ? 'OPENROUTER_API_KEY' : 'CHAT_API_KEY')
+  get chatKey(): string {
+    return this.savedKeys.chat ?? (this.chatUrl === this.openRouterUrl ? this.openRouterKey : requiredKey('CHAT_API_KEY'))
   },
 }

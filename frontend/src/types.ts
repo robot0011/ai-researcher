@@ -122,6 +122,8 @@ export interface ChatMessage {
   content: string
   /** Suggested papers, a reply to a greeting, an explanation from the web, a plan to approve, or a question back, instead of an answer from the library. */
   kind?: 'literature' | 'chat' | 'web' | 'plan' | 'clarify'
+  /** Only on an answer of Compare or Gaps, which can be saved as a file. */
+  task?: PaperTask
   plan?: Plan
   /** Only with `clarify`: what the question can mean. */
   options?: string[]
@@ -164,22 +166,65 @@ interface ReviewedPaper {
   title: string
 }
 
-export interface ReviewSummary {
-  review_uid: string
-  topic: string
+export interface FileSummary {
+  file_uid: string
+  kind: PaperTask | 'review'
+  title: string
+  updated_at: string
+}
+
+/** Something the user keeps of a project and can change. */
+export interface ProjectFile extends FileSummary {
+  library_uid: string
+  content: string
+  /** The parts of the text. `by_hand` marks a part that the app did not check. */
+  blocks: { text: string; by_hand: boolean }[]
+  citations: Citation[]
+  /** Only for a literature review: the findings behind the text. */
+  review: ReviewEvidence | null
+  /** An edit by the AI that waits for the user. */
+  suggestion: FileSuggestion | null
+  version: number
   created_at: string
 }
 
-export interface Review extends ReviewSummary {
-  library_uid: string
-  language: string
+export type Provider = 'general' | 'chat'
+
+export interface ProviderSettings {
+  url: string
+  model: string
+  has_key: boolean
+  /** The last four characters. The key itself stays on the server. */
+  key_end: string | null
+  /** Where these come from. The chat follows the general provider if nobody set it. */
+  from: 'app' | 'env' | 'general'
+}
+
+export interface ModelSettings {
+  general: ProviderSettings
+  chat: ProviderSettings
+  embedding_model: string
+  rerank_model: string
+}
+
+export interface FileSuggestion {
+  uid: string
+  /** The first and the last block it replaces. */
+  from: number
+  to: number
+  instruction: string
+  before: string
+  after: string
+  /** The sources of the file and those the new text adds. */
+  citations: Citation[]
+  cost: number
+}
+
+export interface ReviewEvidence {
   questions: string[]
-  summary: string
-  /** The text is empty when no sentence of it passed the checks. */
-  themes: { title: string; text: string; claims: number[] }[]
+  themes: { title: string; claims: number[] }[]
   claims: ReviewClaim[]
   links: ReviewLink[]
-  citations: Citation[]
   papers: ReviewedPaper[]
   /** Papers without a result on the topic. */
   silent: ReviewedPaper[]

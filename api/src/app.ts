@@ -2,11 +2,12 @@ import { openapi } from '@elysiajs/openapi'
 import { Neo4jError } from 'neo4j-driver'
 import { asc, count, desc, eq } from 'drizzle-orm'
 import { Elysia, status, t } from 'elysia'
-import type { AgentEvent, NumberedSource } from './agent'
-import { type AutoEvent, answerAutomatically, answerQuestion, answerWithAgent, answerWithPaperTask, numberSources } from './answer'
+import type { AgentEvent } from './agent'
+import { type AutoEvent, answerAutomatically, answerQuestion, answerWithAgent, answerWithComparison, answerWithGaps, numberSources } from './answer'
 import { answerKey, findAnswer, mayRemember } from './answer-memory'
 import { type ClarifyAnswer, type PlanAnswer, answerWithPlan, papersOfPlan, runSteps } from './answer-plan'
 import { ArxivError, downloadArxivPdf, isArxivId, isPdf } from './arxiv'
+import { citationJson } from './citations'
 import { type StoredAnswer, deleteChat, finishPlan, listChats, movePlan, readChat, saveTurn } from './chats'
 import { DEFAULT_LIBRARY, db } from './db'
 import { EmbeddingError } from './embeddings'
@@ -16,14 +17,17 @@ import { deletePaperGraph, readPaperGraph, replaceMemoryGraph } from './graph'
 import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
 import { deleteNote, markRead, readMemory, readMemoryMap, saveNote } from './memory'
-import { deletePaperFile, indexPaper, paperFile, savePaper } from './papers'
+import { FileStoreError, deleteFile as deletePdf, readFile as readPdf } from './files'
+import { indexPaper, savePaper } from './papers'
 import { chunks, libraries, papers } from './schema'
 import { TASKS } from './paper-tasks'
 import { REVIEW_PAPERS } from './review'
-import { deleteReview, listReviews, readReview, runReview, saveReview } from './reviews'
+import { runReview, toReviewFile } from './reviews'
 import { findProblem } from './plan'
+import { acceptSuggestion, changeFile, createFile, deleteFile, findTaskAnswer, listFiles, readFile, refuseSuggestion, suggestChange } from './project-files'
 import { listPaperUids, listPapers } from './search'
 import { streamLines } from './stream'
+import { checkSettings, clearSettings, describeSettings, saveSettings } from './settings'
 import { VectorStoreError, deletePaperVectors } from './vectors'
 
 const MAX_UPLOAD_MB = 50
@@ -60,7 +64,7 @@ const libraryRoutes = new Elysia({ prefix: '/api/libraries', tags: ['Libraries']
     '',
     async ({ body }) => {
       const name = body.name.trim()
-      if (!name) return status(400, { detail: 'Library name cannot be empty' })
+      if (!name) return status(400, { detail: 'Project name cannot be empty' })
       const uid = `lib_${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`
       const [library] = await db
         .insert(libraries)
@@ -72,17 +76,17 @@ const libraryRoutes = new Elysia({ prefix: '/api/libraries', tags: ['Libraries']
     { body: t.Object({ name: t.String({ maxLength: 200 }), description: t.Optional(t.String({ maxLength: 2000 })) }) },
   )
   .delete('/:uid', async ({ params }) => {
-    if (params.uid === DEFAULT_LIBRARY) return status(400, { detail: 'The default library cannot be deleted' })
+    if (params.uid === DEFAULT_LIBRARY) return status(400, { detail: 'The default project cannot be deleted' })
     const removed = await listPaperUids({ libraryUid: params.uid })
-    // Neo4j and Qdrant go first: if one fails, Postgres still lists the papers and the delete can be repeated.
+    // Neo4j, Qdrant and S3 go first: if one fails, Postgres still lists the papers and the delete can be repeated.
     if (removed.length > 0) {
       await deletePaperGraph(removed)
       await deletePaperVectors(removed)
+      await Promise.all(removed.map(deletePdf))
     }
     await replaceMemoryGraph(params.uid, null)
     const deleted = await db.delete(libraries).where(eq(libraries.uid, params.uid)).returning({ id: libraries.id })
-    if (deleted.length === 0) return status(404, { detail: 'Library not found' })
-    await Promise.all(removed.map(deletePaperFile))
+    if (deleted.length === 0) return status(404, { detail: 'Project not found' })
     return { deleted: true, library_uid: params.uid, deleted_papers: removed.length }
   })
 
@@ -122,7 +126,7 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
       const pdf = await body.file.bytes()
       if (!isPdf(pdf)) return status(400, { detail: 'Only PDF files are supported' })
       const library = await findLibrary(body.library_uid ?? DEFAULT_LIBRARY)
-      if (!library) return status(404, { detail: 'Library not found' })
+      if (!library) return status(404, { detail: 'Project not found' })
       return addPaper(library.id, body.file.name, pdf)
     },
     { body: t.Object({ file: t.File({ maxSize: `${MAX_UPLOAD_MB}m` }), library_uid: t.Optional(t.String()) }) },
@@ -132,7 +136,7 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
     async ({ body }) => {
       if (!isArxivId(body.arxiv_id)) return status(400, { detail: 'This is not an arXiv id' })
       const library = await findLibrary(body.library_uid)
-      if (!library) return status(404, { detail: 'Library not found' })
+      if (!library) return status(404, { detail: 'Project not found' })
       return addPaper(library.id, arxivName(body.arxiv_id), await downloadArxivPdf(body.arxiv_id, MAX_UPLOAD_MB * 1024 * 1024))
     },
     {
@@ -141,10 +145,10 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
     },
   )
   .get('/:uid/file', async ({ params }) => {
-    // The path is built from the stored id, never from the request.
+    // The name of the file is built from the stored id, never from the request.
     const [paper] = await db.select({ uid: papers.uid }).from(papers).where(eq(papers.uid, params.uid))
-    const file = paper && paperFile(paper.uid)
-    if (!file || !(await file.exists())) return status(404, { detail: 'The PDF of this paper was not found' })
+    const file = paper && (await readPdf(paper.uid))
+    if (!file) return status(404, { detail: 'The PDF of this paper was not found' })
     return new Response(file, {
       headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline', 'x-content-type-options': 'nosniff' },
     })
@@ -158,12 +162,13 @@ const paperRoutes = new Elysia({ prefix: '/api/papers', tags: ['Papers'] })
     { body: t.Object({ read: t.Boolean() }), detail: { description: 'Remembers that the user has read this paper, or forgets it.' } },
   )
   .delete('/:uid', async ({ params }) => {
-    await deletePaperGraph([params.uid])
-    await deletePaperVectors([params.uid])
-    const deleted = await db.delete(papers).where(eq(papers.uid, params.uid)).returning({ id: papers.id })
-    if (deleted.length === 0) return status(404, { detail: 'Paper not found' })
-    await deletePaperFile(params.uid)
-    return { deleted: true, paper_uid: params.uid }
+    const [paper] = await db.select({ uid: papers.uid }).from(papers).where(eq(papers.uid, params.uid))
+    if (!paper) return status(404, { detail: 'Paper not found' })
+    await deletePaperGraph([paper.uid])
+    await deletePaperVectors([paper.uid])
+    await deletePdf(paper.uid)
+    await db.delete(papers).where(eq(papers.uid, paper.uid))
+    return { deleted: true, paper_uid: paper.uid }
   })
 
 const graphRoutes = new Elysia({ prefix: '/api/graph', tags: ['Graph'] }).get(
@@ -195,9 +200,9 @@ const memoryRoutes = new Elysia({ prefix: '/api/memory', tags: ['Memory'] })
       const text = body.text.trim()
       if (!text) return status(400, { detail: 'A note cannot be empty' })
       const library = await findLibrary(body.library_uid)
-      if (!library) return status(404, { detail: 'Library not found' })
+      if (!library) return status(404, { detail: 'Project not found' })
       const uid = await saveNote({ libraryUid: body.library_uid, text, question: body.question?.trim() || null, paperUids: body.paper_uids })
-      if (!uid) return status(400, { detail: 'Some of these papers are not in this library' })
+      if (!uid) return status(400, { detail: 'Some of these papers are not in this project' })
       return { note_uid: uid }
     },
     {
@@ -239,24 +244,11 @@ function addToSteps(steps: { id: string }[], event: StepEvent) {
   return steps.map((s) => ({ ...s, ...results.get(s.id) }))
 }
 
-const citationJson = (source: NumberedSource & { reason?: string }) => ({
-  number: source.number,
-  chunk_uid: source.id,
-  paper_uid: source.paperUid,
-  title: source.title,
-  text: source.text,
-  page_number: source.page,
-  section: source.section,
-  score: source.score,
-  via: source.via,
-  url: source.url,
-  reason: source.reason,
-})
-
 function describeError(error: unknown): { status: number; detail: string } {
   if (error instanceof LLMError || error instanceof EmbeddingError || error instanceof RerankError || error instanceof ArxivError) return { status: 502, detail: error.message }
   if (error instanceof Neo4jError) return { status: 503, detail: 'The graph database (Neo4j) is not available' }
   if (error instanceof VectorStoreError) return { status: 503, detail: 'The vector database (Qdrant) is not available' }
+  if (error instanceof FileStoreError) return { status: 503, detail: 'The PDF storage (S3) is not available' }
   return { status: 500, detail: 'Internal server error' }
 }
 
@@ -325,7 +317,7 @@ async function pickPapers(libraryUid: string, uids: string[], { min, max }: { mi
   const indexed = (await listPapers({ libraryUid })).filter((p) => p.status === 'indexed')
   const wanted = [...new Set(uids)]
   const papers = wanted.flatMap((uid) => indexed.find((p) => p.uid === uid) ?? [])
-  if (papers.length < wanted.length) return { papers, problem: 'Some of these papers are not ready or not in this library' }
+  if (papers.length < wanted.length) return { papers, problem: 'Some of these papers are not ready or not in this project' }
   if (papers.length < min || papers.length > max) return { papers, problem: `Choose ${min} to ${max} papers for this task` }
   return { papers, problem: null }
 }
@@ -360,7 +352,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     {
       body: questionBody,
       detail: {
-        description: 'Chooses agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Sends only `needs_papers` when the user has to pick the papers first.',
+        description: 'Chooses agent, compare, gaps, literature or chat for the question and streams the events of `/api/chat/agent`. The call `choose_mode` names the choice. If the message was completed from the chat, `read_chat` comes first and holds the full question. When the library does not cover the topic, the answer has `kind: "web"` and explains it from web pages. Ends with `needs_papers` instead of an answer when the user has to pick the papers first.',
       },
     },
   )
@@ -390,9 +382,10 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
   .post(
     '/task',
     async ({ body, request }) => {
-      const { papers, problem } = await pickPapers(body.library_uid, body.paper_uids, TASKS[body.task].papers)
+      const isOpen = body.task === 'compare' && body.paper_uids.length === 0
+      const { papers, problem } = isOpen ? { papers: undefined, problem: null } : await pickPapers(body.library_uid, body.paper_uids, TASKS[body.task].papers)
       if (problem) return status(400, { detail: problem })
-      return streamEvents(body, request, (signal) => answerWithPaperTask(body.task, body.message, papers, { signal }))
+      return streamEvents(body, request, (signal) => (body.task === 'gaps' && papers ? answerWithGaps(body.message, papers, { libraryUid: body.library_uid, signal }) : answerWithComparison(body.message, { libraryUid: body.library_uid }, { picked: papers, signal })))
     },
     {
       body: t.Object({
@@ -402,7 +395,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
         paper_uids: t.Array(t.String(), { maxItems: 100 }),
         chat_uid: t.Optional(t.Nullable(t.String())),
       }),
-      detail: { description: 'Compares papers or looks for research gaps. Streams the same events as `/api/chat/agent`.' },
+      detail: { description: 'Looks for research gaps in the chosen papers, or compares two to five things. Without `paper_uids`, `compare` takes the things from the message, and sends only `needs_papers` if the message names none. Streams the same events as `/api/chat/agent`.' },
     },
   )
 
@@ -506,55 +499,154 @@ const historyRoutes = new Elysia({ prefix: '/api/chats', tags: ['Chat'] })
     return { deleted: true, chat_uid: params.uid }
   })
 
-const reviewJson = ({ uid, topic, content, createdAt, libraryUid }: NonNullable<Awaited<ReturnType<typeof readReview>>>) => {
-  const { sources, papers, silent, failed, claims, ...rest } = content
-  const paperJson = (p: { uid: string; title: string }) => ({ paper_uid: p.uid, title: p.title })
-  return {
-    ...rest,
-    review_uid: uid,
-    library_uid: libraryUid,
-    topic,
-    claims: claims.map(({ paper, ...c }) => ({ ...c, paper_uid: paper })),
-    citations: sources.map(citationJson),
-    papers: papers.map(paperJson),
-    silent: silent.map(paperJson),
-    failed: failed.map(paperJson),
-    created_at: createdAt.toISOString(),
-  }
+const fileJson = (file: NonNullable<Awaited<ReturnType<typeof readFile>>>) => ({
+  file_uid: file.uid,
+  library_uid: file.libraryUid,
+  kind: file.kind,
+  title: file.title,
+  content: file.content,
+  blocks: file.blocks.map((b) => ({ text: b.text, by_hand: b.byHand })),
+  citations: file.sources,
+  review: file.review,
+  suggestion: file.suggestion && { ...file.suggestion, citations: [...file.sources, ...file.suggestion.added] },
+  version: file.version,
+  created_at: file.createdAt.toISOString(),
+  updated_at: file.updatedAt.toISOString(),
+})
+
+const SUGGESTION_GONE = 'This suggestion is no longer there'
+const CHANGED_ELSEWHERE = 'This file was changed in the meantime. Open it again to see the newest text'
+
+const showFile = async (uid: string) => {
+  const file = await readFile(uid)
+  return file ? fileJson(file) : status(404, { detail: 'File not found' })
 }
 
-const reviewRoutes = new Elysia({ prefix: '/api/reviews', tags: ['Reviews'] })
+const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
   .get(
     '',
-    async ({ query }) => (await listReviews(query.library_uid)).map((r) => ({ review_uid: r.uid, topic: r.topic, created_at: r.createdAt.toISOString() })),
+    async ({ query }) => (await listFiles(query.library_uid)).map((f) => ({ file_uid: f.uid, kind: f.kind, title: f.title, updated_at: f.updatedAt.toISOString() })),
     { query: t.Object({ library_uid: t.String() }) },
   )
   .post(
     '',
+    async ({ body }) => {
+      const found = await findTaskAnswer(body.chat_uid, body.created_at)
+      if (!found) return status(404, { detail: 'This answer is no longer in the chat' })
+      const { libraryId, task, question, answer, sources } = found
+      if (!task || sources.length === 0) return status(400, { detail: 'Only a comparison or a list of gaps can be saved as a file' })
+      const title = question.replace(/\s+/g, ' ').trim().slice(0, 120)
+      return showFile(await createFile({ libraryId, kind: task, title, content: answer.content, sources }))
+    },
+    {
+      body: t.Object({ chat_uid: t.String(), created_at: t.String({ maxLength: 40 }) }),
+      detail: { description: 'Keeps a saved answer of Compare or Gaps as a file. The answer is named by its chat and its time, and its text is read from the chat.' },
+    },
+  )
+  .post(
+    '/review',
     async ({ body, request }) => {
       const topic = body.topic.trim()
       if (!topic) return status(400, { detail: 'Name the topic of the review' })
       const { papers, problem } = await pickPapers(body.library_uid, body.paper_uids, REVIEW_PAPERS)
       if (problem) return status(400, { detail: problem })
+      const library = await findLibrary(body.library_uid)
+      if (!library) return status(404, { detail: 'Project not found' })
+      const included = (await Promise.all([...new Set(body.file_uids)].map(readFile))).filter((f) => f !== null)
+      if (included.length < new Set(body.file_uids).size || included.some((f) => f.libraryUid !== body.library_uid || f.kind === 'review')) {
+        return status(400, { detail: 'Only comparisons and gaps saved in this project can go into a review' })
+      }
       return streamLines(request, async function* (signal) {
         for await (const event of runReview(topic, papers, { signal })) {
-          yield event.type === 'review' ? { type: event.type, review: reviewJson(await saveReview(body.library_uid, topic, event.review)) } : event
+          if (event.type !== 'review') yield event
+          else {
+            const { file, checked } = toReviewFile(topic, event.review, included)
+            const saved = await readFile(await createFile({ ...file, libraryId: library.id }, checked))
+            if (!saved) throw new Error('The review was not saved.')
+            yield { type: 'file', file: fileJson(saved) }
+          }
         }
       }, (error) => describeError(error).detail)
     },
     {
-      body: t.Object({ library_uid: t.String(), topic: t.String({ minLength: 1, maxLength: 300 }), paper_uids: t.Array(t.String(), { maxItems: 100 }) }),
-      detail: { description: 'Writes a literature review of the chosen papers on one topic and saves it. Streams `calls` and `results` for each step, then `review` or `error`.' },
+      body: t.Object({
+        library_uid: t.String(),
+        topic: t.String({ minLength: 1, maxLength: 300 }),
+        paper_uids: t.Array(t.String(), { maxItems: 100 }),
+        file_uids: t.Optional(t.Array(t.String(), { maxItems: 10 })),
+      }),
+      detail: { description: 'Writes a literature review of the chosen papers on one topic and saves it as a file. The comparisons and gaps named in `file_uids` become sections of it, unchanged. Streams `calls` and `results` for each step, then `file` or `error`.' },
     },
   )
-  .get('/:uid', async ({ params }) => {
-    const review = await readReview(params.uid)
-    return review ? reviewJson(review) : status(404, { detail: 'Review not found' })
-  })
+  .get('/:uid', ({ params }) => showFile(params.uid))
+  .put(
+    '/:uid',
+    async ({ params, body: { version, ...body } }) => {
+      const title = body.title?.trim()
+      const content = body.content?.replace(/\r\n/g, '\n').trim()
+      if (title === '' || content === '') return status(400, { detail: 'A file needs a title and a text' })
+      if (!(await readFile(params.uid))) return status(404, { detail: 'File not found' })
+      if (!(await changeFile(params.uid, version, { title, content }))) return status(409, { detail: CHANGED_ELSEWHERE })
+      return showFile(params.uid)
+    },
+    {
+      body: t.Object({ version: t.Integer(), title: t.Optional(t.String({ maxLength: 300 })), content: t.Optional(t.String({ maxLength: 200_000 })) }),
+      detail: { description: 'Changes the title or the text by hand. `version` is the one that was read. If the file has a newer one, nothing is changed and the status is 409.' },
+    },
+  )
+  .post(
+    '/:uid/suggest',
+    async ({ params, body, request }) => {
+      const file = await readFile(params.uid)
+      if (!file) return status(404, { detail: 'File not found' })
+      if (file.version !== body.version) return status(409, { detail: CHANGED_ELSEWHERE })
+      const instruction = body.instruction.trim()
+      if (!instruction || body.from > body.to || body.to >= file.blocks.length) return status(400, { detail: 'Pick a part of the text and say what should change' })
+      return streamLines(request, async function* (signal) {
+        yield* suggestChange(file, { from: body.from, to: body.to, instruction }, signal)
+        const suggested = await readFile(file.uid)
+        if (!suggested) throw new Error('The file is gone.')
+        yield { type: 'file', file: fileJson(suggested) }
+      }, (error) => describeError(error).detail)
+    },
+    {
+      body: t.Object({ version: t.Integer(), from: t.Integer({ minimum: 0 }), to: t.Integer({ minimum: 0 }), instruction: t.String({ minLength: 1, maxLength: 1000 }) }),
+      detail: { description: 'Lets the AI rewrite the blocks `from` to `to`. Every new sentence must name a source, and its numbers must be in it. The text stays as it is until the suggestion is accepted. Streams `calls` and `results`, then `file` with a `suggestion`, or `error`.' },
+    },
+  )
+  .post('/:uid/suggestion/:suggestion/accept', async ({ params }) =>
+    (await acceptSuggestion(params.uid, params.suggestion)) ? showFile(params.uid) : status(409, { detail: SUGGESTION_GONE }))
+  .delete('/:uid/suggestion/:suggestion', async ({ params }) =>
+    (await refuseSuggestion(params.uid, params.suggestion)) ? showFile(params.uid) : status(409, { detail: SUGGESTION_GONE }))
   .delete('/:uid', async ({ params }) => {
-    if (!(await deleteReview(params.uid))) return status(404, { detail: 'Review not found' })
-    return { deleted: true, review_uid: params.uid }
+    if (!(await deleteFile(params.uid))) return status(404, { detail: 'File not found' })
+    return { deleted: true, file_uid: params.uid }
   })
+
+const providerParams = t.Object({ provider: t.Union([t.Literal('general'), t.Literal('chat')]) })
+
+const settingsRoutes = new Elysia({ prefix: '/api/settings', tags: ['Settings'] })
+  .get('', () => describeSettings(), { detail: { description: 'The providers in use. An API key is never returned, only its last four characters.' } })
+  .put(
+    '/:provider',
+    async ({ params, body }) => {
+      const problem = await saveSettings(params.provider, body)
+      return problem ? status(400, { detail: problem }) : describeSettings()
+    },
+    {
+      params: providerParams,
+      body: t.Object({ url: t.String({ maxLength: 500 }), model: t.String({ maxLength: 200 }), key: t.Optional(t.String({ maxLength: 500 })) }),
+      detail: { description: 'Used from the next call on. `key` can be left out while the address stays the same.' },
+    },
+  )
+  .delete('/:provider', async ({ params }) => {
+    await clearSettings(params.provider)
+    return describeSettings()
+  }, { params: providerParams, detail: { description: 'Forgets what was set in the app, so `.env` counts again.' } })
+  .post('/:provider/check', async ({ params }) => {
+    await checkSettings(params.provider)
+    return { works: true }
+  }, { params: providerParams, detail: { description: 'Makes one small call of each kind the provider is used for.' } })
 
 export const app = new Elysia()
   .use(openapi({ documentation: { info: { title: 'AI Researcher API', version: '0.1.0' } } }))
@@ -577,4 +669,5 @@ export const app = new Elysia()
   .use(chatRoutes)
   .use(planRoutes)
   .use(historyRoutes)
-  .use(reviewRoutes)
+  .use(fileRoutes)
+  .use(settingsRoutes)

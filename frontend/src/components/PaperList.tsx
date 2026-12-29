@@ -25,10 +25,12 @@ interface PaperListProps {
   onSelectPaper: (paperUid: string | null) => void
   onUploadSuccess: () => void
   onMarkRead: (paperUid: string, read: boolean) => Promise<void>
+  onOpenPaper: (paper: Paper) => void
   onDeletePaper: (paperUid: string) => Promise<void>
 }
 
 export const PaperList: React.FC<PaperListProps> = ({
+  onOpenPaper,
   libraries,
   activeLibraryUid,
   onSelectLibrary,
@@ -126,7 +128,7 @@ export const PaperList: React.FC<PaperListProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FolderOpen style={{ width: 16, height: 16, color: '#818cf8' }} />
             <h2 style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--text-main)' }}>
-              Library
+              Project
             </h2>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -135,7 +137,7 @@ export const PaperList: React.FC<PaperListProps> = ({
               onClick={() => setShowNewLibForm((v) => !v)}
               className="btn-ghost"
               style={{ padding: '4px 7px', fontSize: '0.72rem' }}
-              title="Create new library"
+              title="Create new project"
             >
               {showNewLibForm ? <X style={{ width: 13, height: 13 }} /> : <FolderPlus style={{ width: 13, height: 13 }} />}
               <span>{showNewLibForm ? 'Cancel' : 'New'}</span>
@@ -146,7 +148,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                 onClick={() => onDeleteLibrary(activeLibraryUid)}
                 className="btn-ghost"
                 style={{ padding: '4px 6px', color: 'var(--text-dim)' }}
-                title={`Delete "${activeLibrary?.name || 'library'}" and all its papers`}
+                title={`Delete "${activeLibrary?.name || 'project'}" with its papers, chats and files`}
               >
                 <Trash2 style={{ width: 13, height: 13 }} />
               </button>
@@ -173,7 +175,7 @@ export const PaperList: React.FC<PaperListProps> = ({
               type="text"
               value={newLibName}
               onChange={(e) => setNewLibName(e.target.value)}
-              placeholder="New library name..."
+              placeholder="New project name..."
               className="input-field"
               style={{ flex: 1, padding: '6px 10px', fontSize: '0.78rem' }}
             />
@@ -232,7 +234,7 @@ export const PaperList: React.FC<PaperListProps> = ({
           <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)' }}>
             {isUploading && uploadCount
               ? `Uploading ${uploadCount.done}/${uploadCount.total}...`
-              : `Add PDF to ${activeLibrary?.name || 'Library'}`}
+              : `Add PDF to ${activeLibrary?.name || 'Project'}`}
           </div>
           <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)' }}>
             Click or drag & drop PDF
@@ -286,7 +288,7 @@ export const PaperList: React.FC<PaperListProps> = ({
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Layers style={{ width: 14, height: 14, color: selectedPaperUid === null ? '#818cf8' : 'var(--text-dim)' }} />
-            All in this Library
+            All in this project
           </span>
           <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>{papers.length}</span>
         </button>
@@ -295,9 +297,9 @@ export const PaperList: React.FC<PaperListProps> = ({
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 12px 12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
         {papers.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '28px 12px', color: 'var(--text-dim)', fontSize: '0.8125rem' }}>
-            <p style={{ color: 'var(--text-muted)', fontWeight: 500 }}>Library is empty</p>
+            <p style={{ color: 'var(--text-muted)', fontWeight: 500 }}>This project has no papers yet</p>
             <p style={{ fontSize: '0.75rem', marginTop: '4px' }}>
-              Upload a PDF above to add it to this library.
+              Upload a PDF above to add it to this project.
             </p>
           </div>
         ) : (
@@ -376,6 +378,11 @@ export const PaperList: React.FC<PaperListProps> = ({
                 </button>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flexShrink: 0 }}>
+                  {(p.status === 'indexed' || p.status === 'failed') && (
+                    <button type="button" onClick={() => onOpenPaper(p)} className="btn-ghost" style={{ padding: '4px 6px' }} aria-label={`Open the PDF of ${p.title}`} title="Open the PDF">
+                      <BookOpen style={{ width: 14, height: 14 }} />
+                    </button>
+                  )}
                   {p.status === 'indexed' && (
                     <button
                       type="button"
@@ -386,7 +393,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                       style={{ padding: '4px 6px', alignSelf: 'flex-start', color: p.read_at ? 'var(--accent-amber)' : 'var(--text-dim)', flexShrink: 0 }}
                       title={p.read_at ? 'You marked this as read. Click to undo' : 'Mark as read'}
                     >
-                      {p.read_at ? <BookCheck style={{ width: 14, height: 14 }} /> : <BookOpen style={{ width: 14, height: 14 }} />}
+                      <BookCheck style={{ width: 14, height: 14 }} />
                     </button>
                   )}
 
@@ -409,7 +416,7 @@ export const PaperList: React.FC<PaperListProps> = ({
                       color: 'var(--text-dim)',
                       flexShrink: 0,
                     }}
-                    title="Remove from Library & Knowledge Graph"
+                    title="Remove from this project and its knowledge graph"
                   >
                     {isDeleting ? (
                       <Loader2 className="spin" style={{ width: 13, height: 13 }} />

@@ -11,10 +11,12 @@ test('has the same tasks and limits as the API', () => {
 })
 
 test('says why a task cannot start', () => {
-  expect(taskProblem('compare', 1)).toBe('Pick at least 2 papers')
-  expect(taskProblem('gaps', 0)).toBe('Pick at least 1 paper')
-  expect(taskProblem('compare', 6)).toBe('Pick at most 5 papers (6 picked)')
-  expect(taskProblem('compare', 5)).toBeNull()
+  expect(taskProblem('compare', 1, 'CRAG and RAG')).toBe('Pick at least 2 papers')
+  expect(taskProblem('gaps', 0, 'agents')).toBe('Pick at least 1 paper')
+  expect(taskProblem('compare', 6, '')).toBe('Pick at most 5 papers (6 picked)')
+  expect(taskProblem('compare', 5, '')).toBeNull()
+  expect(taskProblem('compare', 0, 'CRAG and RAG')).toBeNull()
+  expect(taskProblem('compare', 0, ' ')).toBe('Name what to compare, or pick 2 to 5 papers')
   expect([isTask('gaps'), isTask('agent')]).toEqual([true, false])
 })
 

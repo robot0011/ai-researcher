@@ -1,9 +1,10 @@
 import React from 'react'
 import { Paper } from '../types.ts'
-import { countProblem } from '../tasks.ts'
 
 interface PaperPickerProps {
-  limits: { min: number; max: number }
+  max: number
+  /** What keeps the user from starting, or null. */
+  problem: string | null
   papers: Paper[]
   picked: string[]
   onChange: (uids: string[]) => void
@@ -11,10 +12,9 @@ interface PaperPickerProps {
 }
 
 /** Chooses the papers that a task reads. */
-export const PaperPicker: React.FC<PaperPickerProps> = ({ limits, papers, picked, onChange, disabled }) => {
-  const problem = countProblem(limits, picked.length)
+export const PaperPicker: React.FC<PaperPickerProps> = ({ max, problem, papers, picked, onChange, disabled }) => {
   const toggle = (uid: string) => onChange(picked.includes(uid) ? picked.filter((p) => p !== uid) : [...picked, uid])
-  const canPickAll = picked.length === 0 && papers.length <= limits.max
+  const canPickAll = picked.length === 0 && papers.length <= max
 
   return (
     <div className="picker">

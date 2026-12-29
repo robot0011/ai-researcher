@@ -1,11 +1,9 @@
-import { mkdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { startActiveObservation } from '@langfuse/tracing'
 import { and, eq, inArray, ne } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
-import { env } from './env'
 import { extractKnowledge, retryOnce } from './extract'
+import { saveFile } from './files'
 import { deletePaperGraph, readKnownEntities, readVocabulary, savePaperGraph } from './graph'
 import { generateText } from './llm'
 import { mirrorMemory } from './memory'
@@ -16,12 +14,9 @@ import { deletePaperVectors, findMissing, replacePaperVectors, saveVectors } fro
 
 const RESTORE_BATCH = 500
 
-const filePath = (uid: string) => join(env.uploadDir, `${uid}.pdf`)
-
 export async function savePaper(libraryId: number, fileName: string, pdf: Uint8Array) {
   const uid = `paper_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
-  await mkdir(env.uploadDir, { recursive: true })
-  await Bun.write(filePath(uid), pdf)
+  await saveFile(uid, pdf)
   const [paper] = await db
     .insert(papers)
     .values({ uid, libraryId, title: fileName.replace(/\.pdf$/i, '') })
@@ -156,6 +151,3 @@ export async function failInterruptedPapers() {
     .set({ status: 'failed', errorMessage: 'The server restarted while this paper was being indexed. Upload it again.' })
     .where(eq(papers.status, 'processing'))
 }
-
-export const paperFile = (uid: string) => Bun.file(filePath(uid))
-export const deletePaperFile = (uid: string) => rm(filePath(uid), { force: true })

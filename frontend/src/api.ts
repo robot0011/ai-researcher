@@ -1,4 +1,4 @@
-import { AgentStep, ChatMessage, ChatSummary, Memory, NeedsPapers, NewNote, PaperTask, PlanStep, Review, ReviewSummary, SavedChat, SubgraphData } from './types.ts'
+import { AgentStep, ChatMessage, ChatSummary, FileSummary, Memory, ModelSettings, NeedsPapers, NewNote, PaperTask, PlanStep, ProjectFile, Provider, SavedChat, SubgraphData } from './types.ts'
 
 export interface ChatRequest {
   message: string
@@ -20,9 +20,9 @@ export interface TaskRequest {
 type AgentEvent =
   | { type: 'calls'; calls: { id: string; tool: string; input: string }[] }
   | { type: 'results'; results: { id: string; found: number; added: number; error?: string }[] }
-  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
+  | ({ type: 'answer' } & Pick<ChatMessage, 'content' | 'kind' | 'task' | 'plan' | 'options' | 'missing' | 'chat_uid' | 'citations' | 'subgraph' | 'cost' | 'stopped' | 'remembered_at' | 'created_at'>)
   | NeedsPapers
-  | { type: 'review'; review: Review }
+  | { type: 'file'; file: ProjectFile }
   | { type: 'error'; detail: string }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -36,6 +36,19 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
 
 const post = (path: string, body: object, signal?: AbortSignal) =>
   request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal })
+
+export const readSettings = async (): Promise<ModelSettings> => (await request('/api/settings')).json()
+
+export const saveProvider = async (provider: Provider, change: { url: string; model: string; key?: string }): Promise<ModelSettings> =>
+  (await request(`/api/settings/${provider}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) })).json()
+
+export const clearProvider = async (provider: Provider): Promise<ModelSettings> =>
+  (await request(`/api/settings/${provider}`, { method: 'DELETE' })).json()
+
+/** Fails with the reason if the provider does not answer. */
+export const checkProvider = async (provider: Provider): Promise<void> => {
+  await request(`/api/settings/${provider}/check`, { method: 'POST' })
+}
 
 export const listChats = async (libraryUid: string): Promise<ChatSummary[]> =>
   (await request(`/api/chats?library_uid=${encodeURIComponent(libraryUid)}`)).json()
@@ -99,18 +112,41 @@ export const addFromArxiv = async (arxivId: string, libraryUid: string): Promise
 export const runTask = async (body: TaskRequest, signal: AbortSignal, onSteps: OnSteps) =>
   readEvents(await post('/api/chat/task', body, signal), onSteps)
 
-export const listReviews = async (libraryUid: string): Promise<ReviewSummary[]> =>
-  (await request(`/api/reviews?library_uid=${encodeURIComponent(libraryUid)}`)).json()
+export const listFiles = async (libraryUid: string): Promise<FileSummary[]> =>
+  (await request(`/api/files?library_uid=${encodeURIComponent(libraryUid)}`)).json()
 
-export const readReview = async (reviewUid: string): Promise<Review> =>
-  (await request(`/api/reviews/${encodeURIComponent(reviewUid)}`)).json()
+export const readFile = async (fileUid: string): Promise<ProjectFile> =>
+  (await request(`/api/files/${encodeURIComponent(fileUid)}`)).json()
 
-export const deleteReview = async (reviewUid: string): Promise<void> => {
-  await request(`/api/reviews/${encodeURIComponent(reviewUid)}`, { method: 'DELETE' })
+/** The API reads the answer from the saved chat, so only its place is sent. */
+export const saveAnswer = async (chatUid: string, createdAt: string): Promise<ProjectFile> =>
+  (await post('/api/files', { chat_uid: chatUid, created_at: createdAt })).json()
+
+export const changeFile = async (file: ProjectFile, change: { title: string; content: string }): Promise<ProjectFile> =>
+  (await request(`/api/files/${encodeURIComponent(file.file_uid)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: file.version, ...change }),
+  })).json()
+
+export const deleteFile = async (fileUid: string): Promise<void> => {
+  await request(`/api/files/${encodeURIComponent(fileUid)}`, { method: 'DELETE' })
 }
 
-export const writeReview = async (body: { library_uid: string; topic: string; paper_uids: string[] }, signal: AbortSignal, onSteps: OnSteps) =>
-  readUntil(await post('/api/reviews', body, signal), onSteps, (event) => event.type === 'review' ? event.review : null)
+const readFileEvent = (res: Response, onSteps: OnSteps) => readUntil(res, onSteps, (event) => event.type === 'file' ? event.file : null)
+
+export const writeReview = async (body: { library_uid: string; topic: string; paper_uids: string[]; file_uids: string[] }, signal: AbortSignal, onSteps: OnSteps) =>
+  readFileEvent(await post('/api/files/review', body, signal), onSteps)
+
+/** Asks the AI to change some blocks. The file comes back with a suggestion, and its text is still the same. */
+export const suggestChange = async (file: ProjectFile, change: { from: number; to: number; instruction: string }, signal: AbortSignal, onSteps: OnSteps) =>
+  readFileEvent(await post(`/api/files/${encodeURIComponent(file.file_uid)}/suggest`, { version: file.version, ...change }, signal), onSteps)
+
+const suggestionPath = (file: ProjectFile, suggestionUid: string) => `/api/files/${encodeURIComponent(file.file_uid)}/suggestion/${encodeURIComponent(suggestionUid)}`
+
+export const acceptSuggestion = async (file: ProjectFile, suggestionUid: string): Promise<ProjectFile> =>
+  (await request(`${suggestionPath(file, suggestionUid)}/accept`, { method: 'POST' })).json()
+
+export const refuseSuggestion = async (file: ProjectFile, suggestionUid: string): Promise<ProjectFile> =>
+  (await request(suggestionPath(file, suggestionUid), { method: 'DELETE' })).json()
 
 const readEvents = (res: Response, onSteps: OnSteps) =>
   readUntil<ChatMessage | NeedsPapers>(res, onSteps, (event, steps) => {

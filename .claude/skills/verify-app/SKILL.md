@@ -9,8 +9,8 @@ description: Run the AI Researcher app on throwaway data and confirm a change wo
 2. Start these as separate background commands from the repo root in Git Bash:
 
    ```bash
-   wsl docker compose --profile test up db vectors graph-test
-   API_PORT=8002 API_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/ai_researcher_test API_QDRANT_COLLECTION=passages_test API_NEO4J_URL=bolt://127.0.0.1:7688 API_UPLOAD_DIR="<scratchpad>/uploads" bun api/src/index.ts
+   wsl docker compose --profile test up db vectors graph-test files
+   API_PORT=8002 API_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5433/ai_researcher_test API_QDRANT_COLLECTION=passages_test API_NEO4J_URL=bolt://127.0.0.1:7688 API_S3_BUCKET=papers-test bun api/src/index.ts
    cd frontend && VITE_CACHE_DIR=node_modules/.vite-trial API_TARGET=http://127.0.0.1:8002 bun run dev --port 5174
    ```
 

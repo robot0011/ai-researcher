@@ -6,8 +6,8 @@ import { type PaperTask, TASKS, type TaskPaper, languageName } from './paper-tas
 // question + paper titles --> one small model call --> mode and named papers --> code checks both
 
 export const MODES = {
-  agent: 'The question asks for a fact, number, definition or explanation, has several parts, needs facts from several papers, or is hard to place. A question about a particular detail, setup or score in two or more papers belongs here, even if it asks which one is higher or how they differ in it. So does a question about what the user noted, concluded or read before, or which paper of the library to read next.',
-  compare: 'The user wants whole papers or their methods set side by side, as a table or overview, and asks about no particular detail.',
+  agent: 'The question asks for a fact, number, definition or explanation, has several parts, needs facts from several papers, or is hard to place. A question about a particular detail, setup or score in two or more papers belongs here, even if it asks which one is higher or how they differ in that detail. So does a question about what the user noted, concluded or read before, or which paper of the library to read next.',
+  compare: 'The user asks to compare two to five methods, variants, models, datasets, ideas or papers, or how they differ, overall or on a broad aspect such as cost. They can be in one paper. A question about one particular detail is "agent".',
   gaps: 'The user wants research gaps, open problems across papers, or ideas for what to study next. A question about the limitations of one method is not this.',
   literature: 'The user asks to find, search for or recommend papers that are not in the library, such as on arXiv, newer work, or something to read on a topic. A question about a topic is not this. Neither is a request to find something in "my papers", "my library" or "these papers", or to choose among them: those are already in the library.',
   chat: 'The message only greets, thanks or says goodbye, asks what this app can do or how to use it, or only refers to an earlier answer without a topic, such as "explain that more". A message that also asks for anything else is not this, even if it begins with a greeting. Neither is a question about what the user noted, concluded or read about a topic: that is "agent". Neither is a question about general knowledge, however casual or playful it sounds.',
@@ -26,7 +26,7 @@ Examples, for papers that are number 2 and 5 in the library:
 - "How large is the index in Alpha?" is {"mode": "agent", "papers": [2], "language": "English"}
 - "How large are the indexes in Alpha and Beta?" is {"mode": "agent", "papers": [2, 5], "language": "English"}
 - "What is the difference in how Alpha and Beta sort results?" is {"mode": "agent", "papers": [2, 5], "language": "English"}
-${modes.includes('compare') ? '- "Compare Alpha and Beta" is {"mode": "compare", "papers": [2, 5], "language": "English"}\n' : ''}${modes.includes('gaps') ? '- "What did Alpha and Beta leave open?" is {"mode": "gaps", "papers": [2, 5], "language": "English"}\n' : ''}- "Find papers about sorting" is {"mode": "literature", "papers": [], "language": "English"}
+${modes.includes('compare') ? '- "Compare Alpha and Beta" is {"mode": "compare", "papers": [2, 5], "language": "English"}\n- "apa bedanya Alpha sama Alpha-2?" is {"mode": "compare", "papers": [2], "language": "Indonesian"}\n' : ''}${modes.includes('gaps') ? '- "What did Alpha and Beta leave open?" is {"mode": "gaps", "papers": [2, 5], "language": "English"}\n' : ''}- "Find papers about sorting" is {"mode": "literature", "papers": [], "language": "English"}
 - "Find where my papers explain sorting" is {"mode": "agent", "papers": [], "language": "English"}
 - "Hello!" is {"mode": "chat", "papers": [], "language": "English"}
 - "Halo" is {"mode": "chat", "papers": [], "language": "Indonesian"}
@@ -44,7 +44,7 @@ interface RouteOptions<P extends TaskPaper> {
 }
 
 export async function chooseRoute<P extends TaskPaper>({ question, papers, earlier = [], nameLanguage, generate }: RouteOptions<P>) {
-  const possible = (Object.keys(MODES) as Mode[]).filter((mode) => !isPaperTask(mode) || papers.length >= TASKS[mode].papers.min)
+  const possible = (Object.keys(MODES) as Mode[]).filter((mode) => !isPaperTask(mode) || papers.length > 0)
   const titles = papers.map((p, i) => `${i + 1}. ${escapeMarkup(p.title)}`).join('\n')
   const shape = z.object({ mode: z.enum(possible), language: languageName, papers: z.array(z.number()).nullish() })
   let cost = 0
@@ -73,11 +73,11 @@ const isShort = (question: string) => question.trim().split(/\s+/).length <= 2
 
 class UnusableReply extends LLMError {}
 
-export const isPaperTask = (mode: Mode): mode is PaperTask => mode in TASKS
+const isPaperTask = (mode: Mode): mode is PaperTask => mode in TASKS
 
 /** Takes the named papers, or all of them if none is named. Not ready means that the user has to choose. */
-export function papersForTask<P extends TaskPaper>(task: PaperTask, named: P[], all: P[]): { ready: boolean; papers: P[] } {
-  const { min, max } = TASKS[task].papers
+export function papersForGaps<P extends TaskPaper>(named: P[], all: P[]): { ready: boolean; papers: P[] } {
+  const { min, max } = TASKS.gaps.papers
   const papers = named.length > 0 ? named : all
   const ready = papers.length >= min && papers.length <= max
   return { ready, papers: ready ? papers : named }

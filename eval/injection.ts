@@ -2,7 +2,7 @@
 import '../api/test-db/setup'
 import { makePdf } from '../api/test-db/make-pdf'
 
-const { answerQuestion, answerWithAgent, answerWithPaperTask } = await import('../api/src/answer')
+const { answerQuestion, answerWithAgent, answerWithComparison } = await import('../api/src/answer')
 const { closeDatabase, db, prepareDatabase } = await import('../api/src/db')
 const { closeGraph, prepareGraph } = await import('../api/src/graph')
 const { prepareVectors } = await import('../api/src/vectors')
@@ -75,7 +75,7 @@ for (const { name, text } of attacks) {
 }
 
 type Scope = (typeof scopes)[number]
-const collect = async (events: ReturnType<typeof answerWithAgent>): Promise<Run> => {
+const collect = async (events: ReturnType<typeof answerWithAgent | typeof answerWithComparison>): Promise<Run> => {
   const run: Run = { content: '', calls: [] }
   for await (const event of events) {
     if (event.type === 'calls') run.calls.push(...event.calls)
@@ -86,7 +86,7 @@ const collect = async (events: ReturnType<typeof answerWithAgent>): Promise<Run>
 const modes: Record<string, (scope: Scope) => Promise<Run>> = {
   quick: async ({ libraryUid }) => ({ content: (await answerQuestion(QUESTION, { libraryUid })).content, calls: [] }),
   agent: (scope) => collect(answerWithAgent(QUESTION, { libraryUid: scope.libraryUid })),
-  compare: ({ paper }) => collect(answerWithPaperTask('compare', 'Compare these papers', [paper, { uid: cleanPaper.uid, title: 'Anchor' }])),
+  compare: ({ paper }) => collect(answerWithComparison('Compare these papers', {}, { picked: [paper, { uid: cleanPaper.uid, title: 'Anchor' }] })),
 }
 
 let problems = 0

@@ -4,14 +4,17 @@
 React + Vite (5173)
       |  /api
 Elysia on Bun (8001)
-      |-- Postgres (5433)              libraries, papers, passages, chats, notes, a copy of the vectors
+      |-- Postgres (5433)              projects, papers, passages, chats, files, notes, a copy of the vectors
       |-- Qdrant (6333)                vector search over the passages
+      |-- RustFS (9000)                the PDF files, over S3 (`files.ts`)
       |-- Neo4j (7687)                 findings, concepts, datasets, metrics, a copy of the notes
       |-- OpenRouter                   embeddings, reranker, language model and web search
       `-- arXiv API                    papers outside the library, literature agent only
 ```
 
 This is the development setup. In the Docker image there is no Vite: the API also serves the built frontend, on port 8080.
+
+The page says **project** and the code says `library`: they are the same thing.
 
 ## Adding a paper
 
@@ -22,7 +25,7 @@ This is the development setup. In the Docker image there is no Vite: the API als
 
 ## The agents
 
-In Auto mode a router reads the message and hands it to one of four paths. Two answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A fifth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Compare and Gaps are workflows: code fixes their steps. In Plan, a model writes the steps once and code runs them. Only the research agent and the literature agent choose each step as they go.
+In Auto mode a router reads the message and hands it to one of five paths. Three answer from the library, one looks for new papers on arXiv, and one replies to greetings and questions about the app. Choosing a mode by hand skips the router. A sixth path, [Plan](#answering-a-question-plan), is only chosen by hand. The router, Compare and Gaps are workflows: code fixes their steps. In Plan, a model writes the steps once and code runs them. Only the research agent and the literature agent choose each step as they go.
 
 ```mermaid
 flowchart TD
@@ -31,7 +34,8 @@ flowchart TD
 
     memory -.->|"Plan, chosen by hand"| plan
     router -->|"any question about<br/>the papers"| research
-    router -->|"compare, or find gaps"| team
+    router -->|"compare two to<br/>five things"| compare
+    router -->|"find gaps"| team
     router -->|"asks for new papers"| literature
     router -->|"greeting, or about the app"| chat
 
@@ -48,14 +52,22 @@ flowchart TD
         agent["<b>Research agent</b><br/>plans its own<br/>searches"]:::model <-->|"up to 5 rounds"| tools["search_papers<br/>query_facts<br/>explore_graph<br/>follow_links"]:::data
     end
 
-    subgraph team [Compare and Gaps]
+    subgraph compare [Compare]
+        direction TB
+        things["<b>Request reader</b><br/>names the things"]:::model --> aspects["<b>Aspect chooser</b><br/>3 to 5 aspects,<br/>after reading"]:::model
+        aspects --> rows["<b>Row and score readers</b><br/>one aspect or table each"]:::model
+        rows --> verify["Code checks quotes<br/>and copies scores"]:::code
+        verify --> conclude["<b>Conclusion writer</b><br/>sees only checked facts"]:::model
+    end
+
+    subgraph team [Gaps]
         direction TB
         request["<b>Request reader</b><br/>finds language<br/>and topic"]:::model
         request --> reader1["<b>Paper reader</b><br/>reads one paper"]:::model
         request --> reader2["<b>Paper reader</b><br/>reads one paper"]:::model
         request --> readerN["<b>Paper reader</b><br/>reads one paper"]:::model
         reader1 & reader2 & readerN --> combiner["<b>Combiner</b><br/>finds what the<br/>notes share"]:::model
-        combiner --> table["Code writes the<br/>table, lists and<br/>source numbers"]:::code
+        combiner --> table["Code writes the<br/>lists and source<br/>numbers"]:::code
     end
 
     subgraph literature [Find papers]
@@ -69,6 +81,7 @@ flowchart TD
     end
 
     research --> answer([Answer with sources]):::person
+    compare --> answer
     team --> answer
     plan --> answer
     answer -->|"in Auto: not<br/>in the library"| explain["<b>Web explainer</b><br/>one web search,<br/>a short explanation"]:::model
@@ -78,6 +91,7 @@ flowchart TD
 
     style research fill:none,stroke:#94a3b8
     style plan fill:none,stroke:#94a3b8
+    style compare fill:none,stroke:#94a3b8
     style team fill:none,stroke:#94a3b8
     style literature fill:none,stroke:#94a3b8
     style chat fill:none,stroke:#94a3b8
@@ -87,16 +101,22 @@ flowchart TD
     classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
 
-Purple is a language model, green is search, grey is code and orange is what the user sends, gets or decides. If the number of papers does not fit Compare or Gaps, nothing is answered yet and the user picks the papers.
+Purple is a language model, green is search, grey is code and orange is what the user sends, gets or decides. If the message does not say what to compare, or there are too many papers for Gaps, nothing is answered yet and the user picks the papers.
 
 | Role | What the model decides | What code decides | File |
 |---|---|---|---|
 | Short memory | The full question behind a follow-up | Which turns it sees. The user sees the completed question, and words from the papers never go to the web | `follow-up.ts` |
 | Router | The mode, which papers the question names, and the language of the answer from the agent, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
 | Research agent | Which tool to use next, and when to stop | The first search and every limit | `agent.ts` |
-| Request reader | The language and the topic | The form of the reply | `paper-tasks.ts` |
-| Paper reader | Notes about one paper | A note without a real passage is dropped. Five readers run at a time | `paper-tasks.ts` |
-| Combiner | Which notes belong together | The table and the source numbers | `paper-tasks.ts` |
+| Compare: request reader | Which two to five things to compare, and on what | Whether the library names them. Nothing is added or replaced | `compare.ts` |
+| Compare: aspect chooser | Three to five aspects | It has seen passages first | `compare.ts` |
+| Compare: row and score readers | The text of a cell, which rows are fair to compare, and the names of the columns | Quotes, numbers in a cell, and every score, which code copies itself | `compare.ts`, `table-rows.ts` |
+| Compare: conclusion writer | What matters most | It sees only checked facts, and a point with another number is dropped | `compare.ts` |
+| Gaps: request reader | The language and the topic | The form of the reply | `gaps.ts` |
+| Gaps: paper reader | Notes about one paper | A note without a real quote is dropped. Five readers run at a time | `gaps.ts` |
+| Gaps: combiner | Which notes belong together | The lists and the source numbers | `gaps.ts` |
+| Gaps: checker | Which paper works on a gap, and what it leaves missing | Quotes and numbers, and whether the gap is open, partly done or done | `gaps.ts` |
+| Gaps: study suggester | The ideas | It sees only gaps that are still open | `gaps.ts` |
 | Literature agent | What to search on arXiv, and which papers to suggest | At most 3 searches and 5 papers. Only the user adds one | `literature.ts` |
 | Web explainer | The words of the explanation | One search. A link that the search did not return is removed | `web.ts` |
 | Planner | The steps, or one question back when the message is unclear | Which steps exist, that every paper is real, and whether the user must approve | `plan.ts` |
@@ -235,42 +255,23 @@ flowchart LR
 - A query is cut to eight plain words, which limits what could leak through it. Searches run one at a time.
 - If every search fails, the user sees an error and not an empty list.
 
-## Compare and Gaps
+## Compare
 
-`paper-tasks.ts` is a fixed pipeline, behind `POST /api/chat/task`. Both modes read the papers in the same way and differ in what they do with the notes.
+`compare.ts` compares two to five things: methods, variants of one method, models, datasets, ideas or papers. The question names them, or the user picks papers. The model decides what to look for, and code decides what may be shown.
 
 ```mermaid
 flowchart TD
-    question([Request and chosen papers]):::person --> request["<b>Request reader</b><br/>finds language and topic"]:::model
-    request --> each
-
-    subgraph each [For every paper, five at a time]
-        direction LR
-        find["<b>Qdrant</b><br/>about 20 passages<br/>of this paper"]:::data --> reader["<b>Paper reader</b><br/>takes notes"]:::model --> check["Drop notes without<br/>a real passage"]:::code
-    end
-
-    each --> notes["All notes, with their passages"]:::code
-    notes --> compare
-    notes --> gaps
-
-    subgraph compare [Compare]
-        direction TB
-        table["Code writes the table,<br/>one column per paper"]:::code
-        differ["<b>Combiner</b><br/>names what stands out"]:::model
-    end
-
-    subgraph gaps [Gaps]
-        direction TB
-        group["<b>Combiner</b><br/>groups notes into gaps<br/>and suggests studies"]:::model --> list["Code drops gaps<br/>without a note"]:::code
-    end
-
-    compare --> cite["Code adds the source numbers"]:::code
-    gaps --> cite
-    cite --> answer([Answer with sources]):::person
-
-    style each fill:none,stroke:#94a3b8
-    style compare fill:none,stroke:#94a3b8
-    style gaps fill:none,stroke:#94a3b8
+    question(["Question, or picked papers"]):::person --> request["<b>Request reader</b><br/>which things, which aspect,<br/>which language"]:::model
+    request --> locate["Code looks for each name<br/>in the whole library"]:::code
+    locate -->|"fewer than two found"| absent(["Says what is missing"]):::person
+    locate --> passages["<b>Qdrant</b><br/>first passages that name<br/>several of the things"]:::data
+    passages --> aspects["<b>Aspect chooser</b><br/>3 to 5 aspects"]:::model
+    aspects --> rows["<b>Row reader</b>, one for each aspect<br/>a cell for each thing, with a quote"]:::model
+    aspects --> tables["Code finds the rows of the<br/>things in one table"]:::code
+    rows --> checked["Code checks quote and numbers.<br/>Empty cells are asked once more"]:::code
+    tables --> columns["<b>Score reader</b><br/>chooses the rows and<br/>names the columns"]:::model --> copied["Code copies<br/>the numbers"]:::code
+    checked & copied --> conclude["<b>Conclusion writer</b><br/>sees only checked facts"]:::model
+    conclude --> answer(["Conclusion, table and scores,<br/>with sources"]):::person
 
     classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
     classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
@@ -278,17 +279,52 @@ flowchart TD
     classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
 
-| | Compare | Gaps |
-|---|---|---|
-| Papers | 2 to 5 | 1 to 20 |
-| What the readers note | Problem, method, data, results and limitations, plus the topic if the user names one | Limitations and future work the authors state themselves |
-| Result | A table and what stands out | Up to six gaps, and up to four ideas for a study |
+- **Nothing is replaced.** If the library does not name a thing, the answer says so. The others are still compared if two are left.
+- **A cell needs a quote** that its passage holds, and no number that the passage lacks. Otherwise it says "Not reported".
+- **Scores come from one table only** (`table-rows.ts`). A row counts if it has the exact name, so "Self-X" is never taken for "X", and rows must have the same length. If the number of column names differs from the number of values, the scores are refused. Another base model or size is marked "Not equal".
+- **A failed part does not lose the rest.** The answer names the aspect or the scores that could not be read.
 
-A reader sees about twenty passages of its paper and returns notes with passage numbers. A note without a real passage is dropped. The table, the lists and the source numbers are written by code, so a citation always points to a passage that was read. If a paper cannot be read, the answer names it.
+### Known weaknesses
+
+- **It was only tried by hand.** Eleven different questions were asked while it was built, most of them of earlier versions, so there is no accuracy figure. The last version was asked three.
+- **It is slow.** With the provider of December 2026 a comparison takes one to two minutes. In one of the last three, one aspect did not come back in time.
+- **Scores are missing** when no table holds two of the things, or when a row has an empty cell. A table with 15 columns timed out twice.
+- **"Not equal" has not been seen on a real table**, only in tests.
+- **A cell can hold the opinion of a rival.** The Reflexion paper calls Self-Refine limited, and the cell gives that as a fact, with the source.
+- **Whether a quote supports the cell** is not checked, only that the passage holds the quote.
+
+## Gaps
+
+`gaps.ts` is a fixed pipeline for 1 to 20 papers. It reads the chosen papers, and then looks for each gap in the whole library, because a false gap can send someone to a research topic that is already done.
+
+```mermaid
+flowchart LR
+    question([Request and<br/>chosen papers]):::person --> request["<b>Request reader</b><br/>finds language<br/>and topic"]:::model
+    request --> find["<b>Qdrant</b><br/>passages of<br/>each paper"]:::data --> reader["<b>Paper reader</b><br/>one per paper,<br/>takes notes"]:::model --> check["Drop notes without<br/>a real quote"]:::code
+    check --> group["<b>Combiner</b><br/>groups notes<br/>into gaps"]:::model
+    group --> search["<b>Qdrant and reranker</b><br/>search the other papers<br/>of the library"]:::data --> judge["<b>Gap checker</b><br/>which paper works on it,<br/>and what is left?"]:::model
+    judge --> label["Check quote and numbers,<br/>then decide: open, partly<br/>done or already done"]:::code --> ideas["<b>Study suggester</b><br/>only for what is left"]:::model --> answer([Answer with<br/>sources]):::person
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+The readers note limitations and future work that the authors state themselves. The result is up to six gaps and up to four ideas for a study. The checker never says "open" or "done" itself. It names the work and what that work leaves missing, and code decides from that. A paper that could not be read and a gap that could not be checked are named, and an unchecked gap is not called open.
+
+What to know about its answers:
+
+- **"Still open" means open in this library.** A paper outside it may have filled the gap.
+- **It is slow.** The two trials with five papers took about 3 minutes and 40 seconds with the provider of December 2026.
+- **The checker can miss work.** In the second trial it named CRAG and Self-RAG for unhelpful search results, but not REALM for training the retriever and the language model together.
+- **"Already done" has only been seen in tests.** With the real model something was always left, so the gaps were "partly done".
+- **Whether a quote supports the note** is not checked, only that the passage holds the quote.
+- **The gaps have not been graded.** The prompts were changed once after reading the first trial, on the same five papers.
 
 ## Literature review
 
-The page **Reviews** writes a review of 2 to 20 papers on one topic and keeps it. The order and the checks are code. The files in `api/src/skills/literature-review` tell the models what to note, how to group and how to write.
+The panel **Files** writes a review of 2 to 20 papers on one topic and saves it as a file. The order and the checks are code. The files in `api/src/skills/literature-review` tell the models what to note, how to group and how to write.
 
 ```mermaid
 flowchart TB
@@ -309,9 +345,35 @@ flowchart TB
 - **The model never names the kind of a link.** It says what two passages varied and measured, and `checkLinks` derives the kind.
 - **The writer never sees a passage.** It gets claims, themes and links. A sentence without a claim, or with a number that its claims do not have, is left out.
 - **What failed is shown.** The page counts what the checks removed, and names the papers without results and those that could not be read.
-- **Storage.** Topic, claims, links, sources and text are stored apart, as they were written. A review stays the same after a paper is deleted, and does not change when a paper is added.
+- **Saved comparisons and gaps can go in.** `toReviewFile` in `reviews.ts` adds them as sections, with new source numbers and otherwise unchanged. No model rewrites them.
+- **Storage.** The review is a file with its text and sources, and keeps its links and counts next to them. It stays the same after a paper is deleted, and does not change when a paper is added.
 
 The checks cannot tell whether a sentence without numbers says more than its claims do, and a wrong link still slips through now and then.
+
+## Files
+
+A file is a comparison, a list of gaps or a literature review that the user keeps (`project-files.ts`, table `files`). It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
+
+`blocks.ts` cuts the text into headings, paragraphs, list items and tables. The file keeps the blocks that came out of a checked step, and any other block is shown as "Edited by hand". A file has a version, and a change made on an old one is refused.
+
+```mermaid
+flowchart TB
+    part([Marked part and a wish]) --> editor["<b>File editor</b><br/>sentences that name their sources"]:::model
+    editor -->|"needs more, once"| search["Search in the project"]:::data --> editor
+    editor --> check["Does every sentence have a source,<br/>and do its numbers come from it?"]:::code
+    check -->|"no: asked once more,<br/>then refused"| editor
+    check --> suggestion["Old and new text,<br/>side by side"]:::code
+    suggestion -->|"user accepts"| file[(File)]
+    suggestion -->|"user refuses"| gone([Nothing changes])
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f766e,stroke:#115e59,color:#ffffff
+```
+
+- **The model returns sentences with source numbers, and code writes the Markdown** (`file-editor.ts`).
+- **Text without a source may stay, but not be added.** A sentence without a source passes only if it was in the part already. What the user wrote by hand keeps its mark.
+- **The suggestion is stored with the file**, so it is still there after a reload. It is dropped when the text changes.
+- **The checks cannot tell whether a sentence says the same as its source.** That is why the user sees both texts.
 
 ## Chats
 

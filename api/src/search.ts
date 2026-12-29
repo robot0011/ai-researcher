@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
 import { mentions } from './ontology'
@@ -61,6 +61,13 @@ export async function findNaming(paperUid: string, first: string[], second: stri
   const named = naming(second, rows)
   const both = naming(first, named)
   return (both.length > 0 ? both : named).map(({ position }) => chunkUid(paperUid, position))
+}
+
+/** The passages of all indexed papers but the named ones. */
+export async function listChunkUids({ libraryUid }: SearchScope, exceptPaperUids: string[]): Promise<string[]> {
+  const rows = await db.select({ paperUid: papers.uid, position: chunks.position }).from(chunks).innerJoin(papers, eq(chunks.paperId, papers.id)).innerJoin(libraries, eq(papers.libraryId, libraries.id))
+    .where(and(eq(papers.status, 'indexed'), libraryUid ? eq(libraries.uid, libraryUid) : undefined, notInArray(papers.uid, exceptPaperUids)))
+  return rows.map((r) => chunkUid(r.paperUid, r.position))
 }
 
 /** The passages of one part of a paper, in reading order. */

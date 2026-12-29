@@ -51,11 +51,11 @@ export const PaperSuggestions: React.FC<PaperSuggestionsProps> = ({ suggestions,
                 {error && <p role="alert" style={{ color: '#fda4af' }}>{error}</p>}
               </div>
               {copy?.status === 'indexed' ? (
-                <span className="pill pill-emerald"><Check style={{ width: 11, height: 11 }} /> In library</span>
+                <span className="pill pill-emerald"><Check style={{ width: 11, height: 11 }} /> In project</span>
               ) : (
                 <button type="button" className="btn-secondary" disabled={busy} onClick={() => add(s)} title={`Download from arXiv into ${libraryName}`}>
                   {busy ? <Loader2 className="spin" style={{ width: 13, height: 13 }} /> : <Plus style={{ width: 13, height: 13 }} />}
-                  {downloading.includes(s.chunk_uid) ? 'Downloading' : busy ? 'Reading' : error ? 'Try again' : 'Add to library'}
+                  {downloading.includes(s.chunk_uid) ? 'Downloading' : busy ? 'Reading' : error ? 'Try again' : 'Add to project'}
                 </button>
               )}
             </li>

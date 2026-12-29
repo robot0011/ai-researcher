@@ -1,17 +1,22 @@
-import React, { useRef, useEffect } from 'react'
+import React, { Suspense, lazy, useRef, useEffect } from 'react'
 import { AgentStep, ChatMessage, ChatMode, Citation, NewNote, Paper, Plan, PlanStep } from '../types.ts'
 import { AgentSteps } from './AgentSteps.tsx'
 import { CitationContext } from './CitationMark.tsx'
 import { MarkdownText } from './MarkdownText.tsx'
 import { NoteForm } from './NoteForm.tsx'
+import { PanelErrorBoundary } from './PanelErrorBoundary.tsx'
 import { PaperPicker } from './PaperPicker.tsx'
 import { PaperSuggestions } from './PaperSuggestions.tsx'
 import { PlanCard } from './PlanCard.tsx'
+import { SaveFile } from './SaveFile.tsx'
 import { SourceList } from './SourceList.tsx'
 import { splitByUse } from '../citations.ts'
+import { figuresOf } from '../figures.ts'
 import { askedBefore, literatureOffer } from '../literature.ts'
 import { MODES, TASKS, autoChoice, isTask, taskProblem } from '../tasks.ts'
 import { Send, Bot, User, Sparkles, Network, X, Loader2, Search, Square } from 'lucide-react'
+
+const Figures = lazy(() => import('./Figures.tsx'))
 
 interface ResearchChatProps {
   messages: ChatMessage[]
@@ -41,6 +46,9 @@ interface ResearchChatProps {
   /** Asks again without using the remembered answer. */
   onSearchAgain: (question: string) => void
   onSaveNote: (note: NewNote) => Promise<void>
+  /** Keeps a comparison or a list of gaps as a file, and returns its id. */
+  onSaveFile: (answer: ChatMessage) => Promise<string>
+  onOpenFile: (fileUid: string) => void
   onRunPlan: (plan: Plan, steps: PlanStep[]) => void
   onCancelPlan: (plan: Plan) => void
   /** The user says what an unclear question means. */
@@ -63,6 +71,24 @@ const WAITING: Record<ChatMode, string> = {
 
 // Errors and "Stopped." have no kind and no sources, so only an answer with sources or from the web gets a note.
 const canNote = (m: ChatMessage) => m.kind !== 'literature' && Boolean(m.citations?.length)
+
+const AnswerFigures: React.FC<Pick<ResearchChatProps, 'paperTitle' | 'onOpenSource'> & { message: ChatMessage }> = ({ message, ...shared }) => {
+  const { named, others } = figuresOf(message.content, message.citations ?? [])
+  if (named.length + others.length === 0) return null
+  return (
+    <PanelErrorBoundary>
+      <Suspense fallback={null}>
+        {named.length > 0 && <Figures figures={named} {...shared} />}
+        {others.length > 0 && (
+          <details className="other-figures">
+            <summary>{named.length > 0 ? 'Other figures' : 'Figures'} in the cited passages ({others.length})</summary>
+            <Figures figures={others} {...shared} />
+          </details>
+        )}
+      </Suspense>
+    </PanelErrorBoundary>
+  )
+}
 
 const citedPapers = (m: ChatMessage, papers: Paper[]) => {
   const cited = new Set(splitByUse(m.content, m.citations ?? []).cited.map((c) => c.paper_uid))
@@ -93,6 +119,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   onAskAgain,
   onSearchAgain,
   onSaveNote,
+  onSaveFile,
+  onOpenFile,
   onRunPlan,
   onCancelPlan,
   onClarify,
@@ -106,7 +134,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
   const indexedCount = indexedPapers.length
   const task = isTask(mode) ? mode : null
   const findsPapers = mode === 'literature'
-  const canSend = task ? taskProblem(task, pickedPapers.length) === null : input.trim() !== ''
+  const problem = task && taskProblem(task, pickedPapers.length, input)
+  const canSend = task ? problem === null : input.trim() !== ''
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
   const scrollKey = `${messages.length}-${isLoading}-${liveSteps.length}`
@@ -318,7 +347,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                       <button type="button" className="btn-ghost" disabled={isLoading} onClick={() => onSearchAgain(question)}>Search again</button>
                     </p>
                   )}
-                  {m.kind === 'web' && <p className="web-note">Your library does not cover this. The explanation below is from the web, not from your papers.</p>}
+                  {m.kind === 'web' && <p className="web-note">Your project does not cover this. The explanation below is from the web, not from your papers.</p>}
                   {isUser ? (
                     <div style={{ fontSize: '1rem', color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
                       {m.content}
@@ -363,6 +392,10 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                   )}
 
                   {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (
+                    <AnswerFigures message={m} paperTitle={paperTitle} onOpenSource={onOpenSource} />
+                  )}
+
+                  {!isUser && m.kind !== 'literature' && m.citations && m.citations.length > 0 && (
                     <div className="sources">
                       <span style={{ fontSize: '0.8125rem', color: 'var(--text-dim)' }}>Sources</span>
                       {m.subgraph && m.subgraph.nodes.length > 0 && (
@@ -380,6 +413,8 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     </div>
                   )}
 
+                  {m.task && canNote(m) && <SaveFile onSave={() => onSaveFile(m)} onOpen={onOpenFile} />}
+
                   {!isUser && question && canNote(m) && (
                     <NoteForm
                       papers={citedPapers(m, papers)}
@@ -389,7 +424,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
 
                   {offer && (
                     <div className="arxiv-offer">
-                      {offer === 'suggested' && <span>{m.kind === 'web' ? 'Want to go deeper?' : 'Your library does not seem to cover this.'}</span>}
+                      {offer === 'suggested' && <span>{m.kind === 'web' ? 'Want to go deeper?' : 'Your project does not seem to cover this.'}</span>}
                       <button type="button" className={offer === 'suggested' ? 'btn-primary' : 'btn-ghost'} disabled={isLoading} onClick={() => onFindPapers(question)}>
                         <Search style={{ width: 13, height: 13 }} /> Find papers on arXiv
                       </button>
@@ -455,7 +490,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
       )}
 
       {task && indexedCount > 0 && (
-        <PaperPicker limits={TASKS[task]} papers={indexedPapers} picked={pickedPapers} onChange={onPickPapers} disabled={isLoading} />
+        <PaperPicker max={TASKS[task].max} problem={problem} papers={indexedPapers} picked={pickedPapers} onChange={onPickPapers} disabled={isLoading} />
       )}
 
       <form

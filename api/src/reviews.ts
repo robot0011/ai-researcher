@@ -1,12 +1,15 @@
-import { desc, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { NumberedSource } from './agent'
+import { isByHand, joinSources } from './blocks'
+import { type Citation, citationJson } from './citations'
 import { db } from './db'
 import { nameLanguage } from './literature'
 import { generate } from './llm'
-import type { TaskPaper } from './paper-tasks'
+import type { PaperTask, TaskPaper } from './paper-tasks'
+import { type FileKind, blockTexts, createFile } from './project-files'
 import { type ClaimLink, type ReviewOptions, type ReviewStep, planQuestions, reviewPapers } from './review'
 import { writeReview } from './review-writer'
-import { libraries, reviews } from './schema'
+import { reviews } from './schema'
 import { openForReview } from './search'
 import { observeAgent } from './tracing'
 
@@ -25,6 +28,20 @@ export interface StoredReview {
   /** Claims, links and sentences that did not pass a check. */
   dropped: { claims: number; links: number; sentences: number }
   cost: number
+}
+
+/** What a file keeps of a review apart from its text. */
+export interface ReviewEvidence extends Pick<StoredReview, 'questions' | 'links' | 'dropped' | 'cost'> {
+  themes: { title: string; claims: number[] }[]
+  claims: (Omit<StoredReview['claims'][number], 'paper'> & { paper_uid: string })[]
+  papers: ReviewedPaper[]
+  silent: ReviewedPaper[]
+  failed: ReviewedPaper[]
+}
+
+interface ReviewedPaper {
+  paper_uid: string
+  title: string
 }
 
 export type ReviewEvent = ReviewStep | { type: 'review'; review: StoredReview }
@@ -71,29 +88,55 @@ export const runReview = (topic: string, papers: TaskPaper[], { signal }: { sign
     }
   })
 
-export async function saveReview(libraryUid: string, topic: string, content: StoredReview) {
-  const [library] = await db.select({ id: libraries.id }).from(libraries).where(eq(libraries.uid, libraryUid))
-  if (!library) throw new Error('The library of this review is gone.')
-  const [saved] = await db.insert(reviews).values({ uid: `review_${crypto.randomUUID().replaceAll('-', '')}`, libraryId: library.id, topic, content }).returning()
-  if (!saved) throw new Error('The review was not saved.')
-  return { ...saved, libraryUid }
+interface WithFile {
+  kind: FileKind
+  title: string
+  content: string
+  sources: Citation[]
+  checked: string[]
 }
 
-export const listReviews = (libraryUid: string) =>
-  db
-    .select({ uid: reviews.uid, topic: reviews.topic, createdAt: reviews.createdAt })
-    .from(reviews)
-    .innerJoin(libraries, eq(reviews.libraryId, libraries.id))
-    .where(eq(libraries.uid, libraryUid))
-    .orderBy(desc(reviews.id))
-
-export async function readReview(uid: string) {
-  const [found] = await db
-    .select({ uid: reviews.uid, topic: reviews.topic, content: reviews.content, createdAt: reviews.createdAt, libraryUid: libraries.uid })
-    .from(reviews)
-    .innerJoin(libraries, eq(reviews.libraryId, libraries.id))
-    .where(eq(reviews.uid, uid))
-  return found ?? null
+const toEvidence = ({ questions, links, dropped, cost, themes, claims, papers, silent, failed }: StoredReview): ReviewEvidence => {
+  const named = ({ uid, title }: TaskPaper) => ({ paper_uid: uid, title })
+  return {
+    questions, links, dropped, cost,
+    themes: themes.map(({ title, claims }) => ({ title, claims })),
+    claims: claims.map(({ paper, ...c }) => ({ ...c, paper_uid: paper })),
+    papers: papers.map(named), silent: silent.map(named), failed: failed.map(named),
+  }
 }
 
-export const deleteReview = async (uid: string) => (await db.delete(reviews).where(eq(reviews.uid, uid)).returning({ id: reviews.id })).length > 0
+const SECTION: Record<PaperTask, string> = { compare: 'Comparison', gaps: 'Research gaps' }
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+/** The review as one text. Saved comparisons and gaps follow the themes as they are, so no model can change what was checked in them. */
+export function toReviewFile(topic: string, review: StoredReview, files: WithFile[] = []) {
+  const parts = review.claims.length === 0
+    ? ['These papers report no results on this topic, so there is nothing to review.']
+    : [`## In short\n\n${review.summary}`, ...review.themes.filter((t) => t.text).map((t) => `## ${oneLine(t.title)}\n\n${t.text}`)]
+  const checked = parts.flatMap(blockTexts)
+  let sources = review.sources.map(citationJson)
+  for (const file of files) {
+    const joined = joinSources(sources, file.sources)
+    sources = joined.sources
+    // The headings of the file belong below its own heading here.
+    const adapt = (text: string) => joined.renumber(text).replace(/^#{1,2}(?=\s)/gm, '###')
+    const heading = `## ${SECTION[file.kind as PaperTask]}: ${oneLine(file.title)}`
+    parts.push(`${heading}\n\n${adapt(file.content)}`)
+    checked.push(heading, ...blockTexts(file.content).filter((text) => !isByHand(text, file.checked)).map(adapt))
+  }
+  return { file: { kind: 'review' as const, title: topic, content: parts.join('\n\n'), sources, review: toEvidence(review) }, checked }
+}
+
+/** Reviews had a table of their own before there were files. Returns how many were moved. */
+export async function moveOldReviews(): Promise<number> {
+  const old = await db.select().from(reviews)
+  for (const { id, libraryId, topic, content, createdAt } of old) {
+    const { file, checked } = toReviewFile(topic, content)
+    await db.transaction(async (tx) => {
+      await createFile({ ...file, libraryId, createdAt, updatedAt: createdAt }, checked, tx)
+      await tx.delete(reviews).where(eq(reviews.id, id))
+    })
+  }
+  return old.length
+}

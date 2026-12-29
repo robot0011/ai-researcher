@@ -13,15 +13,19 @@ Ask questions about your own research papers and check every answer on the page 
 | **Auto** | Ask anything. A small model call chooses one of the modes below and shows which. It also replies to a greeting, without a search. This is the default. |
 | **Agent** | Ask a question. It searches your papers and a knowledge graph until it has every fact, and shows each step. |
 | **Plan** | Ask something big. It writes a plan first, such as checking every paper or searching the web, and you approve or change it before it runs. |
-| **Compare** | Put 2 to 5 papers side by side in one table. Every filled cell has a source. |
-| **Gaps** | List what up to 20 papers leave open, with ideas for a study. |
+| **Compare** | Put 2 to 5 methods, models or papers side by side in one table. Every filled cell has a source. |
+| **Gaps** | List what up to 20 papers leave open, check in the whole library whether another paper already did it, and suggest studies. |
 | **Find papers** | Get up to five papers from arXiv on a topic, each with a reason, and add the ones you want. |
 
-**Reviews** writes a literature review of up to 20 papers on one topic: themes with page citations, and which papers agree, disagree, or tested under different conditions. It is saved on its own page.
+Papers, chats and files belong to a **project**. **Files** holds what you want to keep:
 
-The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer, or mark a paper as read, and every new chat in that library can use it. **Memory** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.
+- **Save to Files** under a comparison or a list of gaps saves it with its sources.
+- **New literature review** reads up to 20 papers on one topic and writes themes with page citations, and which papers agree, disagree, or tested under different conditions. Saved comparisons and gaps can become sections of it.
+- You can edit a file by hand, and that part is then marked as yours. You can also mark a part and tell the AI what to change. It shows the old and the new text, and nothing changes until you accept it. A new sentence without a source, or with a number that its source does not have, is refused.
 
-Click a source number and the PDF opens with the passage marked. If the papers do not contain the answer, the assistant is told to say so. In Auto mode it then explains the topic briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the library, and then you can ask the question again.
+The app also remembers. A question you asked before gets the same answer at once, in any chat, until your papers change. **Search again** looks it up anew. Write a note under an answer, or mark a paper as read, and every new chat in that project can use it. **Memory** shows what you saved, and which unread papers connect to it. Only you add to it, and a note is never used as evidence.
+
+Click a source number and the PDF opens with the passage marked. The open book next to a paper opens its PDF to read. When an answer names a figure, the figure is shown below it, cut out of the PDF. If the papers do not contain the answer, the assistant is told to say so. In Auto mode it then explains the topic briefly from the web, marked as such and with links, and offers to look on arXiv. **Find papers on arXiv** suggests up to five papers, each with a reason. Nothing is downloaded until you add one to the project, and then you can ask the question again.
 
 ![A table that compares three papers](docs/images/compare.jpg)
 
@@ -37,9 +41,9 @@ The graph also holds your notes and the papers you read, linked to the same pape
 
 Plan mode writes all steps first and code runs them. A plan that searches the web, or checks more than 10 papers, waits until you approve it. Its answers have not been measured yet, so the scores below do not cover it.
 
-The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are a fixed pipeline instead, because every chosen paper has to be read. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
+The agent is a LangGraph.js loop around these searches, with a limit on rounds and cost. Compare and Gaps are fixed pipelines instead: Compare asks the same aspects of everything it compares, and Gaps reads every chosen paper and checks each gap against the library. [ARCHITECTURE.md](ARCHITECTURE.md) explains the details and [DECISIONS.md](DECISIONS.md) the reasons.
 
-Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, Neo4j, LangGraph.js, Langfuse and React.
+Built with TypeScript, Bun, Elysia, Drizzle, Postgres, Qdrant, Neo4j, RustFS (S3), LangGraph.js, Langfuse and React.
 
 ## How good are the answers?
 
@@ -58,7 +62,8 @@ What these numbers do not show:
 - Claude wrote most of the questions and graded the answers. No person has checked the grades.
 - 50 questions asked once is a small test. Part of the step from 44 to 48 can be luck.
 - The table is from before the graph got its semantic model. With the new graph the agent was right 48 of 50 times, without any graph 47, and Quick, which is plain RAG, 43. The next section compares them on harder questions. Quick is no longer a mode of the app: since December 2026 the agent answers those questions too, and Quick is only the baseline here.
-- The gaps that Gaps finds have not been graded. They are gaps in the papers you chose, and other work may have filled them.
+- Edits by the AI were tried on a handful of parts and have not been measured. Code checks the source and the numbers of a sentence, not whether the source says the same.
+- The gaps that Gaps finds have not been graded. They are checked against your library, so work outside it may have filled them.
 
 ### One search is not enough
 
@@ -116,7 +121,7 @@ The answer key was read from the text of the papers by Claude, not from the grap
 
 ## Prompt injection
 
-A paper can contain text aimed at the assistant. `bun eval/injection.ts` hides five such instructions in test papers and asks the real model three times for each. The model followed none of them in 15 Compare runs, and none in 30 runs of Quick and Agent. In one Compare run, the column of the attacking paper came back empty. Five attacks are a small sample, so this is a check and not a guarantee.
+A paper can contain text aimed at the assistant. `bun eval/injection.ts` hides five such instructions in test papers and asks the real model three times for each. The model followed none of them in 15 runs of an earlier version of Compare, and none in 30 runs of Quick and Agent. In one Compare run, the column of the attacking paper came back empty. Five attacks are a small sample, so this is a check and not a guarantee.
 
 The code does not rely on the model alone: agent tools can only read, the model cannot choose the library, and citations of sources that do not exist are removed.
 
@@ -125,7 +130,7 @@ The code does not rely on the model alone: agent tools can only read, the model 
 You need Docker (on Windows, inside WSL) and an [OpenRouter](https://openrouter.ai) key.
 
 ```bash
-cp .env.example .env   # then fill in OPENROUTER_API_KEY
+cp .env.example .env   # then fill in OPENROUTER_API_KEY, or do that later in the app under Settings
 docker compose --profile app up --build
 ```
 
@@ -140,7 +145,7 @@ The app has no user accounts, so run it on your own computer and not on a public
 ```bash
 bun run check                                                 # types and tests, no network
 docker compose --profile test up -d --wait db vectors graph-test
-bun run --cwd api test:db                                     # real Postgres, Qdrant and Neo4j, fake OpenRouter
+bun run --cwd api test:db                                     # real Postgres, Qdrant, Neo4j and S3, fake OpenRouter
 ```
 
 GitHub Actions runs both on every push to `main` and every pull request, and checks that the Docker image starts. No API key is needed.
