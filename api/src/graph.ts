@@ -6,6 +6,7 @@ import { type Knowledge, type KnownEntity, RELATIONS, type RelationType, type Vo
 // (Paper)-[:FINDS]->(Finding)-[:EVIDENCED_BY]->(Chunk)     (Finding)-[:REPORTS_METRIC]->(Metric)
 // (Finding)-[:ABOUT|COMPARED_TO|TESTED_ON]->(Entity)       (Paper)-[:MENTIONS]->(Entity)
 // (Entity)-[:IS_A|SOLVES|USES|EXTENDS|COMPARED_WITH|EVALUATED_ON {paper_uid, evidence}]->(Entity), see ontology.ts. `evidence` is the uid of a chunk, if known
+// (Reader)-[:HAS_READ]->(Paper)   (Reader)-[:WROTE]->(Note)-[:FROM]->(Paper)   (Note)-[:ON]->(Entity)      What the user did, see memory.ts
 // Entities are shared between papers. Everything else, and each relation between entities, belongs to one paper.
 
 const RELATION_TYPES = Object.keys(RELATIONS) as RelationType[]
@@ -24,7 +25,7 @@ export interface GraphData {
 }
 
 export async function prepareGraph() {
-  for (const [label, property] of [['Paper', 'uid'], ['Finding', 'uid'], ['Chunk', 'uid'], ['Metric', 'uid'], ['Section', 'uid'], ['Entity', 'key']]) {
+  for (const [label, property] of [['Paper', 'uid'], ['Finding', 'uid'], ['Chunk', 'uid'], ['Metric', 'uid'], ['Section', 'uid'], ['Entity', 'key'], ['Reader', 'uid'], ['Note', 'uid']]) {
     await driver.executeQuery(`CREATE CONSTRAINT IF NOT EXISTS FOR (n:${label}) REQUIRE n.${property} IS UNIQUE`)
   }
 }
@@ -329,6 +330,78 @@ export async function findLinks(name: string, type: RelationType | null, paperUi
     { routing: neo4j.routing.READ },
   )
   return takeTurns(records.map((r) => r.toObject() as Link), limit)
+}
+
+export interface GraphMemory {
+  read: string[]
+  notes: { uid: string; text: string; papers: string[]; topics: string[] }[]
+}
+
+/** The names that these papers mention, with every spelling. */
+export async function readTopics(paperUids: string[]): Promise<{ key: string; aliases: string[] }[]> {
+  const { records } = await driver.executeQuery(
+    'MATCH (p:Paper)-[:MENTIONS]->(n:Entity) WHERE p.uid IN $papers RETURN DISTINCT n.key AS key, n.aliases AS aliases', { papers: paperUids }, { routing: neo4j.routing.READ })
+  return records.map((r) => r.toObject() as { key: string; aliases: string[] })
+}
+
+/** Puts this memory in place of what the graph held for the library. Null only removes it. */
+export async function replaceMemoryGraph(libraryUid: string, memory: GraphMemory | null) {
+  const session = driver.session()
+  try {
+    await session.executeWrite(async (tx) => {
+      await tx.run('MATCH (r:Reader {uid: $library}) OPTIONAL MATCH (r)-[:WROTE]->(n:Note) DETACH DELETE n, r', { library: libraryUid })
+      if (!memory || (memory.read.length === 0 && memory.notes.length === 0)) return
+      const params = { library: libraryUid, ...memory }
+      await tx.run('CREATE (:Reader {uid: $library})', params)
+      await tx.run('MATCH (r:Reader {uid: $library}) UNWIND $read AS uid MATCH (p:Paper {uid: uid}) CREATE (r)-[:HAS_READ]->(p)', params)
+      await tx.run('MATCH (r:Reader {uid: $library}) UNWIND $notes AS note CREATE (r)-[:WROTE]->(:Note {uid: note.uid, text: note.text})', params)
+      await tx.run('UNWIND $notes AS note MATCH (n:Note {uid: note.uid}) UNWIND note.papers AS uid MATCH (p:Paper {uid: uid}) CREATE (n)-[:FROM]->(p)', params)
+      await tx.run('UNWIND $notes AS note MATCH (n:Note {uid: note.uid}) UNWIND note.topics AS key MATCH (e:Entity {key: key}) CREATE (n)-[:ON]->(e)', params)
+    })
+  } finally {
+    await session.close()
+  }
+}
+
+export async function readNoteTopics(libraryUid: string): Promise<Map<string, { key: string; name: string }[]>> {
+  const { records } = await driver.executeQuery(
+    'MATCH (:Reader {uid: $library})-[:WROTE]->(n:Note)-[:ON]->(e:Entity) RETURN n.uid AS uid, e.key AS key, e.name AS name ORDER BY name',
+    { library: libraryUid }, { routing: neo4j.routing.READ })
+  const topics = new Map<string, { key: string; name: string }[]>()
+  for (const r of records) topics.set(r.get('uid'), [...(topics.get(r.get('uid')) ?? []), { key: r.get('key'), name: r.get('name') }])
+  return topics
+}
+
+const KNOWN_PAPERS = 'MATCH (r:Reader {uid: $library}) WITH r, [(r)-[:HAS_READ]->(p) | p.uid] + [(r)-[:WROTE]->()-[:FROM]->(p) | p.uid] AS known'
+
+/** Papers that share names with what the user read or wrote about, but that they have not opened yet.
+ * A name that few papers share counts more, and one from a note counts more than one from a paper that was read. */
+export async function findNextPapers(libraryUid: string, paperUids: string[], limit: number): Promise<{ uid: string; title: string; via: string[]; keys: string[] }[]> {
+  const { records } = await driver.executeQuery(
+    `${KNOWN_PAPERS}
+     CALL (r, known) {
+       MATCH (p:Paper)-[:MENTIONS]->(topic:Entity) WHERE p.uid IN known RETURN DISTINCT topic, 1.0 AS weight
+       UNION ALL
+       MATCH (r)-[:WROTE]->()-[:ON]->(topic:Entity) RETURN DISTINCT topic, 3.0 AS weight
+     }
+     WITH known, topic, sum(weight) / COUNT { (topic)<-[:MENTIONS]-(p:Paper) WHERE p.uid IN $papers } AS weight
+     MATCH (topic)<-[:MENTIONS]-(next:Paper) WHERE next.uid IN $papers AND NOT next.uid IN known
+     WITH next, topic, weight ORDER BY weight DESC, topic.key
+     RETURN next.uid AS uid, next.title AS title, collect(topic.name)[..3] AS via, collect(topic.key)[..3] AS keys, sum(weight) AS score
+     ORDER BY score DESC, uid LIMIT toInteger($limit)`,
+    { library: libraryUid, papers: paperUids, limit }, { routing: neo4j.routing.READ })
+  return records.map((r) => ({ uid: r.get('uid'), title: r.get('title'), via: r.get('via'), keys: r.get('keys') }))
+}
+
+/** What the user read and wrote, and the names that lead from there to the next papers. */
+export async function readMemoryGraph(libraryUid: string, next: { uid: string; keys: string[] }[]): Promise<GraphData> {
+  const { records } = await driver.executeQuery(
+    `MATCH path = (:Reader {uid: $library})-[:HAS_READ|WROTE]->() RETURN path
+     UNION ALL MATCH path = (:Reader {uid: $library})-[:WROTE]->()-[:FROM|ON]->() RETURN path
+     UNION ALL ${KNOWN_PAPERS} UNWIND $next AS n
+       MATCH path = (p:Paper)-[:MENTIONS]->(e:Entity) WHERE e.key IN n.keys AND (p.uid = n.uid OR p.uid IN known) RETURN path`,
+    { library: libraryUid, next }, { routing: neo4j.routing.READ })
+  return toGraphData(records.map((r) => r.get('path')))
 }
 
 /** The names that most findings are about. */

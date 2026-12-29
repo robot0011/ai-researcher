@@ -5,10 +5,14 @@ import { Network, X } from 'lucide-react'
 interface GraphCanvasProps {
   data: SubgraphData | undefined
   question: string | null
+  /** Also draws the links from a paper to the names it mentions. */
+  showMentions?: boolean
 }
 
 // A finding links to everything below it, so all lines run downwards.
 const LAYERS = [
+  { title: 'You', labels: ['Reader'], pill: 'pill-amber' },
+  { title: 'Your notes', labels: ['Note'], pill: 'pill-amber' },
   { title: 'Papers', labels: ['Paper'], pill: 'pill-indigo' },
   { title: 'Findings', labels: ['Finding'], pill: 'pill-emerald' },
   // Saved chats can hold the older labels Concept and Dataset.
@@ -17,6 +21,8 @@ const LAYERS = [
 ]
 
 const COLORS: Record<string, string> = {
+  Reader: '#fbbf24',
+  Note: '#fbbf24',
   Paper: '#818cf8',
   Finding: '#34d399',
   Entity: '#22d3ee',
@@ -37,6 +43,7 @@ const SHORTCUTS = ['MENTIONS', 'PROPOSES', 'EVALUATES_ON']
 const colorOf = (node: GraphNode | undefined) => COLORS[node?.properties?.kind ?? ''] ?? COLORS[node?.label ?? ''] ?? '#94a3b8'
 
 function getNodeTitle(node: GraphNode): string {
+  if (node.label === 'Reader') return 'You'
   if (node.label === 'Metric') {
     const name = node.properties?.name || node.id
     return node.properties?.value ? `${name} = ${node.properties.value}` : name
@@ -49,19 +56,20 @@ function getNodeTitle(node: GraphNode): string {
     node.properties?.title ||
     node.properties?.name ||
     node.properties?.claim ||
+    node.properties?.text ||
     node.id
   )
 }
 
 const EMPTY: SubgraphData = { nodes: [], edges: [] }
 
-export const GraphCanvas: React.FC<GraphCanvasProps> = ({ data = EMPTY, question }) => {
+export const GraphCanvas: React.FC<GraphCanvasProps> = ({ data = EMPTY, question, showMentions = false }) => {
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const nodeRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [lines, setLines] = useState<{ id: string; d: string; source: string; target: string }[]>([])
 
-  const edges = useMemo(() => data.edges.filter((e) => !SHORTCUTS.includes(e.type)), [data])
+  const edges = useMemo(() => data.edges.filter((e) => showMentions || !SHORTCUTS.includes(e.type)), [data, showMentions])
   const selectedNode = data.nodes.find((n) => n.id === selectedId)
   const isNear = (id: string) =>
     !selectedNode || id === selectedId || edges.some((e) => (e.source === selectedId && e.target === id) || (e.target === selectedId && e.source === id))
@@ -120,9 +128,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({ data = EMPTY, question
                 return <path key={line.id} d={line.d} fill="none" stroke={color} strokeWidth={active ? 1.8 : 1.1} strokeOpacity={active ? 0.8 : selectedNode ? 0.08 : 0.28} />
               })}
             </svg>
-            {LAYERS.map((layer, index) => {
+            {LAYERS.filter((layer) => data.nodes.some((n) => layer.labels.includes(n.label))).map((layer, index) => {
               const nodes = data.nodes.filter((n) => layer.labels.includes(n.label))
-              if (nodes.length === 0) return null
               return (
                 <div key={layer.title} style={{ position: 'relative' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>

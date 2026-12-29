@@ -38,7 +38,7 @@ export const ChatHistory: React.FC<ChatHistoryProps> = ({ chats, error, openChat
       {problem && <p role="alert" style={{ padding: '8px 14px', fontSize: '0.8125rem', color: 'var(--accent-rose)' }}>{problem}</p>}
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px' }}>
         {chats.length === 0 && !problem && (
-          <p style={{ padding: '10px 8px', fontSize: '0.8125rem', color: 'var(--text-muted)' }}>Your questions in this library are kept here.</p>
+          <p style={{ padding: '10px 8px', fontSize: '0.8125rem', color: 'var(--text-muted)' }}>Your questions in this project are kept here.</p>
         )}
         {chats.map((chat) => (
           <div key={chat.chat_uid} className={`chat-row ${chat.chat_uid === openChatUid ? 'open' : ''}`}>

@@ -5,6 +5,9 @@ export interface Question {
   question: string
   answer: string
   evidence: { paper?: string; page: number; quote: string; fact?: number }[]
+  /** Only in the set `lists`: the arXiv ids of the papers a complete answer names, and of those it may name. */
+  papers?: string[]
+  optional?: string[]
 }
 
 export interface Chunk {

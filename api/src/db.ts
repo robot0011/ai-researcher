@@ -15,7 +15,7 @@ export async function prepareDatabase() {
   await migrate(db, { migrationsFolder: fileURLToPath(new URL('../drizzle', import.meta.url)) })
   await db
     .insert(libraries)
-    .values({ uid: DEFAULT_LIBRARY, name: 'General Library', description: 'Default library' })
+    .values({ uid: DEFAULT_LIBRARY, name: 'General', description: 'Default project' })
     .onConflictDoNothing()
 }
 

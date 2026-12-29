@@ -21,6 +21,8 @@ export interface Paper {
   total_entities: number
   status: 'pending' | 'processing' | 'indexed' | 'failed'
   error_message?: string | null
+  /** When the user marked the paper as read. */
+  read_at?: string | null
   created_at: string
 }
 
@@ -45,6 +47,20 @@ export interface GraphEdge {
 export interface SubgraphData {
   nodes: GraphNode[]
   edges: GraphEdge[]
+}
+
+/** What the user saved in a library. Only the user adds to it. */
+export interface Memory {
+  notes: { note_uid: string; text: string; question: string | null; paper_uids: string[]; topics: string[]; created_at: string }[]
+  read: string[]
+  /** Papers that share names with what the user read or noted, but that they have not opened. */
+  next: { paper_uid: string; title: string; via: string[] }[]
+}
+
+export interface NewNote {
+  text: string
+  question: string | null
+  paper_uids: string[]
 }
 
 export interface Citation {
@@ -74,7 +90,7 @@ export interface AgentStep {
 
 export type PaperTask = 'compare' | 'gaps'
 
-export type ChatMode = 'auto' | 'quick' | 'agent' | 'literature' | PaperTask
+export type ChatMode = 'auto' | 'agent' | 'plan' | 'literature' | PaperTask
 
 /** Auto chose a task, but the user has to pick the papers. */
 export interface NeedsPapers {
@@ -83,12 +99,34 @@ export interface NeedsPapers {
   paper_uids: string[]
 }
 
+export interface PlanStep {
+  id: string
+  do: 'search' | 'check_all' | 'search_each' | 'web'
+  query: string
+  paper_uid: string | null
+  /** The step whose papers this one opens. */
+  from: string | null
+  cost?: number
+}
+
+export interface Plan {
+  uid: string
+  status: 'waiting' | 'running' | 'done' | 'cancelled'
+  steps: PlanStep[]
+  base_cost: number
+}
+
 export interface ChatMessage {
   id?: number
   role: 'user' | 'assistant'
   content: string
-  /** Suggested papers, a reply to a greeting, or an explanation from the web, instead of an answer from the library. */
-  kind?: 'literature' | 'chat' | 'web'
+  /** Suggested papers, a reply to a greeting, an explanation from the web, a plan to approve, or a question back, instead of an answer from the library. */
+  kind?: 'literature' | 'chat' | 'web' | 'plan' | 'clarify'
+  /** Only on an answer of Compare or Gaps, which can be saved as a file. */
+  task?: PaperTask
+  plan?: Plan
+  /** Only with `clarify`: what the question can mean. */
+  options?: string[]
   /** The library does not answer this question. */
   missing?: boolean
   subgraph?: SubgraphData
@@ -96,9 +134,104 @@ export interface ChatMessage {
   steps?: AgentStep[]
   cost?: number
   stopped?: 'rounds' | 'cost' | null
+  /** When this answer was first written, if it was not written for this question. */
+  remembered_at?: string
   /** The saved chat this answer belongs to. Only on a fresh answer. */
   chat_uid?: string | null
   created_at: string
+}
+
+export interface ReviewClaim {
+  id: number
+  paper_uid: string
+  /** The number of the question it answers, from 1. */
+  question: number
+  text: string
+  conditions: string | null
+  quote: string
+  /** The number of its citation. */
+  source: number
+}
+
+export interface ReviewLink {
+  from: number
+  to: number
+  /** "conditions": the results differ, and so do the model, data or set-up. */
+  kind: 'supports' | 'contradicts' | 'conditions'
+  why: string
+}
+
+interface ReviewedPaper {
+  paper_uid: string
+  title: string
+}
+
+export interface FileSummary {
+  file_uid: string
+  kind: PaperTask | 'review'
+  title: string
+  updated_at: string
+}
+
+/** Something the user keeps of a project and can change. */
+export interface ProjectFile extends FileSummary {
+  library_uid: string
+  content: string
+  /** The parts of the text. `by_hand` marks a part that the app did not check. */
+  blocks: { text: string; by_hand: boolean }[]
+  citations: Citation[]
+  /** Only for a literature review: the findings behind the text. */
+  review: ReviewEvidence | null
+  /** An edit by the AI that waits for the user. */
+  suggestion: FileSuggestion | null
+  version: number
+  created_at: string
+}
+
+export type Provider = 'general' | 'chat'
+
+export interface ProviderSettings {
+  url: string
+  model: string
+  has_key: boolean
+  /** The last four characters. The key itself stays on the server. */
+  key_end: string | null
+  /** Where these come from. The chat follows the general provider if nobody set it. */
+  from: 'app' | 'env' | 'general'
+}
+
+export interface ModelSettings {
+  general: ProviderSettings
+  chat: ProviderSettings
+  embedding_model: string
+  rerank_model: string
+}
+
+export interface FileSuggestion {
+  uid: string
+  /** The first and the last block it replaces. */
+  from: number
+  to: number
+  instruction: string
+  before: string
+  after: string
+  /** The sources of the file and those the new text adds. */
+  citations: Citation[]
+  cost: number
+}
+
+export interface ReviewEvidence {
+  questions: string[]
+  themes: { title: string; claims: number[] }[]
+  claims: ReviewClaim[]
+  links: ReviewLink[]
+  papers: ReviewedPaper[]
+  /** Papers without a result on the topic. */
+  silent: ReviewedPaper[]
+  failed: ReviewedPaper[]
+  /** What was left out because a check failed. */
+  dropped: { claims: number; links: number; sentences: number }
+  cost: number
 }
 
 export interface ChatSummary {

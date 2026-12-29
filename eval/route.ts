@@ -8,7 +8,7 @@ import { loadQuestions } from './questions'
 
 interface RouteQuestion { question: string; mode: string | string[]; papers?: string[] }
 
-const AT_ONCE = 6
+const AT_ONCE = Number(process.env.AT_ONCE ?? 6)
 const papers = Object.entries(data.papers).map(([uid, title]) => ({ uid, title }))
 let spent = 0
 const times: number[] = []

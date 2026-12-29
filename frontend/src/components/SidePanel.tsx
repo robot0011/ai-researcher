@@ -1,11 +1,13 @@
 import React from 'react'
 import { X } from 'lucide-react'
 
-export type SideTab = 'pdf' | 'graph'
+export type SideTab = 'files' | 'pdf' | 'graph' | 'memory'
 
 const TABS: { id: SideTab; label: string }[] = [
+  { id: 'files', label: 'Files' },
   { id: 'pdf', label: 'Paper' },
   { id: 'graph', label: 'Graph' },
+  { id: 'memory', label: 'Memory' },
 ]
 
 interface SidePanelProps {

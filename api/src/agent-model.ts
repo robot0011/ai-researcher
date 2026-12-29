@@ -4,32 +4,34 @@ import { startActiveObservation } from '@langfuse/tracing'
 import { z } from 'zod'
 import type { CallModel } from './agent'
 import { env } from './env'
-import { LLMError, usageDetails } from './llm'
-import { FINDINGS_NOTE } from './tools'
+import { LLMError, chatFetch, usageDetails } from './llm'
+import { MEMORY_NOTE, NOT_SENT, hideNotes } from './tools'
 
 const ROLES: Record<string, string> = { human: 'user', ai: 'assistant' }
 
 // Findings can repeat a paper word for word, so they stay here like the passages do.
-function toTrace(message: BaseMessage) {
+// What the model writes after it read the notes of the user can repeat them, so then its words and searches stay here too.
+function toTrace(message: BaseMessage, afterNotes = false) {
+  const isReply = message.type === 'ai' && afterNotes
   const calls = (message as AIMessage).tool_calls ?? []
-  const [content, findings] = message.text.split(FINDINGS_NOTE)
   return {
     role: ROLES[message.type] ?? message.type,
-    content: findings === undefined ? content : `${content}${FINDINGS_NOTE} [not sent]`,
+    content: isReply && message.text ? NOT_SENT : hideNotes(message.text),
     ...(message.type === 'tool' && { tool_call_id: (message as ToolMessage).tool_call_id }),
     ...(calls.length > 0 && {
-      tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })),
+      tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: isReply ? NOT_SENT : JSON.stringify(c.args) } })),
     }),
   }
 }
 
 export const callModel: CallModel = (messages, options) =>
   startActiveObservation(options.mayUseTools ? 'search-or-answer' : 'answer-at-limit', async (generation) => {
-    generation.update({ model: env.chatModel, input: messages.map(toTrace), metadata: { tools: options.tools.map((t) => t.name) } })
+    const readNotes = messages.findIndex((m) => m.type === 'tool' && m.text.includes(MEMORY_NOTE))
+    generation.update({ model: env.chatModel, input: messages.map((m, i) => toTrace(m, readNotes >= 0 && i > readNotes)), metadata: { tools: options.tools.map((t) => t.name) } })
     const { message, cost } = await requestMessage(messages, options)
     const tokens = message.usage_metadata
     generation.update({
-      output: toTrace(message),
+      output: toTrace(message, readNotes >= 0),
       ...usageDetails({ prompt_tokens: tokens?.input_tokens, completion_tokens: tokens?.output_tokens, cost }),
     })
     return { message, cost }
@@ -38,8 +40,8 @@ export const callModel: CallModel = (messages, options) =>
 const requestMessage: CallModel = async (messages, { tools, mayUseTools, signal }) => {
   const model = new ChatOpenAI({
     model: env.chatModel,
-    apiKey: env.openRouterKey,
-    configuration: { baseURL: env.openRouterUrl },
+    apiKey: env.chatKey,
+    configuration: { baseURL: env.chatUrl, fetch: chatFetch },
     timeout: 60_000,
     maxRetries: 1,
     __includeRawResponse: true,
@@ -55,7 +57,8 @@ const requestMessage: CallModel = async (messages, { tools, mayUseTools, signal 
     const message = await model.invoke(messages, { signal })
     // OpenRouter reports the price of each call. LangChain does not pass it on, so read the raw response.
     const raw = message.additional_kwargs.__raw_response as { usage?: { cost?: number } } | undefined
-    const cost = raw?.usage?.cost
+    // Another provider may not report one. Then only the limit on rounds stops the agent.
+    const cost = raw?.usage?.cost ?? (env.chatUrl === env.openRouterUrl ? undefined : 0)
     if (cost === undefined) throw new LLMError('The price of a model call is unknown, so the cost limit cannot be kept.')
     delete message.additional_kwargs.__raw_response
     return { message, cost }

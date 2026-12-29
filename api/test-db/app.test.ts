@@ -1,8 +1,7 @@
 import './setup'
 import { makePdf } from './make-pdf'
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
-import { readdir, rm } from 'node:fs/promises'
-import { eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import neo4j from 'neo4j-driver'
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-base'
 
@@ -10,8 +9,12 @@ const { app } = await import('../src/app')
 const { closeDatabase, db, prepareDatabase } = await import('../src/db')
 const { closeGraph, countOutdatedPapers, prepareGraph } = await import('../src/graph')
 const { env } = await import('../src/env')
+const { copyOldFiles, readFile } = await import('../src/files')
 const { reindexPaper, restoreVectors } = await import('../src/papers')
-const { chunks, papers } = await import('../src/schema')
+const { moveOldReviews } = await import('../src/reviews')
+const { chatTurns, chunks, libraries, papers, reviews } = await import('../src/schema')
+const { loadSettings } = await import('../src/settings')
+const { createTools } = await import('../src/tools')
 const { startTracing } = await import('../src/tracing')
 const { countVectors, deletePaperVectors, prepareVectors } = await import('../src/vectors')
 
@@ -19,20 +22,27 @@ process.env.OPENROUTER_API_KEY = 'test'
 
 // Stand-in for OpenRouter: text about cats and text about rockets point in different directions.
 let failWith: string | null = null
+let comparedThings: { name: string; paper?: number }[] | null = null
 let qdrantIsDown = false
 const realFetch = globalThis.fetch
 let lastPrompt = ''
 let lastNaming = ''
 let quickReply = 'Cats sleep [1].'
+let agentReply = 'Cats sleep [1]. Invented [9].'
+let agentQuestion = ''
 let arxivPdf: Uint8Array<ArrayBuffer> | null = null
-let route: object = { mode: 'quick' }
+let route: object = { mode: 'agent' }
 let graphCall: [string, object] = ['explore_graph', { topic: 'animals' }]
 let placementFails = false
 let webIsDown = false
 const webSearches: string[] = []
 let placedWith = ''
 let completed: string | null = null
-let searchPlan: object = { kind: 'text', links: [] }
+let searches: object[] = []
+let plannedReply: object = {}
+let lastGapCheck = ''
+let editReply: object = {}
+let lastSplit = ''
 const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (String(url instanceof Request ? url.url : url).startsWith(env.qdrantUrl)) {
     if (qdrantIsDown) throw new TypeError('Unable to connect')
@@ -62,12 +72,13 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.001 }
     const last = body.messages.at(-1)
     lastPrompt = last.content
+    agentQuestion = body.messages[1].content
     const call = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
     const searched = body.messages.filter((m: any) => m.role === 'tool').length
     const message = body.tools[0].function.name === 'search_arxiv'
       ? searched > 0 ? { role: 'assistant', content: '[1] Explains cats.' } : { role: 'assistant', content: null, tool_calls: [call('s', 'search_arxiv', { query: 'cats sleep' })] }
       : searched > 1
-      ? { role: 'assistant', content: 'Cats sleep [1]. Invented [9].' }
+      ? { role: 'assistant', content: agentReply }
       : { role: 'assistant', content: null, tool_calls: [call('a', 'search_papers', { query: 'cats' }), call('b', ...graphCall)] }
     return Response.json({ id: 'x', object: 'chat.completion', model: 'm', choices: [{ index: 0, finish_reason: 'stop', message }], usage })
   }
@@ -79,22 +90,43 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   if (/"mode": /.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'Indonesian', ...route }) } }], usage: { cost: 0.0005 } })
   }
-  if (/"kind" and "links"/.test(system)) {
-    return Response.json({ choices: [{ message: { content: JSON.stringify(searchPlan) } }], usage: { cost: 0.0005 } })
+  if (/^You plan how a question/.test(system)) return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'English', ...plannedReply }) } }], usage: { cost: 0.0005 } })
+  if (/^You decide whether one research paper/.test(system)) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ fits: /Cats like/.test(body.messages[1].content), sources: [1] }) } }], usage: { cost: 0.0001 } })
+  }
+  if (/^You check whether the sources/.test(system)) return Response.json({ choices: [{ message: { content: '{"missing": []}' } }], usage: { cost: 0.0001 } })
+  if (/the key "searches"/.test(system)) {
+    lastSplit = body.messages[1].content
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ searches }) } }], usage: { cost: 0.0005 } })
   }
   if (/Reply with only JSON: {"language"/.test(system)) {
     lastNaming = body.messages.at(-1).content
     return Response.json({ choices: [{ message: { content: '{"language": "English"}' } }], usage: { cost: 0.0001 } })
   }
+  if (/^You read a request to compare/.test(system)) {
+    const things = comparedThings ?? [...body.messages[1].content.matchAll(/^(\d+)\. /gm)].map(([, n]) => ({ name: Number(n) === 1 ? 'Cats' : 'Rockets', paper: Number(n) }))
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ things, aspect: null, language: 'English' }) } }], usage: { cost: 0.001 } })
+  }
+  if (/"aspects": \[/.test(system)) return Response.json({ choices: [{ message: { content: '{"aspects": [{"label": "Private aspect", "query": "what it does"}], "scores": false}' } }], usage: { cost: 0.001 } })
+  if (/"cells": \[/.test(system)) {
+    const texts = [...body.messages[1].content.matchAll(/<source [^>]*>\n(.*)\n/g)].map((m) => m[1] as string)
+    const cells = ['Cats sleep long', 'Rockets fly far'].map((quote, i) => ({ thing: i + 1, text: 'Private note', quote, source: texts.findIndex((text) => text.includes(quote)) + 1 }))
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ cells }) } }], usage: { cost: 0.001 } })
+  }
   if (/"topic": "token cost"/.test(system)) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({ language: 'English', topic: null }) } }], usage: { cost: 0.001 } })
   }
   if (/"notes": \[\{"kind"/.test(system)) {
-    const kind = 1
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ notes: [{ kind, text: 'Private note', sources: [1] }] }) } }], usage: { cost: 0.001 } })
+    const quote = body.messages[1].content.match(/<source [^>]*>\n(.*)\n/)[1]
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ notes: [{ kind: 1, text: 'Private note', quote, source: 1 }] }) } }], usage: { cost: 0.001 } })
   }
-  if (/"points"|"ideas"/.test(system)) {
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ points: [{ text: 'Both differ', notes: [1, 2] }], gaps: [{ title: 'Gap', text: 'Missing', notes: [1] }] }) } }], usage: { cost: 0.001 } })
+  if (/^You edit a part of a research text/.test(system)) return Response.json({ choices: [{ message: { content: JSON.stringify(editReply) } }], usage: { cost: 0.001 } })
+  if (/"does_it"/.test(system)) {
+    lastGapCheck = body.messages[1].content
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ work: [{ source: 1, does_it: true, what: 'Private work', quote: 'Rockets fly far', left: null }] }) } }], usage: { cost: 0.001 } })
+  }
+  if (/"points"|"gaps": \[/.test(system)) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ points: [{ text: 'Both differ', rows: [1] }], gaps: [{ title: 'Gap', text: 'Missing', query: 'fills it', notes: [1] }], ideas: [] }) } }], usage: { cost: 0.001 } })
   }
   if (/"parts": \[/.test(system)) {
     const [quote, method, name] = body.messages[1].content.match(/(\S+) is tried on (\S+)/) ?? []
@@ -102,6 +134,17 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
   }
   const json = (value: object) => Response.json({ choices: [{ message: { content: JSON.stringify(value) } }], usage: { cost: 0.0001 } })
   const user: string = body.messages[1].content
+  if (/"questions": \["/.test(system)) return json({ questions: ['How long?', 'How far?', 'How often?'] })
+  if (/"answers": \[/.test(system)) {
+    const [, text = ''] = user.match(/<source [^>]*>\n(.* for hours)\n/) ?? []
+    return json({ answers: [1, 2, 3].map((question) => ({ question, claims: question === 1 ? [{ quote: text, claim: `Claimed: ${text}`, conditions: null }] : [] })) })
+  }
+  if (/"pairs": \[/.test(system)) return json({ themes: [{ title: 'Private theme', claims: [1, 2] }], pairs: [{ from: 1, to: 2 }] })
+  if (/"same_change": /.test(system)) {
+    const side = { change: 'time', effect: 'more', measured: true }
+    return json({ checks: [{ pair: 1, first: side, second: side, same_change: true, same_effect: false, comparable: false, why: 'Private reason' }] })
+  }
+  if (/"sentences": \[/.test(system)) return json({ summary: [{ text: 'Private summary.', claims: [2] }], themes: [{ theme: 1, sentences: [{ text: 'Private text.', claims: [1, 2] }, { text: 'It is 99.', claims: [1] }] }] })
   if (/"entities": \[/.test(system)) {
     const passages = user.split('\n\n').slice(1).map((p) => p.replace(/^\[\d+\] /, ''))
     const uses = [...user.matchAll(/([\w-]+) uses ([\w-]+)/g)]
@@ -249,10 +292,20 @@ test('sends the original PDF of a paper that exists, and nothing else', async ()
   expect(await response.bytes()).toEqual(pdf)
 
   expect((await open('paper_missing')).status).toBe(404)
-  expect((await open(encodeURIComponent(`../${env.uploadDir.split(/[\\/]/).at(-1)}/${body.paper_uid}`))).status).toBe(404)
-  await rm(`${env.uploadDir}/${body.paper_uid}.pdf`)
+  expect((await open(encodeURIComponent(`../${env.s3.bucket}/${body.paper_uid}`))).status).toBe(404)
+
+  // From before S3: the file is only in the old folder. Deleting the paper removes both.
+  const files = new Bun.S3Client(env.s3)
+  await files.delete(`${body.paper_uid}.pdf`)
   expect((await open(body.paper_uid)).status).toBe(404)
+  // A BunFile remembers whether the file was there, so each look needs a new one.
+  const old = () => Bun.file(`${env.uploadDir}/${body.paper_uid}.pdf`)
+  await old().write(pdf)
+  expect([await copyOldFiles([body.paper_uid, 'paper_missing']), await copyOldFiles([body.paper_uid])]).toEqual([1, 0])
+  expect(await (await open(body.paper_uid)).bytes()).toEqual(pdf)
+  expect(await old().exists()).toBe(true)
   await call('DELETE', `/api/papers/${body.paper_uid}`)
+  expect([await readFile(body.paper_uid), await old().exists()]).toEqual([null, false])
 })
 
 test('indexing again replaces the passages and graph, and a failure keeps the old ones', async () => {
@@ -342,7 +395,7 @@ const useGraphTool = async (tool: string, args: object, library: string) => {
   graphCall = [tool, args]
   try {
     const events = await askAgent('cats?', library)
-    return { told: lastPrompt, result: events.find((e) => e.results?.some((r: any) => r.id === 'b')).results.find((r: any) => r.id === 'b') }
+    return { told: lastPrompt, answer: events.at(-1), result: events.find((e) => e.results?.some((r: any) => r.id === 'b')).results.find((r: any) => r.id === 'b') }
   } finally {
     graphCall = ['explore_graph', { topic: 'animals' }]
   }
@@ -476,27 +529,36 @@ test('explore_graph covers the members of a family', async () => {
   await remove()
 })
 
-test('an agent that chooses opens the graph only when the plan says so', async () => {
-  const { answerWithAgent } = await import('../src/answer')
-  const { library, remove } = await inLibrary('Chooses', ['Searcher uses BM25'])
-  const run = async (plan: object) => {
-    searchPlan = plan
-    graphCall = ['explore_graph', { topic: 'Searcher' }]
-    const events = await Array.fromAsync(answerWithAgent('Which papers use BM25?', { libraryUid: library }, { graph: 'choose' }))
-    const calls = events.flatMap((e) => (e.type === 'calls' ? e.calls : []))
-    const results = events.flatMap((e) => (e.type === 'results' ? e.results : []))
-    return calls.map(({ id, tool, input }) => ({ tool, input, ...results.find((r) => r.id === id) }))
-  }
-  forgetTraces()
-  const list = await run({ kind: 'list', links: [{ name: 'BM25', relation: 'USES' }] })
-  expect(list.slice(0, 3)).toMatchObject([{ tool: 'plan_search', input: 'list' }, { tool: 'search_papers', found: 1 }, { tool: 'follow_links', found: 1 }])
-  // The trace of an earlier test can still arrive here, so this looks for the one with a plan.
-  expect((await traceOf('plan-search')).tree).toContainEqual(['plan-search', 'generation', 'run-research-agent'])
+test('a question about two papers is searched in each of them, and never outside the library', async () => {
+  const hidden = await inLibrary('Hidden part', ['Secret cats'])
+  const { library, uids, remove } = await inLibrary('Parts', ['Cats sleep in Alpha', 'Cats run in Alpha'], ['Cats sleep in Beta'])
+  searches = [{ query: 'cats in the first', paper: 1 }, { query: 'cats in the second', paper: 2 }]
+  try {
+    forgetTraces()
+    const { body } = await call('POST', '/api/chat/message', { message: 'What do cats do in both?', library_uid: library })
+    expect(body.citations.map((c: any) => c.text).sort()).toEqual(['Cats run in Alpha', 'Cats sleep in Alpha', 'Cats sleep in Beta'])
+    expect(lastSplit.match(/^\d+\. /gm)).toHaveLength(uids.length)
+    const { tree, sent } = await traceOf('answer-question')
+    expect(tree).toContainEqual(['split-question', 'generation', 'retrieve-passages'])
+    expect(tree.filter(([name]) => name === 'embed-texts')).toHaveLength(3)
+    expect(sent).not.toContain('Cats run in Alpha') // Page 2, because the first line of a paper is its title.
+    expect(JSON.stringify(body)).not.toContain('Secret')
 
-  const text = await run({ kind: 'text', links: [] })
-  expect(text.map((c) => c.tool)).not.toContain('follow_links')
-  expect(text.find((c) => c.tool === 'explore_graph')!.error).toContain('There is no tool')
-  await remove()
+    lastSplit = ''
+    await call('POST', '/api/chat/message', { message: 'What do cats do?', library_uid: library, paper_uid: uids[0] })
+    expect(lastSplit).toBe('') // One paper has nothing to split.
+  } finally {
+    searches = []
+    await remove()
+    await hidden.remove()
+  }
+})
+
+test('an agent without the graph gets no graph tools', async () => {
+  const { createTools } = await import('../src/tools')
+  const names = (graph: boolean) => createTools({}, { graph }).map((t) => t.name)
+  expect(names(false)).toEqual(['search_papers', 'read_section'])
+  expect(names(true)).toEqual(expect.arrayContaining(['explore_graph', 'follow_links', 'query_facts']))
 })
 
 test('follow_links shows what is connected to a name, each with a passage that names it', async () => {
@@ -578,15 +640,15 @@ test('searches only the chosen library, and deleting it removes its papers and f
   const answer = await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library.library_uid })
   expect(answer.body.citations.map((c: any) => c.text)).toEqual(['Other cats run'])
 
-  expect(await readdir(env.uploadDir)).toContain(`${body.paper_uid}.pdf`)
+  expect(await readFile(body.paper_uid)).not.toBeNull()
   expect((await call('DELETE', `/api/libraries/${library.library_uid}`)).body.deleted_papers).toBe(1)
-  expect(await readdir(env.uploadDir)).not.toContain(`${body.paper_uid}.pdf`)
+  expect(await readFile(body.paper_uid)).toBeNull()
   expect((await call('GET', '/api/papers')).body).toHaveLength(1)
 })
 
 const askAgent = async (message: string, library = 'lib_default', chat_uid?: string) => {
   const response = await app.handle(new Request('http://localhost/api/chat/agent', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, chat_uid }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, chat_uid, fresh: true }),
   }))
   return (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
 }
@@ -666,7 +728,7 @@ test('completes a follow-up from the chat in every mode, shows it, and saves wha
   await settled((await upload(makePdf(['Cats like boxes']), library)).body.paper_uid)
   const post = (path: string, message: string, chat_uid?: string, library_uid = library) =>
     app.handle(new Request(`http://localhost/api/chat/${path}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid, chat_uid }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid, chat_uid, fresh: true }),
     }))
   const ask = async (...args: Parameters<typeof post>) => (await (await post(...args)).text()).trim().split('\n').map((line) => JSON.parse(line))
   const shown = [
@@ -675,7 +737,7 @@ test('completes a follow-up from the chat in every mode, shows it, and saves wha
   ]
 
   completed = 'What do cats like?'
-  route = { mode: 'quick' }
+  route = { mode: 'agent' }
   const first = await ask('auto', 'Tell me about cats')
   const chat: string = first.at(-1).chat_uid
   expect(first[0].calls[0].tool).toBe('choose_mode')
@@ -685,7 +747,7 @@ test('completes a follow-up from the chat in every mode, shows it, and saves wha
   expect(auto.slice(0, 2)).toEqual(shown)
   expect(auto[2].calls[0].tool).toBe('choose_mode')
   expect(auto.at(-1).cost - first.at(-1).cost).toBeCloseTo(0.0002)
-  expect(lastPrompt).toContain('What do cats like?')
+  expect(agentQuestion).toContain('What do cats like?')
   expect((await traceOf('complete-question')).sent).not.toContain('Tell me about cats')
   expect((await ask('agent', 'and that?', chat)).slice(0, 2)).toEqual(shown)
   expect((await ask('literature', 'papers on that?', chat)).slice(0, 2)).toEqual(shown)
@@ -698,13 +760,13 @@ test('completes a follow-up from the chat in every mode, shows it, and saves wha
   expect(saved.messages[3].steps[0]).toMatchObject({ tool: 'read_chat', input: 'What do cats like?' })
 
   // The web gets a completed question, but not one that holds words from the papers. A chat of another library is not read.
-  quickReply = 'Not here.\nNOT_IN_LIBRARY'
+  agentReply = 'Not here.\nNOT_IN_LIBRARY'
   completed = 'Who sells cats?'
   expect((await ask('auto', 'who sells them?', chat)).at(-1)).toMatchObject({ kind: 'web' })
   expect(webSearches.at(-1)).toBe('Who sells cats?')
   completed = 'Who can sleep?'
   expect((await ask('auto', 'who can?', chat)).at(-1)).toMatchObject({ content: 'Not here.', missing: true })
-  quickReply = 'Cats sleep [1].'
+  agentReply = 'Cats sleep [1].'
   expect((await ask('auto', 'and that?', chat, 'lib_default'))[0].calls[0].tool).toBe('choose_mode')
   completed = null
   await call('DELETE', `/api/libraries/${library}`)
@@ -727,27 +789,197 @@ test('compares papers of one library, keeps the answer in the chat, and sends no
   const events = await read(await send('compare', uids))
   const answer = events.at(-1)
   expect(answer).toMatchObject({ type: 'answer', cost: 0.004 })
-  expect(answer.content).toContain('| **Problem** | Private note [1] | Private note [2] |')
+  expect(answer.content).toContain('| **Private aspect** | Private note [1] | Private note [2] |')
+  expect(answer.content).toStartWith('- Both differ')
   expect(answer.citations.map((c: any) => [c.number, c.paper_uid, c.text])).toEqual([[1, uids[0], 'Cats sleep long'], [2, uids[1], 'Rockets fly far']])
   expect(answer.subgraph.nodes.length).toBeGreaterThan(0)
   const { body: chat } = await call('GET', `/api/chats/${answer.chat_uid}`)
   expect(chat.messages[1].content).toBe(answer.content)
-  expect(chat.messages[1].steps.map((s: any) => [s.tool, s.found])).toEqual([['read_paper', 1], ['read_paper', 1], ['combine_notes', 1]])
+  expect(chat.messages[1].steps.map((s: any) => [s.tool, s.found])).toEqual([['locate_names', 2], ['choose_aspects', 1], ['fill_row', 2], ['combine_notes', 1]])
 
   const { tree, sent } = await traceOf('run-compare-task')
-  expect(tree.filter(([name]) => name === 'read-paper')).toHaveLength(2)
-  expect(tree).toContainEqual(['combine-notes', 'generation', 'run-compare-task'])
-  for (const text of ['Private note', 'Both differ', 'Hidden body text']) expect(sent).not.toContain(text)
+  for (const name of ['read-request', 'choose-aspects', 'fill-row', 'conclude']) expect(tree).toContainEqual([name, 'generation', 'run-compare-task'])
+  for (const text of ['Private note', 'Private aspect', 'Both differ', 'Hidden body text']) expect(sent).not.toContain(text)
 
-  expect((await read(await send('gaps', [uids[0]!]))).at(-1).content).toContain('1. **Gap.** Missing [1]')
+  // The paper that fills the gap was not picked, but it is in the library.
+  forgetTraces()
+  const gaps = (await read(await send('gaps', [uids[0]!]))).at(-1)
+  expect(gaps.content).toMatch(/Already done[^]*\*\*Gap\.\*\* Missing \[1\]\n {2}- .*: Private work\. \[2\]/)
+  expect(gaps.citations.map((c: any) => c.paper_uid)).toEqual(uids)
+  expect(lastGapCheck).not.toContain('Cats sleep long')
+  const gapsTrace = await traceOf('run-gaps-task')
+  for (const name of ['read-paper', 'combine-notes', 'check-gap']) expect(gapsTrace.tree).toContainEqual([name, 'generation', 'run-gaps-task'])
+  for (const text of ['Private note', 'Private work', 'Hidden body text']) expect(gapsTrace.sent).not.toContain(text)
   expect((await send('compare', [uids[0]!])).status).toBe(400)
   expect((await send('compare', [uids[0]!, uids[0]!])).status).toBe(400)
   const [other] = (await call('GET', '/api/papers?library_uid=lib_default')).body
   expect((await send('compare', [uids[0]!, other.paper_uid])).status).toBe(400)
 
+  // Without picked papers the message names what to compare, and one paper can hold both.
+  comparedThings = [{ name: 'Cats' }, { name: 'Rockets' }]
+  expect((await read(await send('compare', []))).at(-1).content).toContain('| **Private aspect** | Private note [1] | Private note [2] |')
+  comparedThings = [{ name: 'Cats' }, { name: 'Mamba' }]
+  expect((await read(await send('compare', []))).at(-1)).toMatchObject({ content: 'Not compared: no paper in this project names Mamba.', missing: true, citations: [] })
+  comparedThings = null
+  expect((await send('gaps', [])).status).toBe(400)
+
   failWith = 'no credits'
   expect((await read(await send('compare', uids))).at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
   failWith = null
+  await call('DELETE', `/api/libraries/${library}`)
+})
+
+test('keeps a comparison as a file that the user can change, and shows what was written by hand', async () => {
+  const { library, uids, remove } = await inLibrary('Files', ['Cats sleep long'], ['Rockets fly far'])
+  const task = async (name: string) => {
+    const response = await app.handle(new Request('http://localhost/api/chat/task', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: name, message: 'Compare them', library_uid: library, paper_uids: name === 'gaps' ? [uids[0]] : uids }),
+    }))
+    return JSON.parse((await response.text()).trim().split('\n').at(-1)!)
+  }
+  const answer = await task('compare')
+  expect(answer.task).toBe('compare')
+  const save = (a: any) => call('POST', '/api/files', { chat_uid: a.chat_uid, created_at: a.created_at })
+  const { status, body: file } = await save(answer)
+  expect(status).toBe(200)
+  expect(file).toMatchObject({ kind: 'compare', title: 'Compare them', library_uid: library, content: answer.content, version: 1, review: null, suggestion: null })
+  expect(file.citations).toEqual(answer.citations)
+  expect(file.blocks.map((b: any) => b.by_hand)).toEqual([false, false])
+  expect((await save(await task('gaps'))).body).toMatchObject({ kind: 'gaps' })
+
+  // Only a saved answer of Compare or Gaps becomes a file, never text from the request.
+  const plain = (await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library })).body
+  expect((await save(plain)).status).toBe(400)
+  expect((await save({ ...answer, created_at: new Date(0).toISOString() })).status).toBe(404)
+
+  const edit = (body: object) => call('PUT', `/api/files/${file.file_uid}`, body)
+  const edited = (await edit({ version: 1, title: ' My table ', content: `${file.content}\n\nI trust the cats [1].` })).body
+  expect(edited).toMatchObject({ title: 'My table', version: 2 })
+  expect(edited.blocks.map((b: any) => b.by_hand)).toEqual([false, false, true])
+  expect((await edit({ version: 1, content: 'An older window' })).status).toBe(409)
+  expect((await edit({ version: 2, title: ' ' })).status).toBe(400)
+  expect((await edit({ version: 2, content: ' ' })).status).toBe(400)
+
+  // The file keeps its sources when the chat and a paper are gone.
+  await call('DELETE', `/api/chats/${answer.chat_uid}`)
+  await call('DELETE', `/api/papers/${uids[1]}`)
+  expect((await call('GET', `/api/files/${file.file_uid}`)).body).toEqual(edited)
+  const list = (await call('GET', `/api/files?library_uid=${library}`)).body
+  expect(list.map((f: any) => [f.kind, f.title])).toEqual([['compare', 'My table'], ['gaps', 'Compare them']])
+
+  expect((await call('DELETE', `/api/files/${file.file_uid}`)).status).toBe(200)
+  expect((await call('GET', `/api/files/${file.file_uid}`)).status).toBe(404)
+  expect((await edit({ version: 2, title: 'Gone' })).status).toBe(404)
+  await remove()
+  expect((await call('GET', `/api/files/${list[1].file_uid}`)).status).toBe(404)
+})
+
+test('writes a review as a file, puts saved comparisons in it, and sends none of it to Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Reviews', ['Cats sleep for hours', 'Cats sleep long'], ['Rockets fly for hours', 'Rockets fly far'])
+  const post = async (path: string, body: object) => {
+    const response = await app.handle(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ library_uid: library, paper_uids: uids, ...body }) }))
+    return { status: response.status, events: (await response.text()).trim().split('\n').map((line) => JSON.parse(line)) }
+  }
+  const write = (body: object = {}) => post('/api/files/review', { topic: 'time', ...body })
+
+  const compared = (await post('/api/chat/task', { task: 'compare', message: 'Compare them' })).events.at(-1)
+  const saved = (await call('POST', '/api/files', { chat_uid: compared.chat_uid, created_at: compared.created_at })).body
+  await call('PUT', `/api/files/${saved.file_uid}`, { version: 1, content: `${saved.content}\n\nMy own view [2].` })
+
+  forgetTraces()
+  const { events } = await write({ topic: ' time ', file_uids: [saved.file_uid] })
+  expect(events.filter((e) => e.type === 'calls').flatMap((e) => e.calls.map((c: any) => c.tool))).toEqual(['plan_questions', 'read_for_review', 'read_for_review', 'link_claims', 'write_review'])
+  const { type, file } = events.at(-1)
+  expect(type).toBe('file')
+  expect(file).toMatchObject({ kind: 'review', title: 'time', library_uid: library, version: 1 })
+  expect(file.content).toStartWith('## In short\n\nPrivate summary. [1]\n\n## Private theme\n\nPrivate text. [1][2]\n\n## Comparison: Compare them\n\n')
+  expect(file.review).toMatchObject({
+    themes: [{ title: 'Private theme', claims: [1, 2] }], failed: [], silent: [],
+    links: [{ from: 1, to: 2, kind: 'conditions', why: 'Private reason' }],
+    dropped: { claims: 0, links: 0, sentences: 1 },
+  })
+  expect(file.review.claims.map((c: any) => [c.paper_uid, c.source, c.quote])).toEqual([[uids[0], 2, 'Cats sleep for hours'], [uids[1], 1, 'Rockets fly for hours']])
+
+  // The comparison counts its sources from 1 too, so its numbers change, and each still leads to its own passage.
+  expect(file.citations.map((c: any) => [c.number, c.text])).toEqual([[1, 'Rockets fly for hours'], [2, 'Cats sleep for hours'], [3, 'Cats sleep long'], [4, 'Rockets fly far']])
+  expect(file.content).toContain('| **Private aspect** | Private note [3] | Private note [4] |')
+  expect(file.blocks.filter((b: any) => b.by_hand).map((b: any) => b.text)).toEqual(['My own view [4].'])
+
+  const { tree, sent } = await traceOf('write-literature-review')
+  expect(tree.filter(([name]) => name === 'read-for-review')).toHaveLength(4)
+  expect(tree).toContainEqual(['write-review', 'generation', 'write-literature-review'])
+  for (const text of ['Private', 'Claimed', 'My own view']) expect(sent).not.toContain(text)
+
+  expect((await write({ topic: '  ' })).status).toBe(400)
+  expect((await write({ paper_uids: [uids[0]] })).status).toBe(400)
+  expect((await write({ file_uids: [file.file_uid] })).status).toBe(400)
+  const other = (await call('POST', '/api/libraries', { name: 'Other files' })).body.library_uid
+  expect((await write({ library_uid: other, file_uids: [saved.file_uid] })).status).toBe(400)
+  await call('DELETE', `/api/libraries/${other}`)
+  failWith = 'no credits'
+  expect((await write()).events.at(-1)).toMatchObject({ type: 'error', detail: expect.stringContaining('no credits') })
+  failWith = null
+  expect((await call('GET', `/api/files?library_uid=${library}`)).body).toHaveLength(2)
+  await remove()
+})
+
+test('an edit by the AI waits for the user, and the text of the file never goes to Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Edits', ['Cats sleep long'], ['Rockets fly far'])
+  const post = async (path: string, body: object) => {
+    const response = await app.handle(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+    return { status: response.status, last: JSON.parse((await response.text()).trim().split('\n').at(-1)!) }
+  }
+  const { last: answer } = await post('/api/chat/task', { task: 'compare', message: 'Compare them', library_uid: library, paper_uids: uids })
+  const { body: file } = await call('POST', '/api/files', { chat_uid: answer.chat_uid, created_at: answer.created_at })
+  const path = `/api/files/${file.file_uid}`
+  const suggest = (body: object = {}) => post(`${path}/suggest`, { version: 1, from: 0, to: 0, instruction: 'Secret wish', ...body })
+  expect(file.blocks[0].text).toBe('- Both differ')
+
+  forgetTraces()
+  editReply = { blocks: [{ type: 'paragraph', sentences: [{ text: 'Private edit.', sources: [1] }] }] }
+  const { last } = await suggest()
+  expect(last).toMatchObject({ type: 'file', file: { version: 1, content: file.content, suggestion: { from: 0, to: 0, instruction: 'Secret wish', before: '- Both differ', after: 'Private edit. [1]' } } })
+  const { tree, sent } = await traceOf('edit-file')
+  expect(tree).toContainEqual(['write-edit', 'generation', 'edit-file'])
+  for (const text of ['Private edit', 'Secret wish', 'Both differ', 'Cats sleep long']) expect(sent).not.toContain(text)
+
+  // Refused: nothing changed. A suggestion that is gone cannot be accepted.
+  const first = last.file.suggestion.uid
+  expect((await call('DELETE', `${path}/suggestion/${first}`)).body).toMatchObject({ content: file.content, version: 1, suggestion: null })
+  expect((await call('POST', `${path}/suggestion/${first}/accept`)).status).toBe(409)
+
+  const second = (await suggest()).last.file.suggestion.uid
+  const { body: accepted } = await call('POST', `${path}/suggestion/${second}/accept`)
+  expect(accepted).toMatchObject({ version: 2, suggestion: null, content: file.content.replace('- Both differ', 'Private edit. [1]') })
+  expect(accepted.blocks.map((b: any) => b.by_hand)).toEqual([false, false])
+
+  // The text it was made for is gone after a change by hand.
+  const third = (await suggest({ version: 2 })).last.file.suggestion.uid
+  await call('PUT', path, { version: 2, content: `${accepted.content}\n\nMine.` })
+  expect((await call('POST', `${path}/suggestion/${third}/accept`)).status).toBe(409)
+  expect((await suggest({ version: 2 })).status).toBe(409)
+  expect((await suggest({ version: 3, to: 9 })).status).toBe(400)
+  editReply = { blocks: [{ type: 'paragraph', sentences: [{ text: 'No source.', sources: [] }] }] }
+  forgetTraces()
+  expect((await suggest({ version: 3 })).last).toMatchObject({ type: 'error', detail: expect.stringContaining('No source.') })
+  expect((await traceOf('edit-file')).sent).not.toContain('No source.')
+  expect((await call('GET', path)).body).toMatchObject({ version: 3, suggestion: null })
+  await remove()
+})
+
+test('moves a review from before there were files', async () => {
+  const library = (await call('POST', '/api/libraries', { name: 'Old reviews' })).body.library_uid
+  const [row] = await db.select({ id: libraries.id }).from(libraries).where(eq(libraries.uid, library))
+  await db.insert(reviews).values({ uid: 'review_old', libraryId: row!.id, topic: 'Old topic', content: {
+    language: 'English', questions: ['How?'], summary: 'Short [1].', themes: [{ title: 'Theme', text: 'Long [1].', claims: [1] }, { title: 'No text', text: '', claims: [1] }],
+    claims: [{ id: 1, paper: 'paper_x', question: 1, text: 'c', conditions: null, quote: 'q', source: 1 }], links: [],
+    sources: [{ id: 'paper_x_c0', number: 1, title: 'X', text: 't', page: 3, paperUid: 'paper_x' }], papers: [{ uid: 'paper_x', title: 'X' }], silent: [], failed: [], dropped: { claims: 0, links: 0, sentences: 0 }, cost: 0.1,
+  } })
+  expect([await moveOldReviews(), await moveOldReviews()]).toEqual([1, 0])
+  const [moved] = (await call('GET', `/api/files?library_uid=${library}`)).body
+  const { body } = await call('GET', `/api/files/${moved.file_uid}`)
+  expect(body).toMatchObject({ kind: 'review', title: 'Old topic', content: '## In short\n\nShort [1].\n\n## Theme\n\nLong [1].', review: { claims: [{ paper_uid: 'paper_x', source: 1 }] } })
+  expect(body.citations).toMatchObject([{ number: 1, paper_uid: 'paper_x', page_number: 3 }])
   await call('DELETE', `/api/libraries/${library}`)
 })
 
@@ -761,7 +993,7 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   }
   const ask = async (paper_uid?: string, chat_uid?: string, message = 'What do cats do?') => {
     const response = await app.handle(new Request('http://localhost/api/chat/auto', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, paper_uid, chat_uid }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, paper_uid, chat_uid, fresh: true }),
     }))
     return (await response.text()).trim().split('\n').map((line) => JSON.parse(line))
   }
@@ -771,7 +1003,7 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   ]
 
   // An empty library still gets a greeting or a list of papers. Anything else needs a PDF first.
-  route = { mode: 'quick' }
+  route = { mode: 'agent' }
   const explained = await ask()
   expect(explained.slice(2)).toMatchObject([
     { type: 'calls', calls: [{ id: 'web', tool: 'search_web', input: 'What do cats do?' }] },
@@ -809,50 +1041,47 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   quickReply = 'NEEDS_SEARCH'
   const rerouted = await ask()
   expect(rerouted.slice(0, 2)).toEqual(chosen('chat'))
-  expect(rerouted[2]).toEqual({ type: 'calls', calls: [{ id: 'reroute', tool: 'choose_mode', input: 'quick' }] })
+  expect(rerouted[2]).toEqual({ type: 'calls', calls: [{ id: 'reroute', tool: 'choose_mode', input: 'agent' }] })
   expect(rerouted.at(-1)).toMatchObject({ kind: 'web', content: 'Kucing itu hewan [1].' })
   expect(rerouted.at(-1).cost).toBeCloseTo(0.0095)
   quickReply = 'Cats sleep [1].'
 
   await add('Cats sleep long')
   await add('Rockets fly far')
-  route = { mode: 'quick' }
+  route = { mode: 'agent' }
   forgetTraces()
-  const quick = await ask()
-  expect(quick.slice(0, 2)).toEqual(chosen('quick'))
-  expect(quick).toHaveLength(3)
-  expect(quick[2]).toMatchObject({ type: 'answer', content: 'Cats sleep [1].', citations: [{ number: 1, text: 'Cats sleep long' }, { number: 2 }] })
-  expect(quick[2].cost).toBeCloseTo(0.0025)
-  expect(lastPrompt).toEndWith('Write in Indonesian.')
-  const { body: chat } = await call('GET', `/api/chats/${quick[2].chat_uid}`)
-  expect(chat.messages[1].steps).toMatchObject([{ tool: 'choose_mode', input: 'quick' }])
+  const agent = await ask()
+  expect(agent.slice(0, 2)).toEqual(chosen('agent'))
+  expect(agent.at(-1)).toMatchObject({ type: 'answer', content: 'Cats sleep [1].', citations: [{ number: 1, text: 'Cats sleep long' }] })
+  expect(agent.at(-1).cost).toBeCloseTo(0.0025)
+  expect(agentQuestion).toEndWith('Write in Indonesian.')
+  const { body: chat } = await call('GET', `/api/chats/${agent.at(-1).chat_uid}`)
+  expect(chat.messages[1].steps[0]).toMatchObject({ tool: 'choose_mode', input: 'agent' })
   const routing = await traceOf('choose-mode')
-  expect(JSON.parse(routing.read(routing.top, 'output')!)).toEqual({ mode: 'quick', papers: [] })
+  expect(JSON.parse(routing.read(routing.top, 'output')!)).toEqual({ mode: 'agent', papers: [] })
   // The answer keeps its own trace, so its name stays the same as without Auto.
-  expect((await traceOf('answer-question')).tree).toContainEqual(['answer-question', 'chain', undefined])
+  expect((await traceOf('run-research-agent')).tree).toContainEqual(['run-research-agent', 'agent', undefined])
 
   // The web explains a topic that the library does not cover, but not a paper the user asks about.
-  quickReply = 'Not here.\nNOT_IN_LIBRARY'
-  route = { mode: 'quick' }
+  agentReply = 'Not here.\nNOT_IN_LIBRARY'
   expect((await ask()).at(-1)).toMatchObject({ kind: 'web' })
   const searches = webSearches.length
-  route = { mode: 'quick', papers: [1] }
+  route = { mode: 'agent', papers: [1] }
   expect((await ask()).at(-1)).toMatchObject({ content: 'Not here.', missing: true })
-  route = { mode: 'quick' }
+  route = { mode: 'agent' }
   expect((await ask(uids[0])).at(-1)).toMatchObject({ content: 'Not here.' })
   expect(webSearches).toHaveLength(searches)
   expect(webSearches.join()).not.toContain('sleep long')
-  quickReply = 'Cats sleep [1].'
+  agentReply = 'Cats sleep [1].'
 
-  route = { mode: 'agent' }
-  const agent = await ask()
-  expect(agent.slice(0, 2)).toEqual(chosen('agent'))
-  expect(agent.at(-1).cost).toBeCloseTo(0.0025)
-
+  comparedThings = [{ name: 'Rockets' }, { name: 'Cats' }]
   route = { mode: 'compare', papers: [2, 1] }
   const compare = await ask()
   expect(compare.slice(0, 2)).toEqual(chosen('compare'))
-  expect(compare[2].calls.map((c: any) => c.id)).toEqual([uids[1], uids[0]])
+  expect(compare[2].calls).toEqual([{ id: 'locate', tool: 'locate_names', input: 'Rockets, Cats' }])
+  // A comparison that lacks one side is not replaced by a web page.
+  comparedThings = [{ name: 'Cats' }, { name: 'Mamba' }]
+  expect((await ask()).at(-1)).not.toHaveProperty('kind')
 
   route = { mode: 'literature' }
   const literature = await ask(uids[0])
@@ -861,8 +1090,10 @@ test('auto chooses a mode, shows and saves the choice, and asks for papers when 
   expect(literature.at(-1).cost).toBeCloseTo(0.0025) // Choosing the mode already named the language, so it is not asked again.
 
   const before = (await call('GET', `/api/chats?library_uid=${library}`)).body.length
+  comparedThings = [{ name: 'Cats', paper: 1 }]
   route = { mode: 'compare', papers: [1] }
-  expect(await ask()).toEqual([{ type: 'needs_papers', task: 'compare', paper_uids: [uids[0]] }])
+  expect(await ask()).toEqual([...chosen('compare'), { type: 'needs_papers', task: 'compare', paper_uids: [uids[0]] }])
+  comparedThings = null
   expect((await call('GET', `/api/chats?library_uid=${library}`)).body).toHaveLength(before)
 
   route = { mode: 'gaps' }
@@ -914,6 +1145,58 @@ test('suggests papers from arXiv for a question, and adds a chosen one to the li
   await call('DELETE', `/api/libraries/${library}`)
 })
 
+test('answers the same question from memory in a new chat, until the papers change or the user asks for a new search', async () => {
+  const { library, uids, remove } = await inLibrary('Answers', ['Cats sleep long'], ['Rockets fly far'])
+  const other = await inLibrary('Other answers', ['Cats sleep elsewhere'])
+  const ask = async (message: string, more: object = {}, path = 'auto') => {
+    const response = await app.handle(new Request(`http://localhost/api/chat/${path}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, library_uid: library, ...more }),
+    }))
+    return JSON.parse((await response.text()).trim().split('\n').at(-1)!)
+  }
+  route = { mode: 'agent' }
+  const first = await ask('What do cats do?')
+  expect(first.remembered_at).toBeUndefined()
+
+  failWith = 'no model may be asked'
+  const again = await ask('  what do  CATS do ')
+  expect(again).toMatchObject({ type: 'answer', content: first.content, citations: first.citations, subgraph: first.subgraph, remembered_at: first.created_at, cost: 0, steps: [] })
+  expect(again.chat_uid).not.toBe(first.chat_uid)
+  expect((await call('GET', `/api/chats/${again.chat_uid}`)).body.messages[1].remembered_at).toBe(first.created_at)
+  for (const more of [{ fresh: true }, { library_uid: other.library }, { paper_uid: uids[0] }]) expect((await ask('What do cats do?', more)).type).toBe('error')
+  expect((await ask('What do cats do?', {}, 'agent')).type).toBe('error')
+  expect((await ask('What do cats do in winter?')).type).toBe('error')
+  failWith = null
+
+  // The newest answer counts, and a chat that is deleted is forgotten.
+  agentReply = 'Cats purr [1].'
+  const newer = await ask('What do cats do?', { fresh: true })
+  expect((await ask('What do cats do?')).content).toBe('Cats purr [1].')
+  await call('DELETE', `/api/chats/${newer.chat_uid}`)
+  expect((await ask('What do cats do?')).content).toBe(first.content)
+
+  // An answer that depends on more than the papers, or that failed to find anything, is not kept.
+  agentReply = 'Not here.\nNOT_IN_LIBRARY'
+  webIsDown = true
+  await ask('Where do cats live?')
+  expect((await ask('Where do cats live?')).remembered_at).toBeUndefined()
+  webIsDown = false
+  const web = await ask('Where do cats live?')
+  expect((await ask('Where do cats live?'))).toMatchObject({ kind: 'web', remembered_at: web.created_at })
+  await db.update(chatTurns).set({ createdAt: sql`now() - interval '2 days'` })
+  expect((await ask('Where do cats live?')).remembered_at).toBeUndefined()
+  agentReply = 'Cats sleep [1].'
+  expect((await ask('What do cats do?')).remembered_at).toBe(first.created_at)
+
+  await call('DELETE', `/api/papers/${uids[1]}`)
+  expect((await ask('What do cats do?')).remembered_at).toBeUndefined()
+  const [paper] = await db.select().from(papers).where(eq(papers.uid, uids[0]!))
+  await reindexPaper(paper!, makePdf(['Cats sleep long']))
+  expect((await ask('What do cats do?')).remembered_at).toBeUndefined()
+  await remove()
+  await other.remove()
+})
+
 test('the agent does not run on an empty library', async () => {
   const empty = (await call('POST', '/api/libraries', { name: 'Empty' })).body.library_uid
   const events = await askAgent('cats?', empty)
@@ -958,4 +1241,241 @@ test('rejects bad requests with a readable reason', async () => {
   expect(typeof invalid.body.detail).toBe('string')
   expect((await call('DELETE', '/api/libraries/lib_default')).status).toBe(400)
   expect((await call('DELETE', '/api/papers/none')).status).toBe(404)
+})
+
+const stream = async (path: string, body: object) => {
+  const response = await app.handle(new Request(`http://localhost${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+  return { status: response.status, events: (await response.text()).trim().split('\n').map((line) => JSON.parse(line)) }
+}
+
+test('a cheap plan runs at once and keeps what it found out of the trace', async () => {
+  const { library, remove } = await inLibrary('Cheap plan', ['First title', 'Cats like boxes'], ['Second title', 'Rockets fly'])
+  plannedReply = { steps: [{ do: 'check_all', query: 'is about cats' }, { do: 'search_each', query: 'boxes', step: 1 }] }
+  forgetTraces()
+  const { events } = await stream('/api/chat/plan', { message: 'Which papers are about cats?', library_uid: library })
+  expect(events.filter((e) => e.type === 'calls').flatMap((e) => e.calls).map((c: any) => c.tool)).toEqual(['make_plan', 'check_papers', 'search_each', 'review_sources'])
+  expect(events.flatMap((e) => e.results ?? []).find((r: any) => r.id === 's1').found).toBe(1)
+  expect(events.at(-1)).toMatchObject({ type: 'answer', content: 'Cats sleep [1].' })
+  expect(events.at(-1).kind).toBeUndefined()
+  const { tree, sent } = await traceOf('run-plan')
+  expect(tree).toContainEqual(['write-plan-answer', 'generation', 'run-plan'])
+  expect(sent).not.toContain('Cats like boxes')
+  await remove()
+})
+
+test('a plan that uses the web waits, can be edited, and runs only once', async () => {
+  const { library, remove } = await inLibrary('Web plan', ['Cats like boxes'])
+  plannedReply = { steps: [{ do: 'web', query: 'cats news' }, { do: 'search', query: 'boxes' }] }
+  const searched = webSearches.length
+  const asked = (await stream('/api/chat/plan', { message: 'Any news about cats?', library_uid: library })).events.at(-1)
+  expect(asked).toMatchObject({ kind: 'plan', plan: { status: 'waiting', question: 'Any news about cats?' } })
+  expect(webSearches).toHaveLength(searched)
+
+  // The page was closed: the plan is still in the chat.
+  const read = async () => (await call('GET', `/api/chats/${asked.chat_uid}`)).body.messages
+  const { plan } = (await read())[1]
+  expect(plan.steps.map((s: any) => s.do)).toEqual(['web', 'search'])
+
+  const run = (steps: object[]) => stream('/api/chat/plan/run', { plan_uid: plan.uid, steps })
+  expect(await run([{ ...plan.steps[1], paper_uid: 'someone_elses' }])).toMatchObject({ status: 400 })
+  webIsDown = false
+  const edited = [{ ...plan.steps[0], query: 'cat news today' }, plan.steps[1]]
+  const { events } = await run(edited)
+  expect(webSearches.slice(searched)).toEqual(['cat news today'])
+  expect(events.at(-1)).toMatchObject({ type: 'answer', chat_uid: asked.chat_uid })
+  const messages = await read()
+  expect(messages).toHaveLength(2)
+  expect(messages[1]).toMatchObject({ content: events.at(-1).content, plan: { status: 'done' } })
+  expect(messages[1].steps.map((s: any) => s.tool)).toEqual(['make_plan', 'search_web', 'search_papers', 'review_sources'])
+  expect((await run(edited)).status).toBe(409)
+  await remove()
+})
+
+test('a plan that fails can be started again, and a cancelled one cannot', async () => {
+  const { library, remove } = await inLibrary('Failing plan', ['Cats like boxes'])
+  plannedReply = { steps: [{ do: 'web', query: 'cats news' }] }
+  const { plan } = (await stream('/api/chat/plan', { message: 'News?', library_uid: library })).events.at(-1)
+  const run = () => stream('/api/chat/plan/run', { plan_uid: plan.uid, steps: plan.steps })
+  failWith = 'No credit'
+  try {
+    expect((await run()).events.at(-1)).toMatchObject({ type: 'error' })
+  } finally {
+    failWith = null
+  }
+  expect((await call('POST', '/api/chat/plan/cancel', { plan_uid: plan.uid })).status).toBe(200)
+  expect((await run()).status).toBe(409)
+  await remove()
+})
+
+test('an unclear question is answered with options, and not asked twice', async () => {
+  const { library, remove } = await inLibrary('Unclear', ['Cats like boxes'])
+  plannedReply = { steps: [{ do: 'search', query: 'boxes' }], ask: { question: 'Which cats?', options: ['Big', 'Small'] } }
+  const ask = async (more: object) => (await stream('/api/chat/plan', { message: 'Cats?', library_uid: library, ...more })).events.at(-1)
+  expect(await ask({})).toMatchObject({ kind: 'clarify', content: 'Which cats?', options: ['Big', 'Small'] })
+  expect((await ask({ may_ask: false })).kind).toBeUndefined()
+  await remove()
+})
+
+test('keeps notes and read papers across chats, and connects them to papers and topics', async () => {
+  const { library, uids, remove } = await inLibrary('Memory', ['Alpha-RAG scores 5 on Beds against Beta-RAG'], ['Gamma-RAG scores 6 on Beds against Beta-RAG'], ['Rocket uses Fuel'])
+  const memory = async () => (await call('GET', `/api/memory?library_uid=${library}`)).body
+  expect(await memory()).toEqual({ notes: [], read: [], next: [] })
+
+  const saved = await call('POST', '/api/memory/notes', { library_uid: library, text: ' Beds is too small. ', question: 'What is Beds?', paper_uids: [uids[0]] })
+  expect(saved.status).toBe(200)
+  const { notes, next } = await memory()
+  expect(notes).toEqual([{ note_uid: saved.body.note_uid, text: 'Beds is too small.', question: 'What is Beds?', paper_uids: [uids[0]], topics: ['Beds'], created_at: expect.any(String) }])
+  expect(next.map((p: any) => p.paper_uid)).toEqual([uids[1]])
+  expect(next[0].via).toContain('Beds')
+
+  expect((await call('PUT', `/api/papers/${uids[1]}/read`, { read: true })).status).toBe(200)
+  expect(await memory()).toMatchObject({ read: [uids[1]], next: [] })
+  await call('PUT', `/api/papers/${uids[1]}/read`, { read: false })
+  expect(await memory()).toMatchObject({ read: [], next: [{ paper_uid: uids[1] }] })
+
+  const { nodes, edges } = (await call('GET', `/api/memory/graph?library_uid=${library}`)).body
+  const linked = (type: string) => edges.filter((e: any) => e.type === type).map((e: any) => [e.source, e.target])
+  expect(linked('WROTE')).toEqual([[library, saved.body.note_uid]])
+  expect(linked('FROM')).toEqual([[saved.body.note_uid, uids[0]]])
+  const beds = nodes.find((n: any) => n.properties.name === 'Beds').id
+  expect(linked('ON')).toEqual([[saved.body.note_uid, beds]])
+  expect(linked('MENTIONS')).toContainEqual([uids[1], beds])
+
+  const other = await inLibrary('Other memory', ['Alpha-RAG scores 5 on Beds against Beta-RAG'])
+  expect((await call('GET', `/api/memory?library_uid=${other.library}`)).body).toEqual({ notes: [], read: [], next: [] })
+  expect((await call('POST', '/api/memory/notes', { library_uid: other.library, text: 'Mine', paper_uids: [uids[0]] })).status).toBe(400)
+  expect((await call('POST', '/api/memory/notes', { library_uid: library, text: '  ', paper_uids: [] })).status).toBe(400)
+  expect((await call('POST', '/api/memory/notes', { library_uid: 'lib_gone', text: 'Mine', paper_uids: [] })).status).toBe(404)
+  await other.remove()
+
+  expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(200)
+  expect((await call('DELETE', `/api/memory/notes/${saved.body.note_uid}`)).status).toBe(404)
+  expect(await memory()).toEqual({ notes: [], read: [], next: [] })
+  await remove()
+})
+
+test('memory stays connected when a paper is indexed again, and leaves with its library', async () => {
+  const { library, uids, remove } = await inLibrary('Again', ['Alpha-RAG scores 5 on Beds against Beta-RAG'], ['Gamma-RAG scores 6 on Beds against Beta-RAG'])
+  await call('POST', '/api/memory/notes', { library_uid: library, text: 'Look at Beds', paper_uids: [uids[0]] })
+  const memory = async () => (await call('GET', `/api/memory?library_uid=${library}`)).body
+  const before = await memory()
+  const [paper] = await db.select().from(papers).where(eq(papers.uid, uids[0]!))
+  await reindexPaper(paper!, makePdf(['Alpha-RAG scores 5 on Beds against Beta-RAG']))
+  expect(await memory()).toEqual(before)
+
+  await call('DELETE', `/api/papers/${uids[0]}`)
+  expect(await memory()).toMatchObject({ notes: [{ text: 'Look at Beds', paper_uids: [], topics: ['Beds'] }], next: [{ paper_uid: uids[1] }] })
+
+  await remove()
+  const driver = neo4j.driver(env.neo4jUrl, neo4j.auth.basic(env.neo4jUser, env.neo4jPassword))
+  expect((await driver.executeQuery('MATCH (n:Note|Reader) RETURN count(n) AS n')).records[0]!.get('n').toNumber()).toBe(0)
+  await driver.close()
+})
+
+test('the agent can recall notes, never as a source, and never sends them to Langfuse', async () => {
+  const { library, uids, remove } = await inLibrary('Recall', ['Alpha-RAG scores 5 on Beds against Beta-RAG'], ['Gamma-RAG scores 6 on Beds against Beta-RAG'])
+  const recall = () => useGraphTool('recall_memory', { topic: 'Beds' }, library)
+  expect((await recall()).result).toMatchObject({ found: 0, added: 0 })
+  expect(lastPrompt).toContain('has not saved anything')
+
+  await call('POST', '/api/memory/notes', { library_uid: library, text: 'Secret thought about Beds', paper_uids: [uids[0]] })
+  forgetTraces()
+  const { result, answer } = await recall()
+  expect(result).toMatchObject({ found: 1, added: 0 })
+  expect(lastPrompt).toContain('Secret thought about Beds')
+  expect(lastPrompt).toContain('not evidence')
+  expect(JSON.stringify(answer.citations)).not.toContain('Secret thought')
+  const { sent } = await traceOf('run-research-agent')
+  expect(sent).toContain('recall_memory')
+  expect(sent).not.toContain('Secret thought')
+  expect(sent).not.toContain('Cats sleep [1]')
+  await remove()
+})
+
+test('search_papers can search inside one paper, and says when it cannot', async () => {
+  const hidden = await inLibrary('Hidden paper', ['Gamma title', 'Cats hide'])
+  const { library, remove } = await inLibrary('One paper', ['Alpha title', 'Cats run'], ['Beta title', 'Cats sleep'])
+  const search = async (args: object) => {
+    const { sources, note } = await createTools({ libraryUid: library }).find((tool) => tool.name === 'search_papers')!.run({ query: 'cats', ...args })
+    return { texts: sources.map((s) => s.text).sort(), note }
+  }
+  expect((await search({})).texts).toEqual(expect.arrayContaining(['Cats run', 'Cats sleep']))
+  const inside = await search({ paper: 'alpha' })
+  expect(inside.texts).toContain('Cats run')
+  expect(inside.texts).not.toContain('Cats sleep')
+  expect(await search({ paper: 'title' })).toEqual({ texts: [], note: expect.stringContaining('Several papers match') })
+  expect(await search({ paper: 'Gamma' })).toEqual({ texts: [], note: expect.stringContaining('No paper in the library is called') })
+  await remove()
+  await hidden.remove()
+})
+
+test('read_section reads one part of one paper in order, and says when it cannot', async () => {
+  const pages = ['Alpha title', 'Cats are the problem', 'Cats are sorted by box', 'Best cats score 5', ...Array.from({ length: 13 }, (_, i) => `Rockets score ${i}`), 'Cats in the appendix']
+  const { library, uids, remove } = await inLibrary('Sections', pages, ['Beta title', 'Rockets fly'])
+  const [paper] = await db.select().from(papers).where(eq(papers.uid, uids[0]!))
+  const titles = (await call('GET', `/api/papers?library_uid=${library}`)).body.map((p: any) => p.title)
+  const alpha = titles.find((t: string) => t.includes('Alpha'))
+  const sections = ['Title and authors', '1 Introduction', '2 Box Sorting', ...Array(14).fill('3 Experiments'), 'A Results']
+  for (const [position, section] of sections.entries()) {
+    await db.update(chunks).set({ section }).where(and(eq(chunks.paperId, paper!.id), eq(chunks.position, position)))
+  }
+  const readIn = async (libraryUid: string, args: object) => {
+    const { sources, note } = await createTools({ libraryUid }).find((tool) => tool.name === 'read_section')!.run({ paper: alpha, about: 'cats', ...args })
+    return { texts: sources.map((s) => s.text), note }
+  }
+  const read = (args: object) => readIn(library, args)
+
+  expect(await read({ part: 'method' })).toEqual({ texts: ['Cats are sorted by box'], note: undefined })
+
+  const results = await read({ part: 'results' })
+  expect(results.texts).toHaveLength(12)
+  expect(results.texts[0]).toBe('Best cats score 5')
+  expect(results.note).toContain('This part has 14 passages. These 12')
+  const numbers = results.texts.slice(1).map((text) => Number(text.match(/\d+/)?.[0]))
+  expect(numbers).toEqual([...numbers].sort((a, b) => a - b))
+
+  const missing = await read({ part: 'limitations' })
+  expect(missing.note).toContain('No section of this paper is recognised as its limitations')
+  expect(missing.texts.length).toBeGreaterThan(0)
+
+  expect((await read({ paper: 'Gamma', part: 'method' })).note).toContain('No paper in the library is called')
+  expect((await read({ paper: 'title', part: 'method' })).note).toContain('Several papers match')
+  const elsewhere = await inLibrary('No sections', ['Gamma title'])
+  expect((await readIn(elsewhere.library, { part: 'method' })).texts).toEqual([])
+  await elsewhere.remove()
+  await remove()
+})
+
+test('the provider can be set in the app, and its key never comes back', async () => {
+  const read = async () => (await call('GET', '/api/settings')).body
+  const before = await read()
+  const secret = 'sk-chat-1234567890'
+  const other = { url: 'https://chat.test/v1/', model: 'Chat Model' }
+
+  expect((await call('PUT', '/api/settings/chat', { ...other, url: 'chat.test' })).status).toBe(400)
+  // The key in use must not go to a new address.
+  expect((await call('PUT', '/api/settings/chat', other)).body.detail).toContain('for this address')
+  expect(await read()).toEqual(before)
+
+  const saved = await call('PUT', '/api/settings/chat', { ...other, key: secret })
+  expect(saved.body.chat).toEqual({ url: 'https://chat.test/v1', model: 'Chat Model', has_key: true, key_end: '7890', from: 'app' })
+  expect(JSON.stringify([saved.body, await read()])).not.toContain(secret)
+  expect(saved.body.general).toEqual(before.general)
+
+  // Another model at the same address keeps the key.
+  await call('PUT', '/api/settings/chat', { ...other, model: 'Second Model' })
+  await loadSettings()
+  expect([env.chatUrl, env.chatModel, env.chatKey]).toEqual(['https://chat.test/v1', 'Second Model', secret])
+
+  expect((await call('POST', '/api/settings/general/check')).body).toEqual({ works: true })
+  failWith = 'invalid key'
+  const failed = await call('POST', '/api/settings/chat/check')
+  failWith = null
+  expect(failed.status).toBe(502)
+  expect(failed.body.detail).toContain('invalid key')
+  fetchSpy.mockRejectedValueOnce(new TypeError('Unable to connect'))
+  const unreachable = await call('POST', '/api/settings/chat/check')
+  expect(unreachable).toMatchObject({ status: 502, body: { detail: 'No answer from https://chat.test/v1: Unable to connect' } })
+
+  expect((await call('DELETE', '/api/settings/chat')).body).toEqual(before)
 })

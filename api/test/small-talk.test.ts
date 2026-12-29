@@ -14,8 +14,8 @@ test('replies in the language of the message, without sources', async () => {
 })
 
 test('knows whether the library is empty', async () => {
-  expect((await reply(0)).prompt).toContain('The library is empty')
-  expect((await reply(2)).prompt).not.toContain('The library is empty')
+  expect((await reply(0)).prompt).toContain('The project is empty')
+  expect((await reply(2)).prompt).not.toContain('The project is empty')
 })
 
 test('hands a question over instead of replying to it', async () => {

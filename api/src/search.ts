@@ -1,7 +1,8 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm'
 import { db } from './db'
 import { embed } from './embeddings'
 import { mentions } from './ontology'
+import { type Part, partsOf } from './paper-parts'
 import { chunkUid } from './papers'
 import { rerank } from './rerank'
 import { chunks, libraries, papers } from './schema'
@@ -62,9 +63,33 @@ export async function findNaming(paperUid: string, first: string[], second: stri
   return (both.length > 0 ? both : named).map(({ position }) => chunkUid(paperUid, position))
 }
 
+/** The passages of all indexed papers but the named ones. */
+export async function listChunkUids({ libraryUid }: SearchScope, exceptPaperUids: string[]): Promise<string[]> {
+  const rows = await db.select({ paperUid: papers.uid, position: chunks.position }).from(chunks).innerJoin(papers, eq(chunks.paperId, papers.id)).innerJoin(libraries, eq(papers.libraryId, libraries.id))
+    .where(and(eq(papers.status, 'indexed'), libraryUid ? eq(libraries.uid, libraryUid) : undefined, notInArray(papers.uid, exceptPaperUids)))
+  return rows.map((r) => chunkUid(r.paperUid, r.position))
+}
+
+/** The passages of one part of a paper, in reading order. */
+export async function findPart(paperUid: string, part: Part): Promise<string[]> {
+  const rows = await db.select({ position: chunks.position, section: chunks.section }).from(chunks).innerJoin(papers, eq(chunks.paperId, papers.id)).where(eq(papers.uid, paperUid)).orderBy(chunks.position)
+  const parts = partsOf(rows.map((r) => r.section))
+  return rows.filter((_, i) => parts[i] === part).map((r) => chunkUid(paperUid, r.position))
+}
+
+const REVIEW_PARTS: [Part, number][] = [['abstract', 4], ['results', 4], ['method', 2], ['limitations', 2]]
+
+/** What a review reads of one paper: its abstract, what fits the topic best, and the closest passages of the parts that hold results and conditions. */
+export async function openForReview(paperUid: string, topic: string) {
+  const { vector, matches } = await findPassages(topic, { paperUid })
+  const parts = await Promise.all(REVIEW_PARTS.map(async ([part, limit]) => searchChunks(vector, { paperUid, chunkUids: await findPart(paperUid, part) }, limit)))
+  const found = new Map([...matches, ...parts.flat()].map((p) => [p.uid, p]))
+  return [...found.values()].map(({ uid, ...p }) => ({ id: uid, ...p }))
+}
+
 export async function listPapers(scope: SearchScope) {
   return db
-    .select({ uid: papers.uid, title: papers.title, status: papers.status })
+    .select({ uid: papers.uid, title: papers.title, status: papers.status, readAt: papers.readAt })
     .from(papers)
     .innerJoin(libraries, eq(papers.libraryId, libraries.id))
     .where(

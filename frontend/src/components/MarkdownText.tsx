@@ -5,6 +5,7 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { CITATION } from '../citations.ts'
+import { prepareMath } from '../math.ts'
 import { CitationMark } from './CitationMark.tsx'
 
 // Kept outside the component, so a source number is not replaced, and does not lose focus, each time the page updates.
@@ -37,26 +38,16 @@ function rehypeCitations() {
   return (tree: HastNode) => void split(tree)
 }
 
-function normalizeMathDelimiters(text: string): string {
-  return text
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_, inner) => `$$\n${inner.trim()}\n$$`)
-    .replace(/\\\(([\s\S]*?)\\\)/g, (_, inner) => `$${inner.trim()}$`)
-}
-
-export const MarkdownText: React.FC<{ content: string }> = ({ content }) => {
-  const normalized = normalizeMathDelimiters(content)
-
-  return (
-    <div className="md-body">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeCitations, rehypeKatex]}
-        // An image address can carry data out as soon as it is shown, and answers never need one.
-        disallowedElements={['img']}
-        components={COMPONENTS}
-      >
-        {normalized}
-      </ReactMarkdown>
-    </div>
-  )
-}
+export const MarkdownText: React.FC<{ content: string }> = ({ content }) => (
+  <div className="md-body">
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[rehypeCitations, rehypeKatex]}
+      // An image address can carry data out as soon as it is shown, and answers never need one.
+      disallowedElements={['img']}
+      components={COMPONENTS}
+    >
+      {prepareMath(content)}
+    </ReactMarkdown>
+  </div>
+)

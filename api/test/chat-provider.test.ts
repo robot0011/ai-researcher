@@ -1,0 +1,93 @@
+import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import { HumanMessage } from '@langchain/core/messages'
+import { callModel } from '../src/agent-model'
+import { env } from '../src/env'
+import { LLMError, generate } from '../src/llm'
+
+const before = { chatUrl: env.chatUrl, chatModel: env.chatModel }
+const keys = { CHAT_API_KEY: process.env.CHAT_API_KEY, OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY }
+const fetchSpy = spyOn(globalThis, 'fetch')
+let sent: { url: string; key: string | null; model: string }[] = []
+
+const reply = (body: unknown, status = 200) => fetchSpy.mockImplementation((async (input: string | URL | Request, init?: RequestInit) => {
+  const request = new Request(input, init)
+  sent.push({ url: request.url, key: request.headers.get('authorization'), model: ((await request.json()) as { model: string }).model })
+  return Response.json(body, { status })
+}) as unknown as typeof fetch)
+const answer = { id: 'x', object: 'chat.completion', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Hello' } }], usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 } }
+const askAgent = () => callModel([new HumanMessage('Hi')], { tools: [], mayUseTools: true })
+
+beforeEach(() => {
+  sent = []
+  Object.assign(env, { chatUrl: 'https://chat.test/v1', chatModel: 'Other Model' })
+  Object.assign(process.env, { CHAT_API_KEY: 'chat-key', OPENROUTER_API_KEY: 'router-key' })
+})
+afterEach(() => {
+  Object.assign(env, before)
+  for (const [name, value] of Object.entries(keys)) value === undefined ? delete process.env[name] : (process.env[name] = value)
+  fetchSpy.mockReset()
+})
+afterAll(() => fetchSpy.mockRestore())
+
+test('chat goes to the other provider with its own key and model', async () => {
+  reply(answer)
+  await generate('test', 'system', 'user')
+  expect((await askAgent()).cost).toBe(0)
+  const expected = { url: 'https://chat.test/v1/chat/completions', key: 'Bearer chat-key', model: 'Other Model' }
+  expect(sent).toEqual([expected, expected])
+})
+
+test('a web search stays with OpenRouter, the only one that offers it', async () => {
+  reply(answer)
+  await generate('test', 'system', 'user', { web: true })
+  expect(sent).toEqual([{ url: `${env.openRouterUrl}/chat/completions`, key: 'Bearer router-key', model: env.openRouterModel }])
+})
+
+test('a call that asks for OpenRouter stays there, with its key and model', async () => {
+  reply(answer)
+  await generate('test', 'system', 'user', { openRouter: true })
+  expect(sent).toEqual([{ url: `${env.openRouterUrl}/chat/completions`, key: 'Bearer router-key', model: env.openRouterModel }])
+})
+
+test('shows why the other provider refused a request', async () => {
+  reply({ message: 'Bad Request', errors: ['model: unknown'] }, 400)
+  await expect(generate('test', 'system', 'user')).rejects.toThrow('model: unknown')
+  await expect(askAgent()).rejects.toThrow('model: unknown')
+})
+
+test('never sends the OpenRouter key to the other provider', async () => {
+  reply(answer)
+  process.env.CHAT_API_KEY = ''
+  await expect(generate('test', 'system', 'user')).rejects.toThrow('CHAT_API_KEY is empty')
+  expect(sent).toEqual([])
+})
+
+test('limits the reply only at OpenRouter, because the other provider counts its reasoning too', async () => {
+  const limits: unknown[] = []
+  fetchSpy.mockImplementation((async (_: unknown, init?: RequestInit) => {
+    limits.push(JSON.parse(String(init?.body)).max_tokens)
+    return Response.json(answer)
+  }) as unknown as typeof fetch)
+  await generate('test', 'system', 'user', { maxTokens: 50 })
+  env.chatUrl = env.openRouterUrl
+  await generate('test', 'system', 'user', { maxTokens: 50 })
+  expect(limits).toEqual([undefined, 50])
+})
+
+test('an unknown price is still an error with OpenRouter', async () => {
+  env.chatUrl = env.openRouterUrl
+  reply(answer)
+  await expect(askAgent()).rejects.toThrow('price')
+})
+
+test('a reply that takes too long is a failure of the model, so one slow paper does not end a whole task', async () => {
+  fetchSpy.mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'))
+  const failed = generate('test', 'system', 'user')
+  await expect(failed).rejects.toBeInstanceOf(LLMError)
+  await expect(failed).rejects.toThrow('did not answer in time')
+})
+
+test('a request that the user stops is not a failure of the model', async () => {
+  fetchSpy.mockRejectedValue(new DOMException('Stopped.', 'AbortError'))
+  await expect(generate('test', 'system', 'user')).rejects.toMatchObject({ name: 'AbortError' })
+})

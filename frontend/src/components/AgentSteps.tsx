@@ -1,31 +1,46 @@
 import React from 'react'
 import { AgentStep } from '../types.ts'
 import { modeLabel } from '../tasks.ts'
-import { BookOpen, Combine, FileText, Globe, Loader2, MessagesSquare, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
+import { BookOpen, Combine, GitCompareArrows, PenLine, FileSearch, FileText, Globe, ListChecks, ListTodo, Loader2, MessagesSquare, NotebookPen, Network, Route, Table2, TriangleAlert, Waypoints, Wrench } from 'lucide-react'
 
-const PLANS: Record<string, string> = { text: 'the text', list: 'the graph and the text', chain: 'the graph and the text' }
-const CHOICES: Record<string, (input: string) => string | undefined> = { read_chat: (input) => input, choose_mode: modeLabel, plan_search: (input) => PLANS[input] }
+const CHOICES: Record<string, (input: string) => string | undefined> = { read_chat: (input) => input, choose_mode: modeLabel }
 
 const TOOLS: Record<string, { label: string; icon: typeof Wrench; unit?: string }> = {
   read_chat: { label: 'Understood as', icon: MessagesSquare },
   choose_mode: { label: 'Auto chose', icon: Route },
-  plan_search: { label: 'Looks up in', icon: Route },
+  make_plan: { label: 'Planned', icon: ListTodo, unit: 'steps' },
+  check_papers: { label: 'Checked every paper for', icon: ListChecks, unit: 'papers' },
+  search_each: { label: 'Looked in each paper found for', icon: FileSearch },
+  review_sources: { label: 'Checked', icon: ListTodo, unit: 'more searches' },
   search_papers: { label: 'Searched papers', icon: BookOpen },
+  read_section: { label: 'Read a section', icon: FileText },
   query_facts: { label: 'Looked up results', icon: Table2 },
   explore_graph: { label: 'Explored graph', icon: Network },
   follow_links: { label: 'Followed links', icon: Waypoints },
+  recall_memory: { label: 'Read your notes', icon: NotebookPen, unit: 'saved' },
   read_paper: { label: 'Read', icon: FileText, unit: 'notes' },
+  locate_names: { label: 'Looked for', icon: BookOpen, unit: 'names' },
+  choose_aspects: { label: 'Chose what to compare', icon: ListChecks, unit: 'aspects' },
+  fill_row: { label: 'Compared', icon: GitCompareArrows, unit: 'cells' },
+  compare_scores: { label: 'Lined up scores from', icon: Table2, unit: 'scores' },
   combine_notes: { label: 'Combined', icon: Combine, unit: 'points' },
+  check_gap: { label: 'Checked if already done:', icon: ListChecks, unit: 'papers' },
+  suggest_studies: { label: 'Suggested studies for', icon: PenLine, unit: 'ideas' },
+  plan_questions: { label: 'Split into questions', icon: ListTodo, unit: 'questions' },
+  read_for_review: { label: 'Read', icon: FileText, unit: 'findings' },
+  link_claims: { label: 'Compared', icon: GitCompareArrows, unit: 'relations' },
+  write_review: { label: 'Wrote', icon: PenLine, unit: 'themes' },
+  edit_text: { label: 'Edited:', icon: PenLine, unit: 'versions' },
   search_web: { label: 'Searched the web', icon: Globe },
   search_arxiv: { label: 'Searched arXiv', icon: Globe },
 }
 
 function describeResult(step: AgentStep): string {
-  if (step.error) return step.error
+  if (step.error) return step.found ? `${step.found} found, but ${step.error}` : step.error
   if (step.found === undefined) return 'working...'
-  if (step.found === 0) return 'nothing found'
+  if (step.found === 0) return step.tool === 'review_sources' ? 'nothing missing' : 'nothing found'
   const unit = TOOLS[step.tool]?.unit
-  if (unit) return `${step.found} ${step.found === 1 ? unit.slice(0, -1) : unit}`
+  if (unit) return `${step.found} ${step.found === 1 ? unit.replace(/(?<=search)es$|s$/, '') : unit}`
   return `${step.found} found${step.added === step.found ? '' : `, ${step.added} new`}`
 }
 
