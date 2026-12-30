@@ -12,6 +12,8 @@ import { describeSources, observeAgent } from './tracing'
 import { explainFromWeb } from './web'
 
 const PLAN_STEP = 'plan'
+/** A slow provider must not hold up the whole plan. A paper that takes longer is named in the answer. */
+const CHECK_REPLY = 60_000
 const CHECKED_PASSAGES = 8
 
 /** A plan as it is kept in the chat. It holds the full question, because the message may only have been a follow-up. */
@@ -60,7 +62,7 @@ export async function* answerWithPlan(question: string, scope: SearchScope, { si
   yield { type: 'results', results: [{ id: PLAN_STEP, found: steps.length, added: steps.length }] }
 
   if (ask) yield clarify(ask, cost)
-  else if (needsApproval(steps, papers)) yield { ...waiting(cost), kind: 'plan', content: '', plan: toStore(question, language, scope, steps, papers) }
+  else if (needsApproval(steps, papers, env.chatUrl === env.openRouterUrl)) yield { ...waiting(cost), kind: 'plan', content: '', plan: toStore(question, language, scope, steps, papers) }
   else {
     for await (const event of runSteps(question, language, steps, papers, scope, signal)) yield event.type === 'answer' ? { ...event, cost: event.cost + cost } : event
   }
@@ -96,7 +98,7 @@ export const runSteps = (question: string, language: string, steps: PlanStep[], 
         const { explanation, cost } = await explainFromWeb({ question: query, language, generate: (system, user) => generate('explain-from-web', system, user, { web: true, signal }) })
         return { sources: explanation?.sources ?? [], cost }
       },
-      generate: (name, system, user) => generate(name, system, user, { ...(name === 'write-plan-answer' ? { hidden: true } : { json: true }), ...(name === 'check-paper' && { maxTokens: 300 }), signal }),
+      generate: (name, system, user) => generate(name, system, user, { ...(name === 'write-plan-answer' ? { hidden: true } : { json: true }), ...(name === 'check-paper' && { maxTokens: 300, timeout: CHECK_REPLY }), signal }),
     })
     for await (const event of run) {
       signal?.throwIfAborted()

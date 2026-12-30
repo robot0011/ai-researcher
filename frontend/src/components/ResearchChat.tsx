@@ -383,7 +383,7 @@ export const ResearchChat: React.FC<ResearchChatProps> = ({
                     </div>
                   )}
 
-                  {(m.file_uid || (m.task && canNote(m))) && <SaveFile fileUid={m.file_uid} onSave={() => onSaveFile(m)} onOpen={onOpenFile} />}
+                  {(m.file_uid || (!isUser && canNote(m))) && <SaveFile fileUid={m.file_uid} onSave={() => onSaveFile(m)} onOpen={onOpenFile} />}
 
                   {!isUser && question && canNote(m) && (
                     <NoteForm

@@ -15,7 +15,7 @@ const LONGEST_FOLLOW_UP = 300
 
 const COMPLETE_PROMPT = `You prepare the last message of a chat for a search that cannot see the chat. You do not answer it.
 First read the last message as if there were no conversation, and note in "missing" what a stranger would have to ask back: what "it", "those papers" or "the second" stands for, or a subject that is left out. Leave "missing" empty if a stranger could act on the message, if it starts a new topic, or if it only greets, thanks or reacts.
-- "Which papers ..." or "which methods ..." lacks nothing: it asks about all papers of the user, also when the conversation was about only some. So never note "which papers" as missing, unless the message says "those", "these" or the like.
+- "Which papers ...", "which methods ...", "every paper", "each paper" or "all papers" lacks nothing, in any language: it asks about all papers of the user, also when the conversation was about only some, or searched for new ones by topic or year. So never note "which papers" as missing, unless the message says "those", "these" or the like.
 - If something is missing, rewrite the message in "question" as one full question or request that fills it in from the conversation. That is what the latest turn is about, unless the message points further back.
 - If nothing is missing, copy the message into "question" without any change.
 - Keep the language and the meaning. Add nothing that the user did not ask, and no facts from the answers. When it is unclear what the user means, copy the message.
@@ -25,6 +25,7 @@ Examples, after the user asked "What is Alpha?":
 - "jelasin lebih detail dong" is {"missing": "what to explain", "question": "Jelaskan Alpha lebih detail"}
 - "What is Beta?" is {"missing": "", "question": "What is Beta?"}
 - "Which methods need no training?" is {"missing": "", "question": "Which methods need no training?"}
+- "What data does each paper use?" is {"missing": "", "question": "What data does each paper use?"}
 - "thanks!" is {"missing": "", "question": "thanks!"}
 Reply with only JSON that has the keys "missing" and "question", as in the examples.`
 

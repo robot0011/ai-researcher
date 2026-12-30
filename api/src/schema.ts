@@ -106,7 +106,7 @@ export const projectFiles = pgTable(
     id: id(),
     uid: text().notNull().unique(),
     libraryId: integer('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
-    kind: text({ enum: ['compare', 'gaps', 'review', 'proposal'] }).notNull(),
+    kind: text({ enum: ['compare', 'gaps', 'review', 'proposal', 'answer'] }).notNull(),
     title: text().notNull(),
     content: text().notNull(),
     sources: jsonb().$type<Citation[]>().notNull(),

@@ -181,7 +181,7 @@ flowchart TD
     planner -->|"unclear"| ask([One question<br/>with options]):::person
     ask --> planner
     planner --> check["Code checks the steps<br/>and estimates the cost"]:::code
-    check -->|"web, or more<br/>than 10 papers"| approve([User runs, changes<br/>or cancels the plan]):::person
+    check -->|"web, or more than<br/>10 papers at OpenRouter"| approve([User runs, changes<br/>or cancels the plan]):::person
     check -->|"cheap"| run
     approve -->|"checked again"| run["Code runs the steps,<br/>independent ones together"]:::code
     run <--> tools["search · check_all<br/>search_each · web"]:::data
@@ -384,6 +384,7 @@ flowchart TB
 - **Code decides when it is complete** (`nextPart` in `proposal.ts`). "I do not know yet" is an answer, and the file then says "Not decided yet". Nothing is filled in for the user.
 - **The user does not wait for suggestions.** The answer field is there at once, and an earlier answer can be changed.
 - **Suggestions are checked.** One with a number that its sources do not have is dropped. For data, it must name data that a paper of the project tested on.
+- **A question that was already tested is marked** (`findTested`). A model compares the question with the experiments and only names rows. The method, data and score that the user sees come from the table. The finished plan is checked the same way, also when the user wrote the question. If the check fails, the plan says so.
 - **The file says who decided what**: from a paper with its page, written by the user, or suggested by the AI.
 - **It makes no claim to be new.** The file says that the idea was compared only with the papers in the project.
 
@@ -391,7 +392,7 @@ It is saved as the answer of its chat turn (`proposals.ts`), so it is still ther
 
 ## Files
 
-A file is a comparison, a list of gaps, a literature review or a research plan (`project-files.ts`, table `files`). Each is kept as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
+A file is a comparison, a list of gaps, a literature review, a research plan or an answer of the chat (`project-files.ts`, table `files`). An answer of the chat is kept when the user clicks **Save to Files**, and each of the others as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
 
 `blocks.ts` cuts the text into headings, paragraphs, list items and tables. The file keeps the blocks that came out of a checked step, and any other block is shown as "Edited by hand", or as "Your words" in a research plan. A file has a version, and a change made on an old one is refused.
 

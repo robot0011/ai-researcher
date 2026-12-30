@@ -152,6 +152,7 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
     const source = Number(user.match(/<experiment source="(\d+)"/)?.[1] ?? 1)
     return json({ options: [{ text: 'Private option with PopQA.', sources: [source] }, { text: 'It wins by 77 points.', sources: [source] }] })
   }
+  if (/"tested": \[/.test(system)) return json({ tested: [] })
   if (/"steps": \[/.test(system)) return json({ title: 'Private title', background: [{ text: 'Private background.', sources: [1] }], steps: ['Private step.'], risks: ['Private risk.'] })
   if (/"questions": \["/.test(system)) return json({ questions: ['How long?', 'How far?', 'How often?'] })
   if (/"answers": \[/.test(system)) {
@@ -657,9 +658,16 @@ test('keeps a comparison as a file that the user can change, and shows what was 
   expect(file.blocks.map((b: any) => b.by_hand)).toEqual([false, false])
   expect((await save(await task('gaps'))).body).toMatchObject({ kind: 'gaps' })
 
-  // Only a saved answer of Compare or Gaps becomes a file, never text from the request.
+  // An ordinary answer becomes a file only when the user asks, with the text of the saved chat and not of the request.
   const plain = (await call('POST', '/api/chat/message', { message: 'cats?', library_uid: library })).body
-  expect((await save(plain)).status).toBe(400)
+  expect(plain.file_uid).toBeUndefined()
+  const { body: kept } = await save({ ...plain, content: 'Text from the request' })
+  expect(kept).toMatchObject({ kind: 'answer', title: 'cats?', content: plain.content, citations: plain.citations })
+  // The chat knows it after a reload, and a second click makes no second file.
+  expect((await call('GET', `/api/chats/${plain.chat_uid}`)).body.messages[1].file_uid).toBe(kept.file_uid)
+  expect((await save(plain)).body.file_uid).toBe(kept.file_uid)
+  const noSources = (await call('POST', '/api/chat/message', { message: 'nothing?', library_uid: null })).body
+  if (noSources.chat_uid) expect((await save(noSources)).status).toBe(400)
   expect((await save({ ...answer, created_at: new Date(0).toISOString() })).status).toBe(404)
 
   const edit = (body: object) => call('PUT', `/api/files/${file.file_uid}`, body)
@@ -675,7 +683,7 @@ test('keeps a comparison as a file that the user can change, and shows what was 
   await call('DELETE', `/api/papers/${uids[1]}`)
   expect((await call('GET', `/api/files/${file.file_uid}`)).body).toEqual(edited)
   const list = (await call('GET', `/api/files?library_uid=${library}`)).body
-  expect(list.map((f: any) => [f.kind, f.title])).toEqual([['compare', 'My table'], ['gaps', 'Compare them']])
+  expect(list.map((f: any) => [f.kind, f.title])).toEqual([['compare', 'My table'], ['answer', 'cats?'], ['gaps', 'Compare them']])
 
   expect((await call('DELETE', `/api/files/${file.file_uid}`)).status).toBe(200)
   expect((await call('GET', `/api/files/${file.file_uid}`)).status).toBe(404)
@@ -1485,7 +1493,7 @@ test('builds a research plan from questions, and keeps it as a file', async () =
   forgetTraces()
   const suggested = (await call('POST', `/api/proposals/${uid}/suggest`, { part: 'question' })).body
   // The option with an invented number is gone.
-  expect(suggested.proposal.suggestions.question).toEqual([{ text: 'Private option with PopQA.', sources: [1] }])
+  expect(suggested.proposal.suggestions.question).toEqual([{ text: 'Private option with PopQA.', sources: [1], tested: null }])
   expect(suggested.citations).toHaveLength(1)
   expect((await traceOf('suggest-for-proposal')).sent).not.toMatch(/Private option|longer texts|is tested on/)
 

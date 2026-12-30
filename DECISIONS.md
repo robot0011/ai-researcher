@@ -287,7 +287,7 @@ This document records the key architectural decisions made during the design and
 
 - **Status**: Accepted as a mode of its own, not measured yet (December 2026)
 - **Context**: The agent opens a few papers and stops, so lists over many papers stay incomplete: 30 of 52 were complete with 50 papers. Checking every paper fixes the cause but costs more, and a web search sends words to another company. Both should be the user's choice.
-- **Decision**: A planner writes all steps, code checks and runs them, and one reviewer may add searches once. Code asks for approval when a plan searches the web or checks more than 10 papers. The user can change words, remove steps, run or cancel. An unclear question gets one question back.
+- **Decision**: A planner writes all steps, code checks and runs them, and one reviewer may add searches once. Code asks for approval when a plan searches the web or checks more than 10 papers. Since 30 December 2026, many papers need approval only when OpenRouter answers, because another provider such as Coding Portal is not paid for each call. The user can change words, remove steps, run or cancel. An unclear question gets one question back.
 - **Consequences**:
   * *Pros*: The steps, the price and the web words are visible before anything happens. Every paper is checked, and a failed check is named.
   * *Cons*: About $0.007 for a list over 20 papers and $0.012 with a web search, in a few trials. A plan cannot react to a surprise except in the one review. One more click for big questions.

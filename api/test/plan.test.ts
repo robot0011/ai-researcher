@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import type { FoundSource } from '../src/agent'
 import { LLMError } from '../src/llm'
 import { type PlanStep, findProblem, makePlan, needsApproval } from '../src/plan'
-import { type RunOptions, runPlan } from '../src/plan-run'
+import { type RunOptions, answerPrompt, runPlan } from '../src/plan-run'
 
 const papers = [{ uid: 'a', title: 'Alpha' }, { uid: 'b', title: 'Beta <b>' }, { uid: 'c', title: 'Gamma' }]
 
@@ -50,12 +50,13 @@ test('asks the user only when it may', async () => {
   expect((await plan({ mayAsk: false }, ask).run).ask).toBeNull()
 })
 
-test('code decides what needs approval: the web and many papers', () => {
+test('code decides what needs approval: the web, and many papers at OpenRouter', () => {
   const many = Array.from({ length: 11 }, (_, i) => ({ uid: `p${i}`, title: `P${i}` }))
-  expect(needsApproval([step('s1', 'search')], papers)).toBe(false)
-  expect(needsApproval([step('s1', 'check_all')], papers)).toBe(false)
-  expect(needsApproval([step('s1', 'check_all')], many)).toBe(true)
-  expect(needsApproval([step('s1', 'web')], papers)).toBe(true)
+  expect(needsApproval([step('s1', 'search')], papers, true)).toBe(false)
+  expect(needsApproval([step('s1', 'check_all')], papers, true)).toBe(false)
+  expect(needsApproval([step('s1', 'check_all')], many, true)).toBe(true)
+  expect(needsApproval([step('s1', 'check_all')], many, false)).toBe(false)
+  expect(needsApproval([step('s1', 'web')], papers, false)).toBe(true)
 })
 
 test('an edited plan is checked again', () => {
@@ -66,6 +67,11 @@ test('an edited plan is checked again', () => {
   expect(findProblem([step('s1', 'search', { query: ' ' })], papers)).toContain('no text')
   expect(findProblem([step('s1', 'search'), step('s1', 'search')], papers)).toContain('twice')
   expect(findProblem(Array.from({ length: 9 }, (_, i) => step(`s${i}`, 'search')), papers)).toContain('at most')
+})
+
+test('the answer speaks of years only when the question does', () => {
+  expect(answerPrompt('English', 'Which papers from 2026 use a robot?')).toContain('the years were not checked')
+  expect(answerPrompt('English', 'Which robots does each paper use?')).not.toContain('years')
 })
 
 const passage = (paperUid: string, text: string): FoundSource => ({ id: `${paperUid}:${text}`, title: papers.find((p) => p.uid === paperUid)!.title, text, page: 1, paperUid })
@@ -121,6 +127,23 @@ test('a paper fits only with a passage that shows it, and one that could not be 
   expect(result).toMatchObject({ found: 0 })
   expect(result!.error).toContain('1 of 3 papers could not be checked')
   expect(written).toBe('')
+})
+
+test('a paper whose check took too long is named, and not waited for again and again', async () => {
+  let asked = 0
+  const { events } = await collect([step('s1', 'check_all')], {
+    generate: async (name, _, user) => {
+      if (name === 'check-paper' && user.includes('Gamma')) {
+        asked++
+        throw new LLMError('No answer in time', { cause: new DOMException('late', 'TimeoutError') })
+      }
+      return { text: name === 'check-paper' ? '{"fits": true, "sources": [1]}' : name === 'review-sources' ? '{"missing": []}' : 'Done [1].', cost: 0 }
+    },
+  })
+  const [result] = events.filter((e) => e.type === 'results').flatMap((e) => e.results)
+  expect(result).toMatchObject({ found: 2 })
+  expect(result!.error).toContain('1 of 3 papers could not be checked')
+  expect(asked).toBe(2)
 })
 
 test('a paper whose check was refused is checked again', async () => {

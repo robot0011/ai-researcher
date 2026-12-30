@@ -185,14 +185,28 @@ const readEvents = (res: Response, onSteps: OnSteps) =>
   })
 
 /** Shows the steps as they come in, until `finish` returns a result. */
-async function readUntil<T>(res: Response, onSteps: OnSteps, finish: (event: AgentEvent, steps: AgentStep[]) => T | null): Promise<T> {
+/** The API sends at least an empty line every 30 seconds. When it dies, the dev server does not close the connection. */
+const LONGEST_SILENCE_MS = 75_000
+
+function orSilence<T>(reading: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const silence = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The server stopped responding before the answer was finished. Ask again.')), ms)
+  })
+  return Promise.race([reading, silence]).finally(() => clearTimeout(timer))
+}
+
+export async function readUntil<T>(res: Response, onSteps: OnSteps, finish: (event: AgentEvent, steps: AgentStep[]) => T | null, silenceMs = LONGEST_SILENCE_MS): Promise<T> {
   if (!res.body) throw new Error('The agent sent no response.')
 
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let steps: AgentStep[] = []
   let buffer = ''
   while (true) {
-    const { done, value } = await reader.read()
+    const { done, value } = await orSilence(reader.read(), silenceMs).catch((error: unknown) => {
+      void reader.cancel().catch(() => {})
+      throw error
+    })
     if (done) break
     buffer += value
     const lines = buffer.split('\n')

@@ -9,7 +9,7 @@ export interface TextChunk {
   text: string
 }
 
-// The title is the largest horizontal text. arXiv prints a larger stamp sideways.
+// The title is the largest horizontal text. arXiv prints a larger stamp sideways, and some journals a larger first letter of the text.
 export function findTitle(items: PageItem[]): string {
   const size = (item: PageItem) => (item.transform[1] === 0 ? (item.transform[3] ?? 0) : 0)
   const largest = Math.max(0, ...items.filter((item) => item.str.trim()).map(size))
@@ -24,7 +24,8 @@ export function findTitle(items: PageItem[]): string {
     title += `${line === item.transform[5] ? '' : ' '}${small ? readSmallCaps(item.str) : item.str}`
     line = item.transform[5]
   }
-  return title.replace(/\s+/g, ' ').replaceAll(' :', ':').trim().slice(0, 300)
+  const found = title.replace(/\s+/g, ' ').replaceAll(' :', ':').trim().slice(0, 300)
+  return found.length > 1 ? found : findTitle(items.filter((item) => !isLarge(item))) || found
 }
 
 export function findAbstract(pages: string[]): string {

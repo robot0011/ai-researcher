@@ -432,7 +432,7 @@ export default function App() {
               borderColor: showsFiles ? 'var(--border-active)' : undefined,
               color: showsFiles ? 'var(--accent-primary)' : undefined,
             }}
-            title={showsFiles ? 'Hide the files' : 'Your comparisons, gaps, reviews and research plans'}
+            title={showsFiles ? 'Hide the files' : 'Your comparisons, gaps, reviews, research plans and saved answers'}
           >
             <Files style={{ width: 14, height: 14 }} />
             <span>Files</span>

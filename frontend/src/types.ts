@@ -131,7 +131,8 @@ export interface Proposal {
   from_gap: boolean
   /** A text of null: the user does not know it yet. */
   answers: Partial<Record<ProposalPart, { text: string | null; from: 'user' | 'ai'; sources: number[] }>>
-  suggestions: Partial<Record<ProposalPart, { text: string; sources: number[] }[]>>
+  /** `tested` holds experiments that already tested a question. Null: it could not be checked. */
+  suggestions: Partial<Record<ProposalPart, { text: string; sources: number[]; tested?: { text: string; source: number }[] | null }[]>>
 }
 
 /** What a paper really tested. */
@@ -209,7 +210,8 @@ interface ReviewedPaper {
 
 export interface FileSummary {
   file_uid: string
-  kind: Tool
+  /** `answer` is an answer of the chat that the user saved. */
+  kind: Tool | 'answer'
   title: string
   updated_at: string
 }

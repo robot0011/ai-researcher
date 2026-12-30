@@ -25,7 +25,7 @@ import { TASKS } from './paper-tasks'
 import { REVIEW_PAPERS } from './review'
 import { runReview, toReviewFile } from './reviews'
 import { findProblem } from './plan'
-import { acceptSuggestion, changeFile, createFile, deleteFile, findTaskAnswer, keepAnswer, listFiles, readFile, refuseSuggestion, suggestChange } from './project-files'
+import { acceptSuggestion, changeFile, createFile, deleteFile, findSavedAnswer, keepAnswer, listFiles, readFile, refuseSuggestion, saveAnswer, suggestChange } from './project-files'
 import { ProposalRefused, answerPart, finishProposal, startProposal, suggestFor } from './proposals'
 import { listPaperUids, listPapers } from './search'
 import { streamLines } from './stream'
@@ -241,7 +241,7 @@ const questionBody = t.Composite([chatBody, t.Object({ fresh: t.Optional(t.Boole
 type ChatTurn = Pick<typeof chatBody.static, 'message' | 'library_uid' | 'chat_uid'>
 
 async function withChat(body: ChatTurn, answer: StoredAnswer, memoryKey?: string | null) {
-  const library = body.library_uid && 'task' in answer ? await findLibrary(body.library_uid) : null
+  const library = body.library_uid && answer.task ? await findLibrary(body.library_uid) : null
   const kept = { ...answer, ...(library && { file_uid: await keepAnswer(library.id, body.message, answer) }) }
   const saved = await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer: kept, memoryKey })
   // A remembered answer means that the same message was read before.
@@ -605,14 +605,14 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
   .post(
     '',
     async ({ body }) => {
-      const found = await findTaskAnswer(body.chat_uid, body.created_at)
+      const found = await findSavedAnswer(body.chat_uid, body.created_at)
       if (!found) return status(404, { detail: 'This answer is no longer in the chat' })
-      const uid = await keepAnswer(found.libraryId, found.question, found.answer)
-      return uid ? showFile(uid) : status(400, { detail: 'Only a comparison or a list of gaps can be saved as a file' })
+      const uid = await saveAnswer(found)
+      return uid ? showFile(uid) : status(400, { detail: 'Only an answer with sources can be saved as a file' })
     },
     {
       body: t.Object({ chat_uid: t.String(), created_at: t.String({ maxLength: 40 }) }),
-      detail: { description: 'Keeps a saved answer of Compare or Gaps as a file. New answers are kept without this, and have a `file_uid`. The answer is named by its chat and its time, and its text is read from the chat.' },
+      detail: { description: 'Keeps a saved answer as a file, if it has sources. New answers of Compare and Gaps are kept without this, and have a `file_uid`. The answer is named by its chat and its time, and its text is read from the chat.' },
     },
   )
   .post(
@@ -625,7 +625,7 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
       const library = await findLibrary(body.library_uid)
       if (!library) return status(404, { detail: 'Project not found' })
       const included = (await Promise.all([...new Set(body.file_uids)].map(readFile))).filter((f) => f !== null)
-      if (included.length < new Set(body.file_uids).size || included.some((f) => f.libraryUid !== body.library_uid || f.kind === 'review' || f.kind === 'proposal')) {
+      if (included.length < new Set(body.file_uids).size || included.some((f) => f.libraryUid !== body.library_uid || !(f.kind === 'compare' || f.kind === 'gaps'))) {
         return status(400, { detail: 'Only comparisons and gaps saved in this project can go into a review' })
       }
       return streamLines(request, async function* (signal) {
