@@ -61,7 +61,7 @@ const NO_ASK_RULE = '- "ask" is always null.'
 const planPrompt = (mayUseWeb: boolean, mayAsk: boolean) => `You plan how a question about a library of research papers is answered. You do not answer it. Today is ${new Date().toISOString().slice(0, 10)}.
 The steps you can use are:
 - "search" finds passages about one fact. "paper" is the number of the paper that states it, or null for the whole library.
-- "check_all" opens every paper and decides whether it fits. Use it when the answer is a list of papers, or a count of them. "query" is one condition that a paper meets or not. Name what a passage can show, never what is absent: for papers that do not use Alpha, check "uses Alpha", and the papers that do not fit are the answer.
+- "check_all" opens every paper and decides whether it fits. Use it when the answer is a list of papers, or a count of them. "query" is one condition that a paper meets or not. Name what a passage can show, never what is absent: for papers that do not use Alpha, check "uses Alpha", and the papers that do not fit are the answer. For a question about every paper, the condition is what it asks for: for the batch size of each paper, check "states a batch size". Passages rarely say when a paper was published, so a year of publication is never part of a query.
 - "search_each" looks for one fact in every paper that an earlier "check_all" step found. "step" is the position of that step, starting at 1.
 ${mayUseWeb ? WEB_STEP : ''}Rules:
 - Use as few steps as the question needs, at least one and at most ${MOST_STEPS}. Write one "search" for each separate fact and paper.
@@ -139,6 +139,6 @@ export function stepCost(step: PlanStep, papers: TaskPaper[]): number {
 
 export const estimateCost = (steps: PlanStep[], papers: TaskPaper[]) => BASE_COST + steps.reduce((sum, s) => sum + stepCost(s, papers), 0)
 
-/** The model never decides this. A web step always waits, because its words leave the app. */
-export const needsApproval = (steps: PlanStep[], papers: TaskPaper[]) =>
-  steps.some((s) => s.do === 'web' || (s.do === 'check_all' && papers.length > FREE_CHECKS))
+/** The model never decides this. A web step always waits, because its words leave the app. Many checks wait only where each call is paid for. */
+export const needsApproval = (steps: PlanStep[], papers: TaskPaper[], paysPerCall: boolean) =>
+  steps.some((s) => s.do === 'web' || (s.do === 'check_all' && paysPerCall && papers.length > FREE_CHECKS))

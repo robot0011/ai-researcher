@@ -1,5 +1,5 @@
 import { type LangfuseAgent, startActiveObservation } from '@langfuse/tracing'
-import { type AgentEvent, FINISH_PROMPT, FOCUS_RULE, SYSTEM_PROMPT, runAgent } from './agent'
+import { type AgentEvent, FACTS_RULE, FINISH_PROMPT, FOCUS_RULE, HISTORY_RULE, SYSTEM_PROMPT, runAgent } from './agent'
 import { callModel } from './agent-model'
 import { type ClarifyAnswer, type PlanAnswer, answerWithPlan } from './answer-plan'
 import { writeAnswer } from './answer-writer'
@@ -7,7 +7,9 @@ import { recentQuestions } from './chats'
 import { type NeedsPapers, runComparison } from './compare'
 import { embed } from './embeddings'
 import { env } from './env'
+import type { History } from './follow-up'
 import { GAP_QUERIES, LIMITATIONS_QUERY, findGaps } from './gaps'
+import { describeFact, recallFacts } from './graph-memory'
 import { openLibrary } from './library-names'
 import { type LiteratureAnswer, nameLanguage, suggestPapers } from './literature'
 import { LLMError, SHORT_REPLY, generate, searchWeb } from './llm'
@@ -18,7 +20,7 @@ import { type Mode, chooseRoute, papersForGaps } from './route'
 import { type SearchScope, type Source, findPart, findPassages, listChunkUids, listPapers, searchChunks } from './search'
 import { type ChatReply, replyToChat } from './small-talk'
 import { mergeParts, splitQuestion } from './split-question'
-import { MAX_QUERY, MEMORY_TOOL, NOT_SENT, createTools, traceTool } from './tools'
+import { FACTS_STEP, MAX_QUERY, MEMORY_NOTE, MEMORY_TOOL, NOT_SENT, createTools, traceTool } from './tools'
 import { describeSources, observeAgent } from './tracing'
 import { WEB_RULE, WEB_TOOL, type WebAnswer, createWebTool, explainFromWeb } from './web'
 
@@ -88,7 +90,9 @@ export type AutoEvent = AnswerEvent | PlanAnswer | ClarifyAnswer | LiteratureAns
 interface AgentOptions {
   signal?: AbortSignal
   language?: string
-  /** What the user typed. With it, the agent may look up on the web what the papers lack, and a plan may take over. The evaluation leaves it out. */
+  /** The earlier turns of the chat. */
+  history?: History
+  /** What the user typed. With it, the agent may look up on the web what the papers lack, remembers facts about the user, and a plan may take over. The evaluation leaves it out. */
   typed?: string
   /** False if the question holds words from the papers. A plan sends its own words to the web, not only typed ones. */
   mayUseWeb?: boolean
@@ -123,17 +127,21 @@ export async function* answerWithAgent(question: string, scope: SearchScope, opt
 const searchWithAgent = (
   question: string,
   scope: SearchScope,
-  { signal, language, typed }: AgentOptions,
+  { signal, language, typed, history }: AgentOptions,
 ): AnswerEvents =>
   observeAgent('run-research-agent', { input: question, metadata: { ...scope } }, signal, async function* (agent) {
     let recalled = false
-    for await (const event of streamAgent(question, scope, { language, typed, signal })) {
-      if (event.type === 'calls') recalled ||= event.calls.some((c) => c.tool === MEMORY_TOOL)
+    let isPrivate = history?.isPrivate ?? false
+    for await (const event of streamAgent(question, scope, { language, typed, history, signal })) {
+      if (event.type === 'calls') {
+        recalled ||= event.calls.some((c) => c.tool === MEMORY_TOOL && c.id !== FACTS_STEP.id)
+        isPrivate ||= event.calls.some((c) => c.tool === MEMORY_TOOL)
+      }
       if (event.type === 'answer') {
         // Without a source an answer from the notes looks like a gap in the library, and Auto would search the web for it.
         if (recalled) event.missing = false
         else if (event.sources.length > 0 && event.sources.every((s) => s.url && !s.paperUid)) Object.assign(event, { kind: 'web', missing: true })
-        agent.update({ output: recalled ? NOT_SENT : event.content, metadata: { stopped: event.stopped ?? 'finished', cited: describeSources(event.sources) } })
+        agent.update({ output: isPrivate ? NOT_SENT : event.content, metadata: { stopped: event.stopped ?? 'finished', cited: describeSources(event.sources) } })
       }
       yield event
     }
@@ -196,7 +204,7 @@ const ROUTE_STEP = 'route'
 const REROUTE_STEP = 'reroute'
 
 /** Lets a model choose the mode, then answers exactly as that mode does. The choice and the answer are separate traces. */
-export async function* answerAutomatically(question: string, scope: SearchScope, { signal, chatUid, mayUseWeb = true, typed }: { signal?: AbortSignal; chatUid?: string | null; mayUseWeb?: boolean; typed?: string } = {}): AsyncGenerator<AutoEvent> {
+export async function* answerAutomatically(question: string, scope: SearchScope, { signal, chatUid, mayUseWeb = true, typed, history }: { signal?: AbortSignal; chatUid?: string | null; mayUseWeb?: boolean; typed?: string; history?: History } = {}): AsyncGenerator<AutoEvent> {
   const earlier = await recentQuestions(chatUid, scope.libraryUid)
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   const { mode, named, language, cost, topic } = await startActiveObservation('choose-mode', async (chain) => {
@@ -218,7 +226,7 @@ export async function* answerAutomatically(question: string, scope: SearchScope,
   }
   yield* showChoice(ROUTE_STEP, mode)
 
-  const search = () => answerWithAgent(question, scope, { signal, language, typed, mayUseWeb })
+  const search = () => answerWithAgent(question, scope, { signal, language, typed, mayUseWeb, history })
   const run = (): AsyncGenerator<AutoEvent> => {
     if (forGaps) return answerWithGaps(question, forGaps.papers, { libraryUid: scope.libraryUid, signal })
     if (mode === 'compare') return answerWithComparison(question, scope, { signal })
@@ -282,19 +290,30 @@ async function* chatEvents(message: string, language: string, papers: number, se
 
 export const numberSources = (sources: Source[]) => sources.map(({ uid, ...source }, i) => ({ ...source, id: uid, number: i + 1 }))
 
-async function* streamAgent(question: string, scope: SearchScope, { language, typed, signal }: AgentOptions): AnswerEvents {
+async function* streamAgent(question: string, scope: SearchScope, { language, typed, history, signal }: AgentOptions): AnswerEvents {
   const papers = (await listPapers(scope)).filter((p) => p.status === 'indexed')
   if (papers.length === 0) {
     yield { type: 'answer', content: EMPTY_LIBRARY, sources: [], cost: 0, stopped: null, missing: true }
     return
   }
+  const facts = typed && scope.libraryUid ? await recallFacts(question, scope.libraryUid) : []
+  // Chat messages reach the traces anyway. Notes never do, and neither may a fact that was read out of one.
+  const fromNotes = facts.some((f) => f.fromNote)
+  if (facts.length > 0) {
+    yield { type: 'calls', calls: [{ id: FACTS_STEP.id, tool: fromNotes ? MEMORY_TOOL : FACTS_STEP.tool, input: '' }] }
+    yield { type: 'results', results: [{ id: FACTS_STEP.id, found: facts.length, added: facts.length }] }
+  }
+  // Last, because the traces leave out everything after MEMORY_NOTE.
+  const remembered = facts.length > 0 && [FACTS_RULE, fromNotes ? MEMORY_NOTE : 'What the user told the app before:', ...facts.map(describeFact)].join('\n')
   let webCost = 0
   const web = typed ? [traceTool(createWebTool({ typed, search: searchWeb, addCost: (cost) => { webCost += cost } }))] : []
   const run = runAgent({
     question,
+    history: history?.turns,
+    privateHistory: history?.isPrivate,
     paperTitles: papers.slice(0, 50).map((p) => p.title),
-    tools: [...createTools(scope), ...web],
-    prompts: { system: [SYSTEM_PROMPT, typed && WEB_RULE, scope.paperUid && FOCUS_RULE].filter(Boolean).join('\n'), finish: FINISH_PROMPT },
+    tools: [...createTools(scope, fromNotes || history?.isPrivate), ...web],
+    prompts: { system: [SYSTEM_PROMPT, typed && WEB_RULE, scope.paperUid && FOCUS_RULE, history?.turns.length && HISTORY_RULE, remembered].filter(Boolean).join('\n'), finish: FINISH_PROMPT },
     callModel,
     // The model tends to search for its own keywords, which can miss what the question itself finds.
     firstCalls: [{ name: 'search_papers', args: { query: question.slice(0, MAX_QUERY) } }],

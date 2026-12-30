@@ -27,10 +27,26 @@ export interface Paper {
 
 export type str = string
 
-/** What the user saved in a library. Only the user adds to it. */
+/** What the user saved in a library, and the facts that the app read out of their messages and notes. */
 export interface Memory {
   notes: { note_uid: string; text: string; question: string | null; paper_uids: string[]; created_at: string }[]
   read: string[]
+  facts: MemoryFact[]
+  /** Why the last message could not be read for the memory. */
+  problem: string | null
+}
+
+export interface MemoryFact {
+  fact_uid: string
+  text: string
+  subject: string
+  relation: string
+  object: string
+  chat_uid: string | null
+  from_note: boolean
+  valid_at: string
+  /** When a newer fact replaced this one. */
+  invalid_at: string | null
 }
 
 export interface NewNote {
@@ -115,7 +131,8 @@ export interface Proposal {
   from_gap: boolean
   /** A text of null: the user does not know it yet. */
   answers: Partial<Record<ProposalPart, { text: string | null; from: 'user' | 'ai'; sources: number[] }>>
-  suggestions: Partial<Record<ProposalPart, { text: string; sources: number[] }[]>>
+  /** `tested` holds experiments that already tested a question. Null: it could not be checked. */
+  suggestions: Partial<Record<ProposalPart, { text: string; sources: number[]; tested?: { text: string; source: number }[] | null }[]>>
 }
 
 /** What a paper really tested. */
@@ -193,7 +210,8 @@ interface ReviewedPaper {
 
 export interface FileSummary {
   file_uid: string
-  kind: Tool
+  /** `answer` is an answer of the chat that the user saved. */
+  kind: Tool | 'answer'
   title: string
   updated_at: string
 }

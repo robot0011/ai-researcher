@@ -287,7 +287,7 @@ This document records the key architectural decisions made during the design and
 
 - **Status**: Accepted as a mode of its own, not measured yet (December 2026)
 - **Context**: The agent opens a few papers and stops, so lists over many papers stay incomplete: 30 of 52 were complete with 50 papers. Checking every paper fixes the cause but costs more, and a web search sends words to another company. Both should be the user's choice.
-- **Decision**: A planner writes all steps, code checks and runs them, and one reviewer may add searches once. Code asks for approval when a plan searches the web or checks more than 10 papers. The user can change words, remove steps, run or cancel. An unclear question gets one question back.
+- **Decision**: A planner writes all steps, code checks and runs them, and one reviewer may add searches once. Code asks for approval when a plan searches the web or checks more than 10 papers. Since 30 December 2026, many papers need approval only when OpenRouter answers, because another provider such as Coding Portal is not paid for each call. The user can change words, remove steps, run or cancel. An unclear question gets one question back.
 - **Consequences**:
   * *Pros*: The steps, the price and the web words are visible before anything happens. Every paper is checked, and a failed check is named.
   * *Cons*: About $0.007 for a list over 20 papers and $0.012 with a web search, in a few trials. A plan cannot react to a surprise except in the one review. One more click for big questions.
@@ -452,3 +452,16 @@ This document records the key architectural decisions made during the design and
   * *Cons*: Questions that follow links between papers have no tool any more. The notes no longer suggest what to read next.
   * *Limits*: The table was tried on the sample papers and not measured. No claim is made that it improves answers in the chat, which does not use it.
 - **Alternatives**: Keeping the graph switched off would leave a server and much code that nobody uses. The git tag `with-knowledge-graph` holds the last version with it.
+
+---
+
+## ADR-037: Give the Agent the Short Memory of LangGraph and a Graph Memory Like Graphiti
+
+- **Status**: Accepted (December 2026). Changes ADR-022: the model that answers now sees the earlier turns.
+- **Context**: "Make that shorter" could not work, because the agent never saw its earlier answer. What the user said about their work was forgotten in the next chat unless they wrote a note. The user wanted the usual kinds of memory and not a version of our own.
+- **Decision**: Follow two known designs. Short memory is the messages of one chat in the state of the agent, as in LangGraph. Graph memory follows Graphiti: episodes, entities, and facts with the time in which they are true, found by meaning, by words and along the graph.
+- **Consequences**:
+  * *Pros*: A chat reads like a conversation, and a new chat knows the project of the user. A changed fact is not lost.
+  * *Cons*: One more small model call for each message, in the background. The agent can now repeat its own earlier mistake: only the prompt tells it to look facts up again. A wrong fact stays until the user deletes it.
+  * *Limits*: Tried with the real model on two short conversations. How often it misses a fact or notes a wrong one has not been measured.
+- **Alternatives**: Graphiti itself is a Python library and needs a graph database such as Neo4j, which was removed in ADR-036. The graph of one user is small, so two Postgres tables hold it. The checkpointer of LangGraph would save each chat a second time, and would miss the answers of Plan, Compare and Review, which do not run in that graph.

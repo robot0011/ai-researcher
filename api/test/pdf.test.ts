@@ -56,6 +56,11 @@ test('closes the gaps in letters that are set apart', () => {
   expect(findTitle([piece('R', 17), piece('E', 13.6), piece('A', 17), piece('C T', 13.6), piece(' : A', 17), piece('GENTS', 13.6)])).toBe('ReAct: Agents')
 })
 
+test('a large first letter of the text is not the title', () => {
+  expect(findTitle([piece('Robots That', 24), piece('See: A Survey', 24, 680), piece('R', 40, 500), piece('OBOTIC manipulation', 10, 500)])).toBe('Robots That See: A Survey')
+  expect(findTitle([piece('R2', 24), piece('Jane Doe', 12, 650)])).toBe('R2')
+})
+
 test('joins the lines of an ordinary title', () => {
   expect(findTitle([piece('A Dataset for', 14), piece('Question Answering', 14, 680), piece('Jane Doe', 12, 650)])).toBe('A Dataset for Question Answering')
 })

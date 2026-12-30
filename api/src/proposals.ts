@@ -75,12 +75,18 @@ export async function startProposal({ libraryUid, chatUid, idea, fileUid }: { li
   }
   const saved = await saveTurn({ libraryUid, chatUid, question: `Research plan: ${idea.replace(/\*\*|\s*\[[\d, ]+\]/g, '')}`, answer })
   if (!saved) throw new ProposalRefused('Project not found')
-  return { ...answer, chat_uid: saved }
+  return { ...answer, chat_uid: saved.chatUid }
 }
 
 async function withSources(rows: ListedExperiment[]): Promise<KnownExperiment[]> {
   const texts = await sourcesOf(rows)
   return rows.map(({ paperUid, title, page, chunkUid, quote, ...row }) => ({ ...row, title, source: { id: chunkUid, paperUid, title, page, text: texts.get(chunkUid) ?? quote } }))
+}
+
+/** Papers close to the idea first. */
+function nearestFirst(rows: ListedExperiment[], passages: { paperUid: string }[]) {
+  const near = new Set(passages.map((p) => p.paperUid))
+  return [...rows.filter((r) => near.has(r.paperUid)), ...rows.filter((r) => !near.has(r.paperUid))].slice(0, EXPERIMENTS)
 }
 
 const toCitations = (sources: FoundSource[]) => sources.map((s, i) => citationJson({ ...s, number: i + 1 }))
@@ -93,19 +99,20 @@ export async function suggestFor(uid: string, part: Exclude<ProposalPart, 'limit
   if (proposal.status === 'done') throw new ProposalRefused('This research plan is already written. Change it in Files')
   const earlier = (answers: Answers) => Object.fromEntries(PARTS.slice(0, PARTS.indexOf(part)).flatMap((p) => (answers[p] ? [[p, answers[p]]] : []))) as Answers
   const before = earlier(proposal.answers)
-  const [{ matches }, rows] = await Promise.all([findPassages(wordsOf(proposal), { libraryUid }, PASSAGES), part === 'evaluation' ? listExperiments(libraryUid) : []])
+  const [{ matches }, rows] = await Promise.all([findPassages(wordsOf(proposal), { libraryUid }, PASSAGES), part === 'evaluation' || part === 'question' ? listExperiments(libraryUid) : []])
   const passages = matches.map(({ uid, ...p }) => ({ id: uid, ...p }))
-  // Papers close to the idea first.
-  const near = new Set(passages.map((p) => p.paperUid))
-  const experiments = await withSources([...rows.filter((r) => near.has(r.paperUid)), ...rows.filter((r) => !near.has(r.paperUid))].slice(0, EXPERIMENTS))
+  const experiments = await withSources(nearestFirst(rows, passages))
   const { suggestions, sources, cost } = await suggestPart({ part, idea: proposal.idea, answers: before, passages, experiments, generate: ask })
   return change(uid, ({ answer }) => {
     if (!Bun.deepEquals(earlier(answer.proposal.answers), before)) throw new ProposalRefused('An earlier part was changed in the meantime. Ask for suggestions again')
-    const used = new Set(suggestions.flatMap((s) => s.sources))
+    const used = new Set(suggestions.flatMap((s) => [...s.sources, ...(s.tested ?? []).map((t) => t.source)]))
     const cited = toCitations(sources).filter((s) => used.has(s.number))
     const joined = joinSources(answer.citations, cited)
     const numberOf = (n: number) => joined.sources.find((s) => s.chunk_uid === cited.find((c) => c.number === n)?.chunk_uid)?.number ?? []
-    const renumbered = suggestions.map((s) => ({ ...s, sources: [...new Set(s.sources.flatMap(numberOf))] }))
+    const renumbered = suggestions.map((s) => ({
+      ...s, sources: [...new Set(s.sources.flatMap(numberOf))],
+      ...(s.tested && { tested: s.tested.flatMap((t) => [numberOf(t.source)].flat().map((source) => ({ ...t, source }))) }),
+    }))
     return { ...answer, cost: answer.cost + cost, citations: joined.sources, proposal: { ...answer.proposal, suggestions: { ...answer.proposal.suggestions, [part]: renumbered } } }
   })
 }
@@ -118,7 +125,7 @@ export const answerPart = (uid: string, part: ProposalPart, given: { text: strin
   if (given.suggestion != null && !chosen) throw new ProposalRefused('This suggestion is no longer there')
   const text = chosen ? chosen.text : given.text?.trim() || null
   if (text === null && part === 'question') throw new ProposalRefused('A research plan needs a research question')
-  const kept: PartAnswer = chosen ? { ...chosen, from: 'ai' } : { text, from: 'user', sources: [] }
+  const kept: PartAnswer = chosen ? { text: chosen.text, sources: chosen.sources, from: 'ai' } : { text, from: 'user', sources: [] }
   // Suggestions for later parts were made for the old answer.
   const still = Object.fromEntries(PARTS.slice(0, PARTS.indexOf(part) + 1).flatMap((p) => (suggestions[p] ? [[p, suggestions[p]]] : [])))
   return { ...answer, proposal: { ...answer.proposal, answers: { ...answers, [part]: kept }, suggestions: still } }
@@ -131,18 +138,21 @@ export async function finishProposal(uid: string) {
   if (nextPart(proposal.answers)) throw new ProposalRefused('Some parts have no answer yet')
   const evaluation = proposal.answers.evaluation?.text ?? ''
   const [{ matches }, rows, papers] = await Promise.all([findPassages(wordsOf(proposal), { libraryUid }, PASSAGES), listExperiments(libraryUid), listPapers({ libraryUid })])
-  const known = await withSources(rows.filter((r) => mentions(evaluation, entityKey(r.dataset))))
+  const [known, nearby] = await Promise.all([withSources(rows.filter((r) => mentions(evaluation, entityKey(r.dataset)))), withSources(nearestFirst(rows, matches))])
   const { sources } = joinSources(joinSources(citations, toCitations(matches.map(({ uid, ...p }) => ({ id: uid, ...p })))).sources, toCitations(known.map((e) => e.source)))
-  const numbers = new Map(sources.map((s) => [s.chunk_uid, s.number]))
+  // The writer does not read the rows that are only there for the check.
+  const { sources: all } = joinSources(sources, toCitations(nearby.map((e) => e.source)))
+  const numbers = new Map(all.map((s) => [s.chunk_uid, s.number]))
+  const numbered = (e: KnownExperiment) => ({ ...e, number: numbers.get(e.source.id) as number })
   const written = await writeProposal({
     idea: proposal.idea, fromGap: proposal.from_gap, answers: proposal.answers, sources,
-    experiments: known.map((e) => ({ ...e, number: numbers.get(e.source.id) as number })),
+    experiments: known.map(numbered), nearby: nearby.map(numbered),
     paperCount: papers.filter((p) => p.status === 'indexed').length, generate: ask,
   })
   return change(uid, async ({ answer, libraryId }, tx) => {
     if (!Bun.deepEquals(answer.proposal.answers, proposal.answers)) throw new ProposalRefused('An answer was changed while the plan was being written. Write it again')
     const used = citedNumbers(written.content)
-    const file_uid = await createFile({ libraryId, kind: 'proposal', title: written.title, content: written.content, sources: sources.filter((s) => used.has(s.number)) }, written.checked, tx)
+    const file_uid = await createFile({ libraryId, kind: 'proposal', title: written.title, content: written.content, sources: all.filter((s) => used.has(s.number)) }, written.checked, tx)
     return { ...answer, content: DONE, file_uid, cost: answer.cost + written.cost, proposal: { ...answer.proposal, status: 'done' } }
   })
 }

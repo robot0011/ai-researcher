@@ -23,6 +23,11 @@ test('returns the mode, the papers the user named, and the cost', async () => {
   expect((await choose({ mode: 'agent' })).route.named).toEqual([])
 })
 
+test('only in the middle of a chat can a message be about an earlier answer', async () => {
+  expect((await choose({ mode: 'agent' }, { earlier: ['What is RAG?'] })).system).toContain('in the middle of a chat')
+  expect((await choose({ mode: 'agent' })).system).not.toContain('in the middle of a chat')
+})
+
 test('a short English message keeps the language of the chat', async () => {
   const asked: string[] = []
   const nameLanguage = async (text: string) => (asked.push(text), { language: 'Indonesian', cost: 0.002 })

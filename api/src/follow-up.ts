@@ -1,8 +1,9 @@
 import { z } from 'zod'
-import { escapeMarkup } from './agent'
-import { readChat } from './chats'
+import { type HistoryTurn, escapeMarkup } from './agent'
+import { type StoredAnswer, readChat } from './chats'
 import { retryOnce } from './retry'
 import { LLMError, SHORT_REPLY, generate, parseReply } from './llm'
+import { MEMORY_TOOL } from './tools'
 
 // The short memory of a chat: "and the newest version?" --> "What is the newest version of ROS 2?" --> answered like any question.
 // Earlier turns only explain what the user means. They are never a source, so every claim still gets a page or a link.
@@ -14,7 +15,7 @@ const LONGEST_FOLLOW_UP = 300
 
 const COMPLETE_PROMPT = `You prepare the last message of a chat for a search that cannot see the chat. You do not answer it.
 First read the last message as if there were no conversation, and note in "missing" what a stranger would have to ask back: what "it", "those papers" or "the second" stands for, or a subject that is left out. Leave "missing" empty if a stranger could act on the message, if it starts a new topic, or if it only greets, thanks or reacts.
-- "Which papers ..." or "which methods ..." lacks nothing: it asks about all papers of the user, also when the conversation was about only some. So never note "which papers" as missing, unless the message says "those", "these" or the like.
+- "Which papers ...", "which methods ...", "every paper", "each paper" or "all papers" lacks nothing, in any language: it asks about all papers of the user, also when the conversation was about only some, or searched for new ones by topic or year. So never note "which papers" as missing, unless the message says "those", "these" or the like.
 - If something is missing, rewrite the message in "question" as one full question or request that fills it in from the conversation. That is what the latest turn is about, unless the message points further back.
 - If nothing is missing, copy the message into "question" without any change.
 - Keep the language and the meaning. Add nothing that the user did not ask, and no facts from the answers. When it is unclear what the user means, copy the message.
@@ -24,6 +25,7 @@ Examples, after the user asked "What is Alpha?":
 - "jelasin lebih detail dong" is {"missing": "what to explain", "question": "Jelaskan Alpha lebih detail"}
 - "What is Beta?" is {"missing": "", "question": "What is Beta?"}
 - "Which methods need no training?" is {"missing": "", "question": "Which methods need no training?"}
+- "What data does each paper use?" is {"missing": "", "question": "What data does each paper use?"}
 - "thanks!" is {"missing": "", "question": "thanks!"}
 Reply with only JSON that has the keys "missing" and "question", as in the examples.`
 
@@ -81,13 +83,34 @@ export const chatStep = (question: string) => ({ id: 'chat', tool: CHAT_TOOL, in
 
 const readMeaning = (steps: unknown) => Array.isArray(steps) ? (steps as ReturnType<typeof chatStep>[]).find((s) => s.tool === CHAT_TOOL)?.input : undefined
 
+export interface History {
+  turns: HistoryTurn[]
+  /** The chat holds notes of the user or findings from the papers, which must not reach the traces. */
+  isPrivate: boolean
+}
+
+const HISTORY_TURNS = 6
+const HISTORY_ANSWER = 2000
+const OPEN_KINDS: unknown[] = [undefined, 'web', 'chat', 'literature']
+
+const isPrivate = (answer: StoredAnswer) =>
+  Boolean(answer.task) || !OPEN_KINDS.includes(answer.kind) || (Array.isArray(answer.steps) && (answer.steps as { tool: string }[]).some((s) => s.tool === MEMORY_TOOL))
+
+/** The last turns of a chat for the agent. Old source numbers go, because this answer numbers its sources anew. */
+export const toHistory = (turns: { question: string; answer: StoredAnswer }[]): History => ({
+  turns: turns.slice(-HISTORY_TURNS).map(({ question, answer }) => ({ question, answer: answer.content.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '').slice(0, HISTORY_ANSWER) || '(no answer)' })),
+  // An answer can repeat an earlier one, so one private turn counts for the whole chat.
+  isPrivate: turns.some((turn) => isPrivate(turn.answer)),
+})
+
 /** Reads a chat and completes the message with them. A chat of another library is not read. */
-export async function readInChat(question: string, chat: { chatUid?: string | null; libraryUid?: string | null }, signal?: AbortSignal): Promise<CompleteQuestion> {
+export async function readInChat(question: string, chat: { chatUid?: string | null; libraryUid?: string | null }, signal?: AbortSignal): Promise<CompleteQuestion & { history: History }> {
   const found = chat.chatUid ? await readChat(chat.chatUid) : null
   const turns = found && found.libraryUid === chat.libraryUid ? found.turns : []
-  return completeQuestion({
+  const complete = await completeQuestion({
     question,
     earlier: turns.map((t) => ({ question: t.question, meaning: readMeaning(t.answer.steps), answer: t.answer.content, fromLibrary: !t.answer.kind || t.answer.kind === 'review' })),
     generate: (system, user) => generate('complete-question', system, user, { json: true, timeout: SHORT_REPLY, signal }),
   })
+  return { ...complete, history: toHistory(turns) }
 }

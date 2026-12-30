@@ -88,7 +88,7 @@ export const FilesPage: React.FC<FilesPageProps> = ({ libraryUid, openUid, onOpe
         ) : (
           <div className="review-column">
             <section className="file-list" aria-label="Saved files">
-              {files.length === 0 && <p className="review-quiet">Nothing is saved in this project yet. Comparisons, research gaps, literature reviews and research plans that you make in the chat are kept here.</p>}
+              {files.length === 0 && <p className="review-quiet">Nothing is saved in this project yet. Comparisons, research gaps, literature reviews and research plans that you make in the chat are kept here. To keep another answer, click Save to Files under it.</p>}
               {files.map((f) => (
                 <div key={f.file_uid} className="chat-row">
                   <button type="button" className="chat-open" onClick={() => open(f.file_uid)} title={f.title}>

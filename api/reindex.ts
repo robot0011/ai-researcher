@@ -2,6 +2,7 @@
 import { eq } from 'drizzle-orm'
 import { closeDatabase, db, prepareDatabase } from './src/db'
 import { prepareFiles, readFile } from './src/files'
+import { embedFactsAgain } from './src/graph-memory'
 import { reindexPaper } from './src/papers'
 import { papers } from './src/schema'
 import { loadSettings } from './src/settings'
@@ -20,4 +21,5 @@ for (const paper of await db.select().from(papers).where(eq(papers.status, 'inde
     console.error(`${paper.title}: not changed.`, error)
   }
 }
+console.log(`${await embedFactsAgain()} remembered facts embedded again`)
 await closeDatabase()

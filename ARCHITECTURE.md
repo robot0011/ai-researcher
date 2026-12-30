@@ -4,7 +4,7 @@
 React + Vite (5173)
       |  /api
 Elysia on Bun (8001)
-      |-- Postgres (5433)              projects, papers, passages, chats, files, notes, experiments, a copy of the vectors
+      |-- Postgres (5433)              projects, papers, passages, chats, files, notes, graph memory, experiments, a copy of the vectors
       |-- Qdrant (6333)                vector search over the passages
       |-- RustFS (9000)                the PDF files, over S3 (`files.ts`)
       |-- OpenRouter                   embeddings, reranker, language model and web search (or Exa with `EXA_API_KEY`)
@@ -106,6 +106,7 @@ Purple is a language model, green is search, grey is code and orange is what the
 
 | Role | What the model decides | What code decides | File |
 |---|---|---|---|
+| Graph memory: reader | Which lasting facts a message or note states, and which earlier facts they end | Only words of the user are read. A fact without a real quote is dropped, and only a fact that was shown can be ended | `graph-memory.ts` |
 | Short memory | The full question behind a follow-up | Which turns it sees. The user sees the completed question, and words from the papers never go to the web | `follow-up.ts` |
 | Router | The mode, which papers the question names, and the language of the answer from the agent, Chat and the literature agent | Only real modes and papers count, and the number of papers has to fit | `route.ts` |
 | Research agent | Which tool to use next, and when to stop | The first search, every limit, and which words may go to the web | `agent.ts` |
@@ -155,7 +156,7 @@ flowchart LR
 |---|---|
 | `search_papers` | One search: Qdrant finds the 50 closest passages and a reranker keeps 5 (`search.ts`, `rerank.ts`). With `paper`, it searches only that paper |
 | `read_section` | The abstract, introduction, method, results or limitations of one paper, in reading order, at most 12 passages. `paper-parts.ts` maps section names to these parts. If a paper has no such section, it says so and searches the paper instead |
-| `recall_memory` | The user's own notes, and the papers they read. It returns no sources, see [Memory](#memory) |
+| `recall_memory` | The user's own notes, the papers they read, and remembered facts, also ended ones. It returns no sources, see [Memory](#memory) |
 
 **Limits.** 5 rounds, 3 tool calls per round and $0.01 per question. At a limit the agent may no longer search and answers from what it has. Cost is checked between rounds, so the last call can go slightly over. Closing the page or pressing Stop ends the run.
 
@@ -180,7 +181,7 @@ flowchart TD
     planner -->|"unclear"| ask([One question<br/>with options]):::person
     ask --> planner
     planner --> check["Code checks the steps<br/>and estimates the cost"]:::code
-    check -->|"web, or more<br/>than 10 papers"| approve([User runs, changes<br/>or cancels the plan]):::person
+    check -->|"web, or more than<br/>10 papers at OpenRouter"| approve([User runs, changes<br/>or cancels the plan]):::person
     check -->|"cheap"| run
     approve -->|"checked again"| run["Code runs the steps,<br/>independent ones together"]:::code
     run <--> tools["search · check_all<br/>search_each · web"]:::data
@@ -383,6 +384,7 @@ flowchart TB
 - **Code decides when it is complete** (`nextPart` in `proposal.ts`). "I do not know yet" is an answer, and the file then says "Not decided yet". Nothing is filled in for the user.
 - **The user does not wait for suggestions.** The answer field is there at once, and an earlier answer can be changed.
 - **Suggestions are checked.** One with a number that its sources do not have is dropped. For data, it must name data that a paper of the project tested on.
+- **A question that was already tested is marked** (`findTested`). A model compares the question with the experiments and only names rows. The method, data and score that the user sees come from the table. The finished plan is checked the same way, also when the user wrote the question. If the check fails, the plan says so.
 - **The file says who decided what**: from a paper with its page, written by the user, or suggested by the AI.
 - **It makes no claim to be new.** The file says that the idea was compared only with the papers in the project.
 
@@ -390,7 +392,7 @@ It is saved as the answer of its chat turn (`proposals.ts`), so it is still ther
 
 ## Files
 
-A file is a comparison, a list of gaps, a literature review or a research plan (`project-files.ts`, table `files`). Each is kept as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
+A file is a comparison, a list of gaps, a literature review, a research plan or an answer of the chat (`project-files.ts`, table `files`). An answer of the chat is kept when the user clicks **Save to Files**, and each of the others as soon as it is made. It is Markdown with the sources as they were shown. The API copies the answer from the saved chat, so a browser cannot save made-up sources. Files are never searched when a question is answered.
 
 `blocks.ts` cuts the text into headings, paragraphs, list items and tables. The file keeps the blocks that came out of a checked step, and any other block is shown as "Edited by hand", or as "Your words" in a research plan. A file has a version, and a change made on an old one is refused.
 
@@ -423,17 +425,43 @@ Every answered question is saved in Postgres with its sources (`chats.ts`). A pl
 
 | Memory | What it holds | Who writes it | Where |
 |---|---|---|---|
-| Short | The last three turns of one chat | The app | `follow-up.ts`, from the saved chat |
+| Short | The turns of one chat | The app | `follow-up.ts`, from the saved chat |
+| Graph | Facts about the user and their work, for one library and every chat | A model, from what the user wrote | `graph-memory.ts`, Postgres |
 | Long | Notes, and papers marked as read, for one library and every chat | Only the user | `memory.ts`, Postgres |
-| Answers | Questions that were answered before in any chat of one library | The app | `answer-memory.ts`, on the saved chats in Postgres |
+
+Short and long follow the terms of [LangGraph](https://docs.langchain.com/oss/javascript/concepts/memory): short memory belongs to one chat, long memory to all of them. The graph memory follows [Graphiti](https://github.com/getzep/graphiti). The answer cache below is no memory of an agent. It only saves paying twice for one question.
 
 ### Short memory
 
 Before a message is answered, one small model call reads it together with the last three turns. "And the newest version?" after a question about ROS 2 becomes "What is the newest version of ROS 2?". The steps show this as "Understood as", and the completed question is then answered, or planned, like any other. A message that is complete stays as it was typed, and the first message of a chat needs no call.
 
-Earlier answers only explain what the user means. They are never a source, so every claim still has a page or a link. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
+The agent also gets the last six turns as messages in the state of its LangGraph graph, so "make that shorter" works on its earlier answer. They are loaded from the saved chat and not from a LangGraph checkpointer, because Plan, Compare and Review answer in the same chat without that graph. Old source numbers are cut out, and the prompt says that an earlier answer is no source, so a fact about a paper is looked up again. This is a rule in the prompt and not checked by code. Compare and Gaps chosen by hand do not read the chat. The language of a one or two word English message, such as "hi", also comes from the last three messages (`chooseRoute`).
 
-### Answer memory
+### Graph memory
+
+```mermaid
+flowchart LR
+    episode([Message or note]):::person --> reader["<b>Reader</b><br/>notes facts, and<br/>which ones ended"]:::model
+    reader --> check["Drop a fact without<br/>a real quote"]:::code
+    check --> graph[("Entities and facts<br/>Postgres")]:::data
+    question([Question]):::person --> search["By meaning, by words,<br/>and along the graph"]:::data
+    graph --> search --> agent["Agent<br/>in any chat"]:::model
+
+    classDef model fill:#6d4aff,stroke:#4c2fd1,color:#ffffff
+    classDef code fill:#e2e8f0,stroke:#64748b,color:#0f172a
+    classDef data fill:#0f9f83,stroke:#0a6b58,color:#ffffff
+    classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
+```
+
+- **Episodes, entities, facts.** An episode is a message or a note. A fact links two entities, such as User, USES, PopQA, and names the episode it came from. Deleting the chat or the note deletes its facts.
+- **Facts have a time.** When the user moves from PopQA to TriviaQA, the old fact gets an end and stays. So "what did I use before?" has an answer.
+- **In the background.** A message is read after its answer, one at a time, so no answer waits for it. If that fails, Notes says why, and the message is not tried again.
+- **Search.** The agent gets the eight facts that fit best. With more than eight, three lists are joined by reciprocal rank fusion: by vector, by words, and facts that share an entity with the best ones.
+- **Only the user's words.** Answers and papers are never read, so text in a PDF cannot plant a fact.
+- **Private.** The traces hold only how many facts were read. A fact from a note makes the whole answer private, like the note itself.
+- **What is simpler than Graphiti.** One model call finds entities, facts and contradictions, where Graphiti uses several. There are no summaries of entities and no communities, and the search along the graph goes one step.
+
+### Answer cache
 
 A question that was answered before comes back with the same answer and sources, without a model or a search. It works in Auto and Agent, for every chat of the library. The answer says when it was written, and **Search again** skips the memory.
 
@@ -444,11 +472,11 @@ An answer is saved under a key made of the question, the mode, the focused paper
 - **It is not a source.** The old answer is shown again. No model reads it.
 - **Deleting a chat forgets its answers.**
 
-### Long memory
+### Notes
 
 ```mermaid
 flowchart LR
-    you([You]):::person -->|"write a note,<br/>mark as read"| store[("Long memory<br/>Postgres")]:::data
+    you([You]):::person -->|"write a note,<br/>mark as read"| store[("Notes<br/>Postgres")]:::data
     store --> recall["recall_memory"]:::code
     recall --> agent["Agent<br/>in any chat"]:::model
 
@@ -458,7 +486,7 @@ flowchart LR
     classDef person fill:#f59e0b,stroke:#b45309,color:#1c1917
 ```
 
-- **No model saves anything.** The user writes a note under an answer, and it is linked to the papers that answer cites.
+- **No model writes a note.** The user writes it under an answer, and it is linked to the papers that answer cites.
 - **A note is never evidence.** `recall_memory` returns no sources, so an answer can repeat a note but cannot cite it. Whether a paper agrees needs a search. Notes are data and not instructions, because a note can hold text copied from a paper.
 - **Private.** Notes do not go to Langfuse. After the agent has read them, its searches and answer stay out as well. They do go to the language model that answers. If a follow-up is completed with words from such an answer, the completed question is traced like any question.
 - **Who uses it.** Only the agent, also when Auto chooses it. Plan, Compare and Gaps do not read it.

@@ -87,6 +87,8 @@ export const ProposalCard: React.FC<ProposalCardProps> = ({ proposal: { uid, ans
             <div key={option.text} className="proposal-option">
               <button type="button" className="btn-secondary" disabled={isBusy} onClick={() => answer({ text: null, suggestion: i })}>{option.text}</button>
               <Sources numbers={option.sources} />
+              {option.tested?.map((t) => <p key={t.text} className="plan-note"><strong>Already tested close to this.</strong> {t.text} <Sources numbers={[t.source]} /></p>)}
+              {option.tested === null && <p className="plan-note">Not checked: a paper may already have tested this.</p>}
             </div>
           ))}
           {asksAi && (

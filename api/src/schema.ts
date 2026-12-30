@@ -2,7 +2,7 @@ import type { StoredAnswer } from './chats'
 import type { Citation } from './citations'
 import type { Suggestion } from './file-editor'
 import type { ReviewEvidence, StoredReview } from './reviews'
-import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, vector } from 'drizzle-orm/pg-core'
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, vector } from 'drizzle-orm/pg-core'
 
 const id = () => integer().primaryKey().generatedAlwaysAsIdentity()
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -106,7 +106,7 @@ export const projectFiles = pgTable(
     id: id(),
     uid: text().notNull().unique(),
     libraryId: integer('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
-    kind: text({ enum: ['compare', 'gaps', 'review', 'proposal'] }).notNull(),
+    kind: text({ enum: ['compare', 'gaps', 'review', 'proposal', 'answer'] }).notNull(),
     title: text().notNull(),
     content: text().notNull(),
     sources: jsonb().$type<Citation[]>().notNull(),
@@ -160,6 +160,41 @@ export const notePapers = pgTable(
     paperId: integer('paper_id').notNull().references(() => papers.id, { onDelete: 'cascade' }),
   },
   (t) => [primaryKey({ columns: [t.noteId, t.paperId] }), index().on(t.paperId)],
+)
+
+// The graph memory: entities, and facts that link two of them. A model reads them out of what the user wrote.
+export const memoryEntities = pgTable(
+  'memory_entities',
+  {
+    id: id(),
+    libraryId: integer('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
+    /** The name without case, spaces and hyphens, so "Pop-QA" and "PopQA" are one entity. */
+    key: text().notNull(),
+    name: text().notNull(),
+  },
+  (t) => [uniqueIndex().on(t.libraryId, t.key)],
+)
+
+export const memoryFacts = pgTable(
+  'memory_facts',
+  {
+    id: id(),
+    uid: text().notNull().unique(),
+    libraryId: integer('library_id').notNull().references(() => libraries.id, { onDelete: 'cascade' }),
+    subjectId: integer('subject_id').notNull().references(() => memoryEntities.id, { onDelete: 'cascade' }),
+    relation: text().notNull(),
+    objectId: integer('object_id').notNull().references(() => memoryEntities.id, { onDelete: 'cascade' }),
+    text: text().notNull(),
+    embedding: vector({ dimensions: 768 }).notNull(),
+    /** The message or the note that says it. The fact leaves with it. */
+    turnId: integer('turn_id').references(() => chatTurns.id, { onDelete: 'cascade' }),
+    noteId: integer('note_id').references(() => notes.id, { onDelete: 'cascade' }),
+    validAt: timestamp('valid_at', { withTimezone: true }).notNull(),
+    /** When a newer fact ended this one. Null while it is true. */
+    invalidAt: timestamp('invalid_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.libraryId), index().on(t.turnId), index().on(t.noteId)],
 )
 
 /** The providers that the user set in the app. Without a row, `.env` counts. */

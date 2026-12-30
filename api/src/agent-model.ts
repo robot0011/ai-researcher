@@ -7,11 +7,14 @@ import { env } from './env'
 import { LLMError, chatFetch, preferCheapest, usageDetails } from './llm'
 import { MEMORY_NOTE, NOT_SENT, hideNotes } from './tools'
 
+const metadataOf = (message: BaseMessage) => message.response_metadata as { earlier?: boolean; private?: boolean }
 const ROLES: Record<string, string> = { human: 'user', ai: 'assistant' }
 
 // Findings can repeat a paper word for word, so they stay here like the passages do.
 // What the model writes after it read the notes of the user can repeat them, so then its words and searches stay here too.
+// Earlier turns are in their own traces already, as far as they may be.
 function toTrace(message: BaseMessage, afterNotes = false) {
+  if (metadataOf(message).earlier) return { role: ROLES[message.type] ?? message.type, content: NOT_SENT }
   const isReply = message.type === 'ai' && afterNotes
   const calls = (message as AIMessage).tool_calls ?? []
   return {
@@ -26,7 +29,7 @@ function toTrace(message: BaseMessage, afterNotes = false) {
 
 export const callModel: CallModel = (messages, options) =>
   startActiveObservation(options.mayUseTools ? 'search-or-answer' : 'answer-at-limit', async (generation) => {
-    const readNotes = messages.findIndex((m) => m.type === 'tool' && m.text.includes(MEMORY_NOTE))
+    const readNotes = messages.findIndex((m) => metadataOf(m).private || m.text.includes(MEMORY_NOTE))
     generation.update({ model: env.chatModel, input: messages.map((m, i) => toTrace(m, readNotes >= 0 && i > readNotes)), metadata: { tools: options.tools.map((t) => t.name) } })
     const { message, cost } = await requestMessage(messages, options)
     const tokens = message.usage_metadata

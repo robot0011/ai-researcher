@@ -15,6 +15,7 @@ import { RerankError } from './rerank'
 import { type CompleteQuestion, chatStep, readInChat } from './follow-up'
 import { arxivName, suggestPapers } from './literature'
 import { LLMError } from './llm'
+import { deleteFact, listFacts, memoryProblem, remember } from './graph-memory'
 import { changeNote, deleteNote, markRead, readMemory, saveNote } from './memory'
 import { listExperiments, listUnread, readWaitingExperiments, retryExperiments } from './experiments'
 import { FileStoreError, deleteFile as deletePdf, readFile as readPdf } from './files'
@@ -24,7 +25,7 @@ import { TASKS } from './paper-tasks'
 import { REVIEW_PAPERS } from './review'
 import { runReview, toReviewFile } from './reviews'
 import { findProblem } from './plan'
-import { acceptSuggestion, changeFile, createFile, deleteFile, findTaskAnswer, keepAnswer, listFiles, readFile, refuseSuggestion, suggestChange } from './project-files'
+import { acceptSuggestion, changeFile, createFile, deleteFile, findSavedAnswer, keepAnswer, listFiles, readFile, refuseSuggestion, saveAnswer, suggestChange } from './project-files'
 import { ProposalRefused, answerPart, finishProposal, startProposal, suggestFor } from './proposals'
 import { listPaperUids, listPapers } from './search'
 import { streamLines } from './stream'
@@ -172,15 +173,20 @@ const memoryRoutes = new Elysia({ prefix: '/api/memory', tags: ['Memory'] })
   .get(
     '',
     async ({ query }) => {
-      const { notes, read } = await readMemory(query.library_uid)
+      const [{ notes, read }, facts] = await Promise.all([readMemory(query.library_uid), listFacts(query.library_uid)])
       return {
         notes: notes.map((n) => ({ note_uid: n.uid, text: n.text, question: n.question, paper_uids: n.papers, created_at: n.createdAt.toISOString() })),
         read,
+        facts: facts.map((f) => ({
+          fact_uid: f.uid, text: f.text, subject: f.subject, relation: f.relation, object: f.object, chat_uid: f.chatUid, from_note: f.fromNote,
+          valid_at: f.validAt.toISOString(), invalid_at: f.invalidAt?.toISOString() ?? null,
+        })),
+        problem: memoryProblem(query.library_uid),
       }
     },
     {
       query: t.Object({ library_uid: t.String() }),
-      detail: { description: 'What the user noted and read in a library.' },
+      detail: { description: 'What the user noted and read in a library, and the facts that a model read out of their messages and notes. A fact with `invalid_at` was replaced by a newer one. `problem` says why the last message could not be read.' },
     },
   )
   .post(
@@ -217,6 +223,10 @@ const memoryRoutes = new Elysia({ prefix: '/api/memory', tags: ['Memory'] })
     if (!(await deleteNote(params.uid))) return status(404, { detail: 'Note not found' })
     return { deleted: true, note_uid: params.uid }
   })
+  .delete('/facts/:uid', async ({ params }) => {
+    if (!(await deleteFact(params.uid))) return status(404, { detail: 'Fact not found' })
+    return { deleted: true, fact_uid: params.uid }
+  })
 
 const chatBody = t.Object({
   message: t.String({ minLength: 1, maxLength: 4000 }),
@@ -231,9 +241,12 @@ const questionBody = t.Composite([chatBody, t.Object({ fresh: t.Optional(t.Boole
 type ChatTurn = Pick<typeof chatBody.static, 'message' | 'library_uid' | 'chat_uid'>
 
 async function withChat(body: ChatTurn, answer: StoredAnswer, memoryKey?: string | null) {
-  const library = body.library_uid && 'task' in answer ? await findLibrary(body.library_uid) : null
+  const library = body.library_uid && answer.task ? await findLibrary(body.library_uid) : null
   const kept = { ...answer, ...(library && { file_uid: await keepAnswer(library.id, body.message, answer) }) }
-  return { ...kept, chat_uid: await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer: kept, memoryKey }) }
+  const saved = await saveTurn({ libraryUid: body.library_uid, chatUid: body.chat_uid, question: body.message, answer: kept, memoryKey })
+  // A remembered answer means that the same message was read before.
+  if (saved && body.library_uid && !answer.remembered_at) remember({ libraryUid: body.library_uid, text: body.message, turnId: saved.turnId })
+  return { ...kept, chat_uid: saved?.chatUid ?? null }
 }
 
 type StepEvent = Exclude<AgentEvent, { type: 'answer' }>
@@ -260,13 +273,15 @@ interface RememberedAnswer {
 
 type ChatEvent = AutoEvent | PlanAnswer | ClarifyAnswer | RememberedAnswer
 
+type ReadMessage = Awaited<ReturnType<typeof readInChat>>
+
 const readMessage = (body: ChatTurn, signal?: AbortSignal) => readInChat(body.message, { chatUid: body.chat_uid, libraryUid: body.library_uid }, signal)
 
 /** A completed question can hold words from the papers. What the user typed never does. */
 const wordsForWeb = (body: ChatTurn, read: CompleteQuestion) => (read.mayUseWeb ? `${body.message} ${read.question}` : body.message)
 
 /** Completes a follow-up such as "and the newest version?" from the chat, shows how it was understood, and then answers it. */
-async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read: CompleteQuestion) => AsyncGenerator<ChatEvent>): AsyncGenerator<ChatEvent> {
+async function* answerInChat(body: ChatTurn, signal: AbortSignal, answer: (read: ReadMessage) => AsyncGenerator<ChatEvent>): AsyncGenerator<ChatEvent> {
   const read = await readMessage(body, signal)
   if (read.changed) {
     const step = chatStep(read.question)
@@ -280,18 +295,20 @@ const streamEvents = (body: ChatTurn, request: Request, answer: (signal: AbortSi
   streamAndSave(request, answer, (shown) => withChat(body, shown))
 
 /** Looks for an earlier answer to the same question about the same papers before `answer` runs. */
-const streamRemembered = (body: typeof questionBody.static, request: Request, mode: 'auto' | 'agent', answer: (read: CompleteQuestion, signal: AbortSignal) => AsyncGenerator<ChatEvent>) => {
+const streamRemembered = (body: typeof questionBody.static, request: Request, mode: 'auto' | 'agent', answer: (read: ReadMessage, signal: AbortSignal) => AsyncGenerator<ChatEvent>) => {
   let key: string | null = null
+  let hasHistory = false
   return streamAndSave(
     request,
     (signal) => answerInChat(body, signal, async function* (read) {
+      hasHistory = read.history.turns.length > 0
       key = await answerKey({ question: read.question, mode, libraryUid: body.library_uid, paperUid: body.paper_uid })
       const known = key && !body.fresh ? await findAnswer(key) : null
       if (known) yield { type: 'remembered', answer: known, cost: 0 }
       else yield* answer(read, signal)
     }),
-    // The copy of a remembered answer gets no key, or it would never grow old.
-    (shown) => withChat(body, shown, !shown.remembered_at && mayRemember(shown) ? key : null),
+    // The copy of a remembered answer gets no key, or it would never grow old. An answer that saw a chat can depend on it.
+    (shown) => withChat(body, shown, !hasHistory && !shown.remembered_at && mayRemember(shown) ? key : null),
   )
 }
 
@@ -349,7 +366,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/auto',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamRemembered(body, request, 'auto', (read, signal) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb, typed: wordsForWeb(body, read) }))
+      return streamRemembered(body, request, 'auto', (read, signal) => answerAutomatically(read.question, scope, { signal, chatUid: body.chat_uid, mayUseWeb: read.mayUseWeb, typed: wordsForWeb(body, read), history: read.history }))
     },
     {
       body: questionBody,
@@ -362,7 +379,7 @@ const chatRoutes = new Elysia({ prefix: '/api/chat', tags: ['Chat'] })
     '/agent',
     ({ body, request }) => {
       const scope = { libraryUid: body.library_uid, paperUid: body.paper_uid }
-      return streamRemembered(body, request, 'agent', (read, signal) => answerWithAgent(read.question, scope, { signal, typed: wordsForWeb(body, read), mayUseWeb: read.mayUseWeb }))
+      return streamRemembered(body, request, 'agent', (read, signal) => answerWithAgent(read.question, scope, { signal, typed: wordsForWeb(body, read), mayUseWeb: read.mayUseWeb, history: read.history }))
     },
     {
       body: questionBody,
@@ -588,14 +605,14 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
   .post(
     '',
     async ({ body }) => {
-      const found = await findTaskAnswer(body.chat_uid, body.created_at)
+      const found = await findSavedAnswer(body.chat_uid, body.created_at)
       if (!found) return status(404, { detail: 'This answer is no longer in the chat' })
-      const uid = await keepAnswer(found.libraryId, found.question, found.answer)
-      return uid ? showFile(uid) : status(400, { detail: 'Only a comparison or a list of gaps can be saved as a file' })
+      const uid = await saveAnswer(found)
+      return uid ? showFile(uid) : status(400, { detail: 'Only an answer with sources can be saved as a file' })
     },
     {
       body: t.Object({ chat_uid: t.String(), created_at: t.String({ maxLength: 40 }) }),
-      detail: { description: 'Keeps a saved answer of Compare or Gaps as a file. New answers are kept without this, and have a `file_uid`. The answer is named by its chat and its time, and its text is read from the chat.' },
+      detail: { description: 'Keeps a saved answer as a file, if it has sources. New answers of Compare and Gaps are kept without this, and have a `file_uid`. The answer is named by its chat and its time, and its text is read from the chat.' },
     },
   )
   .post(
@@ -608,7 +625,7 @@ const fileRoutes = new Elysia({ prefix: '/api/files', tags: ['Files'] })
       const library = await findLibrary(body.library_uid)
       if (!library) return status(404, { detail: 'Project not found' })
       const included = (await Promise.all([...new Set(body.file_uids)].map(readFile))).filter((f) => f !== null)
-      if (included.length < new Set(body.file_uids).size || included.some((f) => f.libraryUid !== body.library_uid || f.kind === 'review' || f.kind === 'proposal')) {
+      if (included.length < new Set(body.file_uids).size || included.some((f) => f.libraryUid !== body.library_uid || !(f.kind === 'compare' || f.kind === 'gaps'))) {
         return status(400, { detail: 'Only comparisons and gaps saved in this project can go into a review' })
       }
       return streamLines(request, async function* (signal) {

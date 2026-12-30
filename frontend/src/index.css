@@ -899,6 +899,26 @@ textarea {
   color: var(--text-muted);
 }
 
+.memory-facts {
+  flex-shrink: 0;
+}
+
+.memory-facts summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.memory-facts > p {
+  margin: 8px 0;
+  color: var(--text-muted);
+}
+
+.fact-ended > div > div {
+  text-decoration: line-through;
+  color: var(--text-dim);
+}
+
 .memory-list .btn-ghost {
   flex-shrink: 0;
   padding: 4px 6px;
@@ -1382,6 +1402,7 @@ textarea {
 
 .proposal-option {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px;
 }
@@ -1391,6 +1412,10 @@ textarea {
   justify-content: flex-start;
   text-align: left;
   white-space: normal;
+}
+
+.proposal-option .plan-note {
+  flex-basis: 100%;
 }
 
 .experiments {

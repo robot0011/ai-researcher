@@ -11,10 +11,10 @@ import { chatTurns, chats, libraries, projectFiles } from './schema'
 import { findPassages } from './search'
 import { observeAgent } from './tracing'
 
-// What the user keeps of a project: comparisons, gaps, reviews and research plans, with their sources. The user can change the text.
+// What the user keeps of a project: comparisons, gaps, reviews, research plans and answers of the chat, with their sources. The user can change the text.
 // No chat reads a file, because its text can be the user's own.
 
-export type FileKind = PaperTask | 'review' | 'proposal'
+export type FileKind = PaperTask | 'review' | 'proposal' | 'answer'
 
 type NewFile = Pick<typeof projectFiles.$inferInsert, 'libraryId' | 'kind' | 'title' | 'content' | 'sources' | 'review' | 'createdAt' | 'updatedAt'>
 
@@ -28,9 +28,9 @@ export async function createFile(file: NewFile, checked = blockTexts(file.conten
 }
 
 /** Finds the answer in the saved chat, so a file never holds text or sources that only the request names. */
-export async function findTaskAnswer(chatUid: string, createdAt: string) {
+export async function findSavedAnswer(chatUid: string, createdAt: string) {
   const [turn] = await db
-    .select({ libraryId: chats.libraryId, question: chatTurns.question, answer: chatTurns.answer })
+    .select({ turnId: chatTurns.id, libraryId: chats.libraryId, question: chatTurns.question, answer: chatTurns.answer })
     .from(chatTurns)
     .innerJoin(chats, eq(chatTurns.chatId, chats.id))
     .where(and(eq(chats.uid, chatUid), eq(sql`${chatTurns.answer}->>'created_at'`, createdAt)))
@@ -38,12 +38,19 @@ export async function findTaskAnswer(chatUid: string, createdAt: string) {
   return { ...turn, answer: turn.answer as StoredAnswer }
 }
 
-/** Keeps an answer of Compare or Gaps as a file, unless it already is one. Null for any other answer. */
+/** Keeps the answer that the user picked, and lets the chat know. Null for an answer without sources. */
+export async function saveAnswer({ turnId, libraryId, question, answer }: NonNullable<Awaited<ReturnType<typeof findSavedAnswer>>>): Promise<string | null> {
+  const uid = await keepAnswer(libraryId, question, answer)
+  if (uid && uid !== answer.file_uid) await db.update(chatTurns).set({ answer: { ...answer, file_uid: uid } }).where(eq(chatTurns.id, turnId))
+  return uid
+}
+
+/** Makes a file of an answer that has sources, unless it already is one. */
 export async function keepAnswer(libraryId: number, question: string, answer: StoredAnswer): Promise<string | null> {
-  const { task, citations = [], file_uid: known } = answer as StoredAnswer & { task?: PaperTask; citations?: Citation[]; file_uid?: string }
-  if (!task || citations.length === 0) return null
+  const { task, kind, citations = [], file_uid: known } = answer as StoredAnswer & { task?: PaperTask; citations?: Citation[]; file_uid?: string }
+  if (citations.length === 0 || (kind && kind !== 'web')) return null
   if (known && (await readFile(known))) return known
-  return createFile({ libraryId, kind: task, title: question.replace(/\s+/g, ' ').trim().slice(0, 120), content: answer.content, sources: citations })
+  return createFile({ libraryId, kind: task ?? 'answer', title: question.replace(/\s+/g, ' ').trim().slice(0, 120), content: answer.content, sources: citations })
 }
 
 export const listFiles = (libraryUid: string) =>

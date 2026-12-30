@@ -46,7 +46,7 @@ export function answeredBy(steps: AgentStep[]): string | null {
   return planned ? 'Used a plan' : null
 }
 
-export const FILE_KINDS: Record<ProjectFile['kind'], string> = { compare: 'Comparison', gaps: 'Research gaps', review: 'Literature review', proposal: 'Research plan' }
+export const FILE_KINDS: Record<ProjectFile['kind'], string> = { compare: 'Comparison', gaps: 'Research gaps', review: 'Literature review', proposal: 'Research plan', answer: 'Answer' }
 
 /** The open gaps in a file of Gaps, without those that were edited by hand. The API accepts only words that are in the file. */
 export function openGaps(file: Pick<ProjectFile, 'blocks'>): string[] {
